@@ -166,12 +166,8 @@ final class SceneRenderer implements AutoCloseable {
         if (child == null || child.frameCount() == 0) {
           continue;
         }
-        int shown = clip.shownForMs(slot, frame);
-        int childTime = shown < 0 ? timeMs : shown;
-        int childFrame =
-            syncChildren && child.frameCount() == clip.frameCount()
-                ? frame
-                : (int) ((long) childTime * child.fps() / 1000 % child.frameCount());
+        int childFrame = clip.childFrame(slot, child, frame, timeMs, syncChildren);
+        int childTime = clip.childTimeMs(slot, frame, timeMs);
         clip(art, object, childFrame, childTime, m, color, blend, syncChildren, depth + 1);
       }
     }

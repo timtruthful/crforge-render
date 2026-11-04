@@ -72,6 +72,23 @@ final class ScArt {
       return fps == 0 ? 0 : (frame - first) * 1000 / fps;
     }
 
+    /** How long a child slot's own clock has run at a frame, the clip having run {@code timeMs}. */
+    int childTimeMs(int slot, int frame, int timeMs) {
+      int shown = shownForMs(slot, frame);
+      return shown < 0 ? timeMs : shown;
+    }
+
+    /**
+     * The frame a child slot shows at a frame of this clip: its own clock's, or with {@code
+     * syncChildren}, this clip's frame if the child is as long and on for the whole clip.
+     */
+    int childFrame(int slot, Clip child, int frame, int timeMs, boolean syncChildren) {
+      if (syncChildren && child.frameCount() == frameCount() && shownForMs(slot, frame) < 0) {
+        return frame;
+      }
+      return (int) ((long) childTimeMs(slot, frame, timeMs) * child.fps() / 1000 % child.frameCount());
+    }
+
     private boolean holds(int frame, int slot) {
       int[] placed = frames[frame];
       for (int i = 0; i < placed.length; i += 3) {

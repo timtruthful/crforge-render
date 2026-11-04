@@ -19,7 +19,7 @@ class SceneTest {
   private static final String SC =
       """
       {"exports":{"u_idle1_1":1,"u_run1_1":2,"u_attack1_1":3,"u_enemy_idle1_1":1,"b":4,"p":5,"f":6,
-        "n":7},
+        "n":7,"u_deploy1_1":2,"w":8},
        "matrices":[1,0,0,1,0,0],"colors":[255,255,255,255,0,0,0],
        "atlases":{"0":{"file":"a.png","width":8,"height":8}},
        "shapes":{"100":[[0,0,0,0,0,1,0,1,0,0,1,0,1]]},
@@ -32,7 +32,9 @@ class SceneTest {
         "5":{"fps":24,"labels":{},"children":[100],"blend":[0],"frames":[[0,0,0],[0,0,0]]},
         "6":{"fps":20,"labels":{},"children":[100],"blend":[0],"frames":[[0,0,0],[0,0,0]]},
         "7":{"fps":24,"labels":{},"children":[6,100],"blend":[0,8],
-          "frames":[[1,0,0],[0,0,0],[0,0,0],[1,0,0]]}}}
+          "frames":[[1,0,0],[0,0,0],[0,0,0],[1,0,0]]},
+        "8":{"fps":24,"labels":{},"children":[6,6],"blend":[0,0],
+          "frames":[[0,0,0],[0,0,0,1,0,0]]}}}
       """;
 
   private static final String ROSTER =
@@ -259,6 +261,61 @@ class SceneTest {
     assertThat(partial.shownForMs(0, 2)).isEqualTo(41);
     ScArt.Clip whole = art.export("p");
     assertThat(whole.shownForMs(0, 1)).isEqualTo(-1);
+  }
+
+  @Test
+  @DisplayName("a child as long as its clip shows the clip's frame when it follows and is on throughout")
+  void childFollowsItsClip() {
+    ScArt art = ScArt.parse(SC);
+    ScArt.Clip clip = art.export("w");
+    ScArt.Clip child = art.export("f");
+    assertThat(clip.childFrame(0, child, 1, 0, true)).isEqualTo(1);
+    assertThat(clip.childFrame(0, child, 1, 0, false)).isZero();
+    assertThat(clip.childFrame(1, child, 1, 50, true)).isZero();
+  }
+
+  @Test
+  @DisplayName("a walk's children run on the clock of its frame, its phase included")
+  void runClockHoldsThePhase() {
+    boolean anyPhase = false;
+    for (int id = 1; id <= 20; id++) {
+      Scene.Units units = units();
+      TickFrame frame = tick(5, unit(id, 0, 100, 200, EntityState.MOVING));
+      units.tick(frame, 0);
+      Scene.Sprite sprite = first(null, frame, 1f, units);
+      assertThat(sprite.syncChildren()).isFalse();
+      assertThat(sprite.timeMs() * 24 / 1000 % 4).isEqualTo(sprite.frame());
+      anyPhase |= sprite.timeMs() > 0;
+    }
+    assertThat(anyPhase).isTrue();
+  }
+
+  @Test
+  @DisplayName("an attack clip's frame comes from the attack timer: children as long as it follow it")
+  void attackChildrenFollowTheFrame() {
+    Scene.Units units = units();
+    TickFrame frame = tick(5, unit(7, 0, 0, 0, EntityState.ATTACKING));
+    units.tick(frame, 0);
+    Scene.Sprite sprite = first(null, frame, 1f, units);
+    assertThat(sprite.clip()).isEqualTo("u_attack1_1");
+    assertThat(sprite.frame()).isEqualTo(2);
+    assertThat(sprite.timeMs()).isZero();
+    assertThat(sprite.syncChildren()).isTrue();
+  }
+
+  @Test
+  @DisplayName("a deploy clip's frame runs over DeployTime: children as long as it follow it")
+  void deployChildrenFollowTheFrame() {
+    String roster = ROSTER.replace("\"blueClips\":{\"tokens\":{\"idle1\"", "\"blueClips\":{\"tokens\":{\"deploy1\":[1],\"idle1\"");
+    Scene.Units units = new Scene.Units(Roster.parse(roster), LIBRARY);
+    units.tick(tick(0, unit(7, 0, 0, 0, EntityState.DEPLOYING)), 0);
+    TickFrame frame = tick(10, unit(7, 0, 0, 0, EntityState.DEPLOYING));
+    units.tick(frame, 0);
+    Scene.Sprite sprite = first(null, frame, 1f, units);
+    assertThat(sprite.clip()).isEqualTo("u_deploy1_1");
+    assertThat(sprite.frame()).isEqualTo(2);
+    assertThat(sprite.timeMs()).isEqualTo(500);
+    assertThat(sprite.syncChildren()).isTrue();
   }
 
   @Test

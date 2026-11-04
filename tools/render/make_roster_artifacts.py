@@ -122,7 +122,7 @@ def main():
         "and `:harness:rosterSweep`. Do not edit by hand. Subjects and states are in [`README.md`](README.md).",
         "",
         "Nothing here is compared with the real game: \"seen\" means the row's art was on screen in the multi-unit",
-        "battle or a sweep battle, and \"drew alone\" that its clips put pixels on an empty arena.",
+        "battle or a sweep battle, and \"drew alone\" that its own art, not a stand-in, put pixels on an empty arena.",
         "",
     ]
     lines.append("## Forms\n")

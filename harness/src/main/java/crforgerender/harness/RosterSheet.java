@@ -28,8 +28,8 @@ import org.crforge.presentation.TickFrame;
 
 /**
  * Draws every row of the roster alone, through the plugin's public API, in the poses it has: one
- * small image per row and pose, and {@code cells.tsv} saying which drew nothing. This is the check
- * that no row's art silently fails, and {@code make_roster_artifacts.py} makes the sheets to look at
+ * small image per row and pose, and {@code cells.tsv} saying which did not draw their own art: a
+ * stand-in does not count. This is the check that no row's art silently fails, and {@code make_roster_artifacts.py} makes the sheets to look at
  * from it. No battle is involved: the frames are made up here, and only exercise the art.
  */
 public final class RosterSheet extends ApplicationAdapter {
@@ -101,7 +101,8 @@ public final class RosterSheet extends ApplicationAdapter {
             return 1;
           }
         };
-    CrForgeRenderPlugin.offline(fixed, null);
+    String[] scene = new String[1];
+    CrForgeRenderPlugin.offline(fixed, text -> scene[0] = text);
     CrForgeRenderPlugin plugin = new CrForgeRenderPlugin();
     FrameBuffer target = new FrameBuffer(Pixmap.Format.RGBA8888, SIZE, SIZE, false);
     PresentContext context = new PresentContext(0, 0, SIZE, SIZE, 0);
@@ -139,7 +140,7 @@ public final class RosterSheet extends ApplicationAdapter {
           plugin.present(context);
           image = RenderReplay.read(SIZE, SIZE);
           target.end();
-          drew = !same(image.getPixels(), blank);
+          drew = scene[0].contains("\nSprite[") && !same(image.getPixels(), blank);
           if (drew) {
             break;
           }

@@ -4,7 +4,7 @@ Client 16.635.7, data 16.635.3, crforge fork `a6bf6f4f`. Sources are in [`../pro
 
 ## Answer
 
-**The renderer now draws the whole 2D roster's art from a fixed trace.** All 162 2D forms are baked, reaching 302 rows in 149 `.sc` files: 162 characters, 22 buildings, 97 projectiles and 21 area effects. Every one of the 302 draws pixels alone, and 300 were on screen in a battle on the battle's own ticks. **Known.**
+**The renderer now draws the whole 2D roster's art from a fixed trace.** All 162 2D forms are baked, reaching 302 rows in 149 `.sc` files: 162 characters, 22 buildings, 97 projectiles and 21 area effects. Every one of the 302 draws its own art alone, and 300 were on screen in a battle on the battle's own ticks. **Known.**
 
 **That is not parity.** Nothing has been compared with the real game, since no reference recording exists. Art comes from the files unchanged, but which clip shows when rests partly on an older client's code and partly on tracked choices. Effects, shadows, towers, arena, HUD and audio are still absent, so a battle looks sparser than the game's.
 
@@ -22,7 +22,7 @@ All on software GL (llvmpipe), on this machine, with Gradle `--no-daemon`, one a
 | Bake, twice | Identical bytes, every file. 2 minutes, 750 MB peak | Known |
 | Bake against a lock with one hash changed | Refused, with no file written | Known |
 | `:plugin:test` with no bake needed | Passes | Known |
-| `:harness:rosterSheet` | All 302 rows draw pixels in each pose and for both sides, compared with an empty arena | Known |
+| `:harness:rosterSheet` | All 302 rows draw their own art in each pose and for both sides: a sprite in the scene, and pixels against an empty arena | Known |
 | Every row's sheet, looked at by eye | Each looks like its unit, in the right team's art. No check against the game | Believed |
 | `:harness:renderBattle`, 16 cards, ticks 0 to 1400, 3 refreshes a tick | 4,203 frames at 720×1280 | Known |
 | `:harness:rosterSweep`, 25 battles, 91,299 ticks | No failure or fallback. 300 of 302 rows seen across this and the battle | Known |
@@ -40,11 +40,13 @@ Not run: a GPU driver, any speed but 1x in a window, step back, restart.
 
 **Art needs far less than W-15 feared, for the roster (Known).** W-15 counted masks in 194 files and scaling grids on 1,377 clips across all `.sc`. No clip the roster reaches holds either, or a blend value of 12 or 64. Nested clips and colour transforms are what it does need: 2,425 baked clips hold a child.
 
-**The client's nested clip model can't be replayed from ticks, and a closed form looks right (Believed).** A child on the list for a whole clip runs with it, and any other starts when it joins. So an attack's muzzle flash starts with its frame and a fire on a held idle pose keeps moving. It is a tracked approximation, not the client's rule.
+**The client's nested clip model can't be replayed from ticks, and a closed form looks right (Believed).** A child on the list for a whole clip runs with it, and any other starts when it joins. So an attack's muzzle flash starts with its frame and a fire on a held idle pose keeps moving. A child as long as an attack or a deploy, and on for all of it, shows that clip's frame, which those clips schedule to the battle's clocks: `Recruit`'s arms land with its hit. It is a tracked approximation, not the client's rule.
 
 **Directions are not always 9 (Known).** 148 rows have 9, 5 have 18, 2 have 5, 1 has 2 and 4 have 1. W-05's rule is written for any N, but only 9 was read.
 
-**The columns are not the whole story (Believed).** `BlueShieldExportName` and `BlueTopExportName` are data-driven and now drawn. Other parts beside a body, such as `GoblinMachine`'s `rocket_` and `Ghost`'s `overlay_`, are named by no column read here. They are probably driven by action rows and animator layers, so they are tracked, not guessed at.
+**Evolution rows write overrides as operators (Known).** An inherited row can set a column to a pair such as `["=", 40]`, resolved against its base's value. Read as plain numbers they looked absent: `Skeleton_EV1` drew 2.5 times too large and `Mortar_EV1`'s attack lost its 4700 ms clock. The bake now resolves them as crforge's table build does, and refuses a numeric column it cannot read. Only those two rows changed.
+
+**The columns are not the whole story (Believed). `BlueShieldExportName` and `BlueTopExportName` are data-driven and now drawn. Other parts beside a body, such as `GoblinMachine`'s `rocket_` and `Ghost`'s `overlay_`, are named by no column read here. They are probably driven by action rows and animator layers, so they are tracked, not guessed at.
 
 **A script that plays what it can afford never shows its dearest cards (Known).** The first sweep missed Golem and Three Musketeers, and one that always saves missed the cheapest. Sweep battles now take turns.
 

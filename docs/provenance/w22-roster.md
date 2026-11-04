@@ -16,14 +16,15 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - notes: A `Base` naming a row by another table, `CHARACTER.x` for a row in `BUILDING`, follows to that row. A row is found by name and kind, and a name with art in two tables is refused. W-11's scripts were not committed, so this walk is a rewrite. A form's class here comes from reaching `sc3d/` paths or a component's `PrefabAsset`, without W-11's asset closure, and agrees on all 186 forms' classes by count.
 
 ### roster-bake: every row's art is baked by a locked, deterministic step
-- decision: `tools/bake/bake_roster.py` unpacks `split_3.apk` to a work file, then writes `roster.json`, a pruned `sc/<file>.json` and PNG atlases per `.sc` file, and a manifest. It refuses another package by source hash, other SC versions, and non-ASTC atlases. A clip with a mask, a scaling grid or an unexplained blend is left out and listed. None was reached.
+- decision: `tools/bake/bake_roster.py` unpacks `split_3.apk` to a work file, then writes `roster.json`, a pruned `sc/<file>.json` and PNG atlases per `.sc` file, and a manifest. It refuses another package by source hash, other SC versions, and non-ASTC atlases. A clip with a mask, a scaling grid or an unexplained blend is left out and listed. None was reached. A `= + - * / %` pair in an inherited row resolves against the base's value, once, as crforge's table build does. A column read as a number that holds anything else refuses the bake.
 - source:
     - asset: the 149 `.sc` files and their `.sctx` atlases in `roster.lock.json`
+    - crforge: tables/src/main/java/org/crforge/tables/TableResolver.java, the operators
     - external: sc-workshop/SupercellFlash `41e894d` (MIT), `sc2_schemas/`, for field slots
     - external: sc-workshop/SupercellTexture `ebd2b0e`, for layout, nothing copied
     - external: PyPI `texture2ddecoder` 1.0.6, `zstandard` 0.25.0, `pillow` 13.0.0, pinned in `tools/bake/requirements.txt`
 - version: 16.635.3
-- method: two bakes compared file by file, and one refused against a changed lock with nothing written (see the findings). A side with no art for a row is listed in the manifest's gaps, and shows a stand-in.
+- method: two bakes compared file by file, and one refused against a changed lock with nothing written (see the findings). `tools/bake/test_bake_roster.py` for the operators, which set `Skeleton_EV1`'s `Scale` to 40 and `Mortar_EV1`'s `HitSpeed` to 4700, as the battle's tables do. A side with no art for a row is listed in the manifest's gaps, and shows a stand-in.
 - confidence: Known for determinism and layout; Believed for pixel accuracy, which no reference decoder checks (W-15).
 - notes: `.sctx` names come from the `.sc`'s own texture table, not from W-11's file name match. Colour order is the schema's `ColorTransform`: multiply red, green, blue, alpha, then add red, green, blue.
 
@@ -48,7 +49,7 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - confidence: Known for the counts; Believed that the rule holds at other N.
 
 ### roster-nested: a nested clip's clock
-- decision: a child on its parent's display list for the whole clip runs on the parent's time. Any other starts when it joins the list. Its frame is that time × its own fps, looped. A timeline row's children as long as the clip show the clip's frame. A pure function of the tick clock, so it holds W-13's "clip phase snaps".
+- decision: a child on its parent's display list for the whole clip runs on the parent's time, the walk's phase included. Any other starts when it joins the list. Its frame is that time × its own fps, looped. Where the root's frame is not on that clock, on a timeline row's turn, an attack on its timer or a deploy over `DeployTime`, a child as long as the clip and on for all of it shows the clip's frame. A pure function of the tick clock, so it holds W-13's "clip phase snaps".
 - source:
     - libg: W-15's rules 2 to 5: per-instance clocks, updates only while listed, removal does not reset
     - map: W-13's ruling
@@ -70,7 +71,7 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - decision: `HasRotationOnTimeline` rows whose art is one timeline take their frame from W-05's bucket rule with N the clip's frames, mirrored past the half turn. Rows with directional clips turn by `Facing`, as any other.
 - source:
     - table: `HasRotationOnTimeline` on `Cannon`, `Xbow`, and on `BrokenCannon` and `Cannon_EV1`, the last by its `Base`
-    - asset: `roster.json`: `broken_cannon` and `building_cannon_evolution` have 18 `idle1` and 18 `attack1` clips, and 1 `deploy1`; `broken_cannon` has 1 `run1`
+    - asset: `roster.json`: `broken_cannon` and `building_cannon_evolution` have 18 `idle1` and 18 `attack1` clips; `broken_cannon` has 18 `deploy1` and 1 `run1`, and `building_cannon_evolution` has 1 `deploy1`
     - asset: `building_cannon`: 19 root frames, and a 19-frame `turret` child (CRRL `sprite-animation-turret-child`)
 - version: 16.635.3
 - method: chosen. W-05 lists this column's frame choice as unknown (its question 2b), and CRRL's `sprite-animation-turret-aim` is an unverified hypothesis.

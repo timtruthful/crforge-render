@@ -45,6 +45,10 @@ import texture2ddecoder
 import zstandard
 from PIL import Image
 
+# The game package this bake reads: a version migration changes these two, and the lock, alone.
+INNER_APK = "split_3.apk"
+DATA_VERSION = "16.635.3"
+
 NO_INDEX = 0xFFFF
 # ScPixel values with the square ASTC blocks the census found (SupercellTexture ScPixel.hpp): the
 # block's side by pixel type. Any other type is refused.
@@ -95,6 +99,7 @@ CLIP_TOKEN = re.compile(
     r"|idle_ability\d|summon\d|activation\d|warp\d)$"
 )
 AEO_EFFECT_COLUMNS = ("ScaledEffect", "LoopingEffect", "OneShotEffect")
+OPERATORS = ("=", "+", "-", "*", "/", "%")
 
 
 class Refused(Exception):
@@ -448,6 +453,7 @@ class Rows:
                 # A Base may name a row by another table: CHARACTER.x for a row in BUILDING.
                 parent = next((k for k in self.by_name.get(target, ()) if k[0] in ENTITY_SECTIONS), parent)
             out.update(self.merged(parent, seen + (key,)))
+            row = {column: resolved(value, out.get(column)) for column, value in row.items()}
         out.update(row)
         return out
 
@@ -536,7 +542,50 @@ def number(row, column, default=0):
     try:
         return int(value)
     except (TypeError, ValueError):
-        return default
+        raise Refused("%s is not a number: %r" % (column, value)) from None
+
+
+def wrap32(value):
+    return (value + (1 << 31)) % (1 << 32) - (1 << 31)
+
+
+def truncated(value, by):
+    quotient = abs(value) // abs(by)
+    return quotient if (value < 0) == (by < 0) else -quotient
+
+
+def resolved(value, inherited):
+    """A value of an inherited row: an operator pair against the base's value, by crforge's TableResolver."""
+    if not (isinstance(value, list) and len(value) == 2 and isinstance(value[0], str) and value[0] in OPERATORS):
+        return value
+    op, operand = value
+    try:
+        operand = wrap32(int(operand))
+    except (TypeError, ValueError):
+        raise Refused("an operator's operand is not a number: %r" % (value,)) from None
+    base = inherited_int(inherited)
+    if op == "=":
+        return operand
+    if op == "+":
+        return wrap32(base + operand)
+    if op == "-":
+        return wrap32(base - operand)
+    if op == "*":
+        return wrap32(base * operand)
+    if op == "/":
+        return 0 if operand == 0 else wrap32(truncated(base, operand))
+    return truncated(wrap32(base * operand), 100)
+
+
+def inherited_int(value):
+    """The base's value as an operator reads it: the first of a list, and anything else not a number is 0."""
+    if isinstance(value, list):
+        value = value[0] if value else 0
+    if isinstance(value, str) and re.fullmatch(r"-?\d+", value):
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return wrap32(int(value))
 
 
 class ScFile:
@@ -787,11 +836,11 @@ def flatten_effect(rows, effect_name, delay, load_sc, row, gaps, seen):
 def bake(args):
     os.makedirs(args.out, exist_ok=True)
     os.makedirs(args.work, exist_ok=True)
-    apk_path = os.path.join(args.work, args.apk)
+    apk_path = os.path.join(args.work, INNER_APK)
     with zipfile.ZipFile(args.xapk) as package:
-        size = package.getinfo(args.apk).file_size
+        size = package.getinfo(INNER_APK).file_size
         if not os.path.exists(apk_path) or os.path.getsize(apk_path) != size:
-            with package.open(args.apk) as source, open(apk_path, "wb") as target:
+            with package.open(INNER_APK) as source, open(apk_path, "wb") as target:
                 shutil.copyfileobj(source, target, 1 << 20)
     with zipfile.ZipFile(apk_path) as apk:
         run_bake(args, apk)
@@ -860,7 +909,7 @@ def run_bake(args, apk):
 
     sources = dict(sorted(sources.items()))
     if args.write_lock:
-        write_json(args.lock, {"dataVersion": args.data_version, "formCounts": counts, "sources": sources}, compact=False)
+        write_json(args.lock, {"dataVersion": DATA_VERSION, "formCounts": counts, "sources": sources}, compact=False)
     with open(args.lock, encoding="utf-8") as lock_file:
         lock = json.load(lock_file)
     if sources != lock["sources"]:
@@ -925,11 +974,9 @@ def write_json(path, value, compact):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--xapk", required=True)
-    parser.add_argument("--apk", default="split_3.apk")
     parser.add_argument("--out", required=True)
     parser.add_argument("--work", required=True, help="where the inner package is unpacked; not output")
     parser.add_argument("--lock", required=True)
-    parser.add_argument("--data-version", default="16.635.3")
     parser.add_argument("--write-lock", action="store_true")
     args = parser.parse_args()
     try:

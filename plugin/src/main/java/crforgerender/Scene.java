@@ -43,7 +43,8 @@ final class Scene {
    * @param angle its turn in degrees, clockwise on screen
    * @param timeMs how long its clip has run, for its children's clocks
    * @param alpha how opaque it is, 0 to 1
-   * @param syncChildren whether children as long as the clip show its frame, not their own clock
+   * @param syncChildren whether children as long as the clip and on for all of it show its frame,
+   *     not their own clock
    */
   record Sprite(
       int id,
@@ -360,32 +361,31 @@ final class Scene {
       String name = export + "_" + token + "_" + digits[index];
       ScArt.Clip clip = art.export(name);
       int inState = tick - unit.stateTick;
+      int label = clip.label("action_frame");
+      label = label >= 0 ? label : clip.label("action_frame1");
+      int clock = token.startsWith("run") ? inState + unit.runPhaseTicks : inState;
       int frame;
-      if (token.startsWith("attack") && row.hitSpeedMs() > 0) {
-        int label = clip.label("action_frame");
-        label = label >= 0 ? label : clip.label("action_frame1");
+      boolean scheduled = true;
+      if (token.startsWith("attack") && row.hitSpeedMs() > 0 && label > 0) {
         frame =
-            label <= 0
-                ? ClipClock.loopFrame(inState, clip.fps(), clip.frameCount())
-                : ClipClock.attackFrame(
-                    attackTimerMs(row.loadTimeMs(), inState),
-                    row.hitSpeedMs(),
-                    clip.durationMs(),
-                    clip.frameCount(),
-                    label);
+            ClipClock.attackFrame(
+                attackTimerMs(row.loadTimeMs(), inState),
+                row.hitSpeedMs(),
+                clip.durationMs(),
+                clip.frameCount(),
+                label);
       } else if (token.startsWith("deploy") && row.deployTimeMs() > 0) {
         frame =
             Math.min(
                 clip.frameCount() - 1,
                 inState * ClipClock.TICK_MS * clip.frameCount() / row.deployTimeMs());
-      } else if (token.startsWith("run")) {
-        frame = ClipClock.loopFrame(inState + unit.runPhaseTicks, clip.fps(), clip.frameCount());
       } else {
-        frame = ClipClock.loopFrame(inState, clip.fps(), clip.frameCount());
+        frame = ClipClock.loopFrame(clock, clip.fps(), clip.frameCount());
+        scheduled = false;
       }
       return new Sprite(
           entity.id(), entity.side(), row.name(), row.sc(), name, frame, unit.facing.mirrored(), x, y, lift, scale,
-          0, inState * ClipClock.TICK_MS, alpha, false);
+          0, clock * ClipClock.TICK_MS, alpha, scheduled);
     }
 
     private void effect(
@@ -412,7 +412,8 @@ final class Scene {
         if (!parts.loop() && run >= duration && frames > 1) {
           continue;
         }
-        int frame = ClipClock.loopFrame(run / ClipClock.TICK_MS, clip.fps(), frames);
+        int clock = run / ClipClock.TICK_MS;
+        int frame = ClipClock.loopFrame(clock, clip.fps(), frames);
         float scale = GAME_UNITS_PER_CLIP_UNIT * part.scalePercent() / 100f;
         if (parts.column().equals("ScaledEffect") && entity.radius() > 0) {
           float half = art.halfWidth(part.export());
@@ -423,7 +424,7 @@ final class Scene {
         Sprite sprite =
             new Sprite(
                 entity.id(), entity.side(), row.name(), part.sc(), part.export(), frame, false, x, y, 0, scale, 0,
-                run, 1f, false);
+                clock * ClipClock.TICK_MS, 1f, false);
         paint.add(group(part.layer()), sprite);
       }
     }
