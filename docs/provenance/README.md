@@ -37,3 +37,4 @@ Provenance lives in per-area files (e.g. `units.md`, `sounds.md`, `effects.md`).
 - [`audio-fmod.md`](audio-fmod.md) — W-18: how FMOD banks are played, and from which runtime.
 - [`version-migration.md`](version-migration.md) — W-10: crforge's migration mechanisms and the XAPK sha analysis, sourced from crforge code, fingerprints and `assets.scdb`.
 - [`event-emission.md`](event-emission.md) — W-05: bounded code read of how clips, directions and effects are triggered.
+- [`3d-pipeline.md`](3d-pipeline.md) — W-17: how 3D assets connect, shader requirements and compositing evidence.
