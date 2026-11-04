@@ -1,0 +1,31 @@
+# Provenance
+
+The derivation map: where every rendering, animation, and sound decision comes from. This is the audit trail and the version-migration ledger. When an asset or table changes between game versions, a diff against these entries shows exactly what must be re-checked.
+
+## Entry format
+
+Provenance lives in per-area files (e.g. `units.md`, `sounds.md`, `effects.md`). Each entry records one decision and its source(s):
+
+```
+### <decision-id>: <short decision>
+- decision: what the renderer does (e.g. "Archer attack plays clip `archer1_attack1_1`").
+- source: one or more of
+    - asset:   <path inside the assets archive>            (e.g. asset: sc/chr_archer.sc, clip 14)
+    - table:   <csv/scdb table>:<row/key>                  (e.g. table: effects.json:ArcherDeploy)
+    - libg:    <symbol or offset + what it showed>         (code read; say what question it answered)
+    - crforge: <path:line>                                 (crforge source relied on)
+- version: <game data version this was derived on>         (e.g. 16.635.3)
+- method: how it was extracted/verified (tool, command).
+- confidence: Known | Believed.
+- notes: caveats, open questions, links to findings.
+```
+
+## Rules
+
+- No decision without a source. If a decision rests on a code read, cite the `libg` location and state which question it answered — never paste engine addresses or disassembly into tracked files (mirror crforge's own rule).
+- Record the game version on every entry; entries are version-scoped.
+- A migration is a diff: when bumping the game version, re-run the extraction, diff against these entries, and update the ones whose sources changed.
+
+## Index
+
+(Per-area provenance files are added as research lands.)
