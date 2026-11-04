@@ -25,5 +25,32 @@ The **raw** upstream game package is **not** committed — it is the source, not
 vision.md            the contract
 docs/findings/       findings per area (Known/Believed/Unknown + evidence)
 docs/provenance/     source -> decision ledger, versioned
+docs/parity/         the living list of what is and is not matched
+docs/renders/        rendered output of a run, for looking at
+plugin/              the renderer plugin (ServiceLoader, libGDX)
+harness/             plays a replay through crforge's real host, offscreen, to PNG
+traces/              the fixed replay, and the hash its scenes must keep
+tools/bake/          bakes a unit's art from the raw package, against a lock
+tools/render/        makes the viewable artifacts from a harness run
 assets-src/          local-only, git-ignored game assets
 ```
+
+## Build and run
+
+Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
+
+```
+./gradlew :plugin:test                 # no game data or display needed
+./gradlew :harness:renderSlice -Pcrforge.renderOut=<dir>
+./gradlew :harness:runWindow           # crforge's replay viewer, drawn by the plugin
+python3 -I tools/render/make_artifacts.py <dir> <artifacts dir>
+```
+
+The last three need more:
+
+- **The raw package** in `assets-src/`, or `-Pcrforge.xapk=<file>`.
+- **Python with `tools/bake/requirements.txt`,** as `-Pcrforge.python=<python>`. The bake is not run by `:plugin:test`, and its output stays under `plugin/build/`: for this slice no baked art is committed, so a clone cannot draw until it bakes (`docs/parity/README.md`, `committed-assets`).
+- **crforge's built tables,** `~/.crforge/tables/16.635.3` by default, or `-Pcrforge.gameTables=<dir>`.
+- **An OpenGL context** for the harness. It uses a hidden window and asks for software GL.
+
+`renderSlice` fails if the plugin changes the battle, or if the scenes stop matching `traces/archer-duel.scenes.sha256`. After reviewing a change that means to alter them, update the hash with `-Pcrforge.updateGolden`.

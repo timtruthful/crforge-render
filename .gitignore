@@ -3,3 +3,9 @@
 *.xapk
 *.apk
 *.obb
+
+# Build output, including the baked unit art (generated from the raw package, see tools/bake)
+.gradle/
+build/
+*/build/
+__pycache__/

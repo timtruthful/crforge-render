@@ -40,3 +40,4 @@ Provenance lives in per-area files (e.g. `units.md`, `sounds.md`, `effects.md`).
 - [`3d-pipeline.md`](3d-pipeline.md) — W-17: how 3D assets connect, shader requirements and compositing evidence.
 - [`sc-decode-prototype.md`](sc-decode-prototype.md) — W-15: `.sc`/`.sctx` layouts, the test units, and how clips are timed.
 - [`effects-composition.md`](effects-composition.md) — W-16: effect components, layer order, emitter rules and 3D particle reach.
+- [`w22-first-slice.md`](w22-first-slice.md) — W-22 first slice: the Archer bake, clip timing, facing, placement, stand-ins and gates.

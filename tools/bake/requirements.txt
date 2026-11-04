@@ -1,0 +1,4 @@
+# Pinned: the bake's PNG bytes depend on Pillow and the atlas's pixels on the decoder.
+pillow==13.0.0
+texture2ddecoder==1.0.6
+zstandard==0.25.0

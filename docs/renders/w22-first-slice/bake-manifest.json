@@ -1,0 +1,22 @@
+{
+  "astc": {
+    "block": 8,
+    "pixelType": 212
+  },
+  "clipCount": 54,
+  "dataVersion": "16.635.3",
+  "dataVersionOfPackage": "16.635.1",
+  "fingerprintSha": "e48cc6ab70426e9836e01bb0e0fee0c3f039e7f8",
+  "frameCount": 738,
+  "outputs": {
+    "atlas_0.png": "f58fc1e428638c9d",
+    "unit.json": "421c564db5bf453f"
+  },
+  "package": "Clash Royale_160635007.xapk",
+  "shapeCount": 252,
+  "sources": {
+    "assets/csv_logic/characters/archer.toml": "8d3e56d010641307",
+    "assets/sc/chr_archer.sc": "8897a7dcffc4000c",
+    "assets/sc/chr_archer_0.sctx": "5455b518d17b277a"
+  }
+}
