@@ -32,3 +32,4 @@ Provenance lives in per-area files (e.g. `units.md`, `sounds.md`, `effects.md`).
 
 - [`sim-events.md`](sim-events.md) — which simulation signals drive presentation (W-02).
 - [`data-triggers.md`](data-triggers.md) — W-06: what asset data alone decides about triggers.
+- [`event-emission.md`](event-emission.md) — W-05: bounded code read of how clips, directions and effects are triggered.
