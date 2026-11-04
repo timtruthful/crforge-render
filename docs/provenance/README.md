@@ -34,3 +34,4 @@ Provenance lives in per-area files (e.g. `units.md`, `sounds.md`, `effects.md`).
 - [`sim-events.md`](sim-events.md) — which simulation signals drive presentation (W-02).
 - [`data-triggers.md`](data-triggers.md) — W-06: what asset data alone decides about triggers.
 - [`audio-fmod.md`](audio-fmod.md) — W-18: how FMOD banks are played, and from which runtime.
+- [`version-migration.md`](version-migration.md) — W-10: crforge's migration mechanisms and the XAPK sha analysis, sourced from crforge code, fingerprints and `assets.scdb`.
