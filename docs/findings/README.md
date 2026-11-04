@@ -14,6 +14,7 @@ One document per research area (or per map ticket). Each finding states what was
 
 (Findings are added here as research lands. Each row: area — doc — one-line conclusion.)
 
+- W-01 — [`presentation-seam.md`](presentation-seam.md) — the visualizer's sim inputs, each classed read-only or mutable; four live channels must not cross the API (`EntityView.grid`, `Inputs.world`, screen session queries, raw `WorldObserver`), and render frames are not ticks.
 - W-02 — [`events-the-sim-does-not-expose.md`](events-the-sim-does-not-expose.md) — per presentation moment, what `BattleFrame` plus `WorldObserver` offer: attack phase and release, universal death and inert action rows are missing, and all are exposable read-only. Static reading on crforge `4256de7`, data 16.635.3.
 - W-06 — [`data-triggers.md`](data-triggers.md) — the asset data settles what plays (94 effect columns, no broken names) but not clip selection or tick timing, and 276 sounds and 549 effects have no data trigger. Data only, no code read; client 16.635.7.
 - W-18 — [`audio-fmod.md`](audio-fmod.md) — use the FMOD Studio runtime, subject to an unrun PCM-reproducibility experiment: NRT, seed, LWJGL binding and non-commercial EULA terms all exist, but no source promises reproducible output; the 638 `.ogg` are emotes. Client 16.635.7.
