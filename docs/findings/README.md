@@ -15,3 +15,4 @@ One document per research area (or per map ticket). Each finding states what was
 (Findings are added here as research lands. Each row: area — doc — one-line conclusion.)
 
 - W-02 — `events-the-sim-does-not-expose.md` — the sim's missing presentation events (attack phase/release, universal death, inert action rows); all exposable read-only. _(pending import from research)_
+- W-06 — [`data-triggers.md`](data-triggers.md) — the asset data settles what plays (94 effect columns, no broken names) but not clip selection or tick timing, and 276 sounds and 549 effects have no data trigger. Data only, no code read; client 16.635.7.

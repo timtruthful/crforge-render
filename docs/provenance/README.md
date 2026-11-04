@@ -29,3 +29,5 @@ Provenance lives in per-area files (e.g. `units.md`, `sounds.md`, `effects.md`).
 ## Index
 
 (Per-area provenance files are added as research lands.)
+
+- [`data-triggers.md`](data-triggers.md) — W-06: what asset data alone decides about triggers.
