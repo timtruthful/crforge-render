@@ -1,0 +1,8 @@
+# no-mistakes repo policy.
+# This repo currently holds research findings, provenance, and (later) the
+# renderer's assets and extraction pipeline. There is no buildable/testable
+# code yet, so there are no CI checks to run: mark the repo no-CI so the gate
+# does not wait on checks that will never report.
+# When the renderer gains testable code, define commands here and generate a
+# real workflow with `no-mistakes ci-workflow`, then remove no_ci.
+no_ci: true
