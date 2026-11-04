@@ -61,6 +61,7 @@ Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork at `../crforge-fo
 ./gradlew :harness:runWindow           # crforge's replay viewer, drawn by the plugin
 python3 -I tools/render/make_artifacts.py <dir> <artifacts dir>
 python3 -I tools/render/make_roster_artifacts.py ...        # see its usage line
+python3 -I tools/bake/test_bake_roster.py                   # the bake's row rules; no Gradle task runs it
 ```
 
 All but the first need more:

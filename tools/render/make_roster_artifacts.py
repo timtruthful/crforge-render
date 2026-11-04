@@ -5,7 +5,8 @@ Usage: make_roster_artifacts.py <battle render> <sheet render> <sweep render> <m
          <roster.json> <artifacts dir> <parity table file>
 
 Writes into the artifacts dir:
-  roster-battle.gif  the multi-unit battle at 20 frames a second, at half size
+  roster-battle.gif  the multi-unit battle's last 700 ticks in real time: every second tick, 10 frames a
+                     second, at 270x480
   overview.png       the whole arena at moments of that battle, labelled by tick
   roster-*.png       every row of the roster drawn alone, labelled
 and the parity table: one line per form and per row, saying what shows and what is missing.

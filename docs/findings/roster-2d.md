@@ -46,7 +46,7 @@ Not run: a GPU driver, any speed but 1x in a window, step back, restart.
 
 **Evolution rows write overrides as operators (Known).** An inherited row can set a column to a pair such as `["=", 40]`, resolved against its base's value. Read as plain numbers they looked absent: `Skeleton_EV1` drew 2.5 times too large and `Mortar_EV1`'s attack lost its 4700 ms clock. The bake now resolves them as crforge's table build does, and refuses a numeric column it cannot read. Only those two rows changed.
 
-**The columns are not the whole story (Believed). `BlueShieldExportName` and `BlueTopExportName` are data-driven and now drawn. Other parts beside a body, such as `GoblinMachine`'s `rocket_` and `Ghost`'s `overlay_`, are named by no column read here. They are probably driven by action rows and animator layers, so they are tracked, not guessed at.
+**The columns are not the whole story (Believed).** `BlueShieldExportName` and `BlueTopExportName` are data-driven and now drawn. Other parts beside a body, such as `GoblinMachine`'s `rocket_` and `Ghost`'s `overlay_`, are named by no column read here. They are probably driven by action rows and animator layers, so they are tracked, not guessed at.
 
 **A script that plays what it can afford never shows its dearest cards (Known).** The first sweep missed Golem and Three Musketeers, and one that always saves missed the cheapest. Sweep battles now take turns.
 
