@@ -1,0 +1,70 @@
+package crforgerender;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Where a scene and its painter get art. The plugin's reads the bake's output from the classpath, a
+ * file at a time as a battle asks for it, and holds a bounded number parsed. What is held changes
+ * nothing that is shown, since a file parses the same each time.
+ */
+interface ArtLibrary {
+
+  /** The art of a file, by its name in the bake. */
+  ScArt art(String sc);
+
+  /** The bytes of an atlas. */
+  byte[] atlas(String file);
+
+  /** The bake's output on the classpath. */
+  final class Baked implements ArtLibrary {
+
+    static final String ROOT = "/crforge-render/16.635.3/";
+
+    private static final int FILES_HELD = 48;
+
+    private final Map<String, ScArt> held =
+        new LinkedHashMap<>(16, 0.75f, true) {
+          @Override
+          protected boolean removeEldestEntry(Map.Entry<String, ScArt> eldest) {
+            return size() > FILES_HELD;
+          }
+        };
+
+    static Roster roster() {
+      return Roster.parse(new String(resource(ROOT + "roster.json"), StandardCharsets.UTF_8));
+    }
+
+    @Override
+    public ScArt art(String sc) {
+      ScArt art = held.get(sc);
+      if (art == null) {
+        art =
+            ScArt.parse(
+                new String(resource(ROOT + "sc/" + sc + ".json"), StandardCharsets.UTF_8));
+        held.put(sc, art);
+      }
+      return art;
+    }
+
+    @Override
+    public byte[] atlas(String file) {
+      return resource(ROOT + "sc/" + file);
+    }
+
+    private static byte[] resource(String path) {
+      try (InputStream in = Baked.class.getResourceAsStream(path)) {
+        if (in == null) {
+          throw new IllegalStateException(
+              "no baked art at " + path + ": run the bake, ./gradlew :plugin:bake");
+        }
+        return in.readAllBytes();
+      } catch (IOException e) {
+        throw new IllegalStateException("cannot read " + path, e);
+      }
+    }
+  }
+}

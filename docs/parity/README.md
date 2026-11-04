@@ -2,7 +2,7 @@
 
 The living list of what the renderer shows against what the real game shows: one entry per subject. A gap that is known and listed here is acceptable; one that is silently approximated is not (`vision.md`, principle 4).
 
-**Parity is not met.** This list starts with the first slice (W-22, one 2D unit), so most of the game is absent from it rather than matched.
+**Parity is not met.** The 2D roster now draws real art from the battle's ticks, but nothing has been compared with the real game, and effects, arena, HUD, audio and 3D forms are absent rather than matched. Per form and row: [`roster-2d.md`](roster-2d.md).
 
 ## States
 
@@ -18,48 +18,69 @@ No entry can be `matched` against the real client yet: no real-client recording 
 
 ## Entries
 
-Game version for all entries: data 16.635.3, client 16.635.7. Provenance ids are in [`../provenance/w22-first-slice.md`](../provenance/w22-first-slice.md).
+Game version for all entries: data 16.635.3, client 16.635.7. Provenance ids are in [`../provenance/w22-first-slice.md`](../provenance/w22-first-slice.md) (`w22-`) and [`../provenance/w22-roster.md`](../provenance/w22-roster.md) (`roster-`).
 
-### Archer, the slice's one unit
+### The roster's units
+
+Each applies to every row unless it says otherwise. The Archer's 8-of-8 alignment below is the one timing measured against the sim on a named trace.
 
 | Subject | State | What is matched | What is not, and what is missing | Provenance |
 |---|---|---|---|---|
-| `archer-art` | tracked-gap | Clips, frames, shapes and matrices come from `sc/chr_archer.sc` and its atlas, unchanged | Pixel accuracy of the ASTC decode has no reference decoder. Linear filtering and straight alpha were chosen by eye; the client's were not read | `w22-bake` |
-| `attack-clip-phase` | approximated | **Against the sim:** the clip shows `action_frame` on the tick each arrow appears, 8 of 8 on the committed trace ([`alignment.txt`](../renders/w22-first-slice/alignment.txt)). Rule from W-05 | The rule was read on a 16.402.20 `libg`, not this client. The timer behind it is derived, see `attack-timer` | `w22-attack-clip` |
-| `attack-timer` | approximated | Holds for a unit that starts attacking afresh, and repeats at `HitSpeed` | The API does not expose the sim's attack timer, so it is derived from when `ATTACKING` began. A retarget keeps or rebases the sim's timer, and leaving `ATTACKING` and returning restarts the derived one, so the phase can be wrong there. Needs the API's deferred attack timer field | `w22-attack-clip` |
-| `run-clip-phase` | approximated | 24 fps art on the tick clock, 1.2 frames a tick, rounded down | Starts at frame 0 when the state begins. W-05 left the client's counter and duration open. `action_frame1` and `action_frame2` drive nothing yet | `w22-run-clip` |
-| `idle-clip` | tracked-gap | The one-frame idle clip per direction | Idle breaks, a random 6 to 12 s in the client (W-05), are not played. They need the trace-seeded stream (W-13) | `w22-clip-selection` |
-| `deploy` | tracked-gap | Shows idle, as the client falls back to for a row with no deploy clip (W-05) | `DeployBaseAnimExportName`, `SpawnEffect` and any deploy progress are not drawn. The API's `deploying` flag is unused | `w22-clip-selection` |
-| `facing` | approximated | W-05's bucket and mirror rule, on the API's heading | Which way the angle runs is inferred from the art facing right, and which of the client's two offsets goes with which view is inferred. W-05 left both open. The first mirror (none) and the facing before a first heading (towards the other side) are stand-ins. The 0.5 s change limit is counted in ticks, not client time. `RotateAngleSpeed` is not read | `w22-facing` |
-| `team-art` | approximated | Blue art for the side at the bottom of the view, enemy art for the other | **Believed.** Which player a replay's view takes as "blue" was not read. Prestige skins are absent | `w22-facing` |
-| `placement-scale` | approximated | Row `Scale` (87%) is applied | The base scale, 40 game units per clip unit, was chosen so that the Archer stands about a tile and a half tall. The clip's origin is put on the entity's position with no offset. W-05 listed placement as re-derive, and this slice did not | `w22-placement` |
-| `shadow` | tracked-gap | Nothing | `ShadowScaleX`, `ShadowScaleY`, `ShadowSkew` and `ShadowY` are on the row and not drawn | `w22-placement` |
+| `roster-art` | tracked-gap | Clips, frames, shapes, matrices and colours come from each row's `.sc` and atlases, unchanged. All 162 2D forms' rows are baked, and each draws pixels alone ([`roster-2d.md`](roster-2d.md)) | Pixel accuracy of the ASTC decode has no reference decoder. Linear filtering and straight alpha were chosen by eye; the client's were not read | `roster-bake` |
+| `attack-clip-phase` | approximated | **Against the sim:** the clip shows `action_frame` on the tick each arrow appears, on the committed duel ([`alignment.txt`](../renders/w22-first-slice/alignment.txt)). Rule from W-05. Rows with another label use `action_frame1`; rows with neither loop | Measured on the Archer only. The rule was read on a 16.402.20 `libg`. The timer behind it is derived, see `attack-timer` | `w22-attack-clip` |
+| `attack-timer` | approximated | Holds for a unit that starts attacking afresh, and repeats at `HitSpeed` | The API does not expose the sim's attack timer, so it is derived from when `ATTACKING` began. A retarget keeps or rebases the sim's timer, leaving `ATTACKING` and returning restarts the derived one, and a buff that changes attack speed is not seen. Needs the API's deferred attack timer field | `w22-attack-clip` |
+| `attack-sequences` | tracked-gap | `attack1` always | 14 rows have `attack2`, 4 have `attack3`. `AttackStateCount`, `VisualHitSpeed` and the sequence index need the API's deferred field. `attacking1` is not selected | `roster-clips` |
+| `run-clip-phase` | approximated | The clip's own rate on the tick clock, rounded down, from a per-entity phase | W-05 left the client's counter and duration open, and its phase comes from a logic id, not a stream. `action_frame1` and `action_frame2` drive nothing yet | `w22-run-clip`, `roster-random` |
+| `idle-clip` | tracked-gap | The idle clip per direction, looping | No roster row's baked set holds `idlebreak1`, and the client's random 6 to 12 s break is not played | `w22-clip-selection` |
+| `state-clips` | approximated | Moving, attacking and idle by W-05. Deploy falls back to idle as the client's does | `dash1`, `jump1`, `ability1` are chosen by name. Their fallbacks to `run1` and `idle1` are this renderer's choice. `charge1` (6 rows), `bersek1`, `idle_ability1`, `run2` and `dash2` to `dash4` are baked and never selected | `roster-clips` |
+| `deploy` | tracked-gap | `deploy1` runs over `DeployTime` on 11 rows; others idle | `DeployBaseAnimExportName`, `SpawnEffect` and any deploy filter are not drawn. Named frame ranges on buildings are not used | `roster-clips` |
+| `nested-clip-phase` | approximated | Each child's frame is a pure function of the tick clock | The client gives every child its own clock, with a history of delta times and two step modes (W-15). So a nested effect's phase can differ from the client's. 2,425 baked clips hold a child | `roster-nested` |
+| `blend-modes` | approximated | Normal and add seen right by eye. 3 multiply and 4 screen drawn by their names | None was checked against the client (W-15). Values 12 and 64 were not reached | `roster-blend-colour` |
+| `text-fields` | tracked-gap | Nothing | Text children in clips are skipped: 12,642 placements in baked frames. Fonts are not decoded | `roster-bake` |
+| `masks-grids` | matched | **Against the asset files:** no baked clip holds a mask or a scaling grid, so none is needed yet | The bake lists any that appear on a version bump | `roster-bake` |
+| `facing` | approximated | W-05's bucket and mirror rule, on the API's heading, with each row's own number of directions | Which way the angle runs is inferred from the art facing right, on the Archer, and is assumed for all rows. Which of the client's two offsets goes with which view is inferred. W-05 read N as "normally 9", so other counts are Believed. The first mirror and the facing before a first heading are stand-ins. The 0.5 s change limit is counted in ticks. `RotateAngleSpeed` is not read | `w22-facing`, `roster-direction-counts` |
+| `timeline-turn` | approximated | `Cannon`, `BrokenCannon`, `Xbow` show the frame of their heading | The client's choice for `HasRotationOnTimeline` was not read (W-05 question 2b). A building with no heading shows frame 0 | `roster-timeline-turn` |
+| `timeline-loop` | approximated | Other rows with one timeline loop at their own rate from their first tick | `pump_start`, `pump_stop`, `idle_start` and `idle_end` frame ranges (W-05), an attack or a hide on such a row do not change what shows. Tesla's rising and hiding among them | `roster-clips` |
+| `team-art` | approximated | Blue art for the side at the bottom of the view, enemy art for the other | **Believed.** Which player a replay's view takes as "blue" was not read. Prestige skins are not baked | `w22-facing` |
+| `placement-scale` | approximated | Row `Scale` is applied | The base scale, 40 game units per clip unit, was chosen so that the Archer stands about a tile and a half tall, and is assumed for all rows. The clip's origin is put on the entity's position with no offset. W-05 listed placement as re-derive | `w22-placement` |
+| `flying-lift` | approximated | `FlyingHeight` lifts art and bar up the screen, in game units | The projection to the client's screen is not derived. A flying row with no `FlyingHeight` sits on the ground, as do things in a jump, which the API has no height for | `roster-flying` |
+| `hidden` | approximated | A hidden entity draws at half alpha | The client's look for each case (Ghost, Tesla under the ground, Miner under way) was not read | `roster-clips` |
+| `following-removed` | approximated | An entity in `FOLLOWING_REMOVED` or its building form is not drawn, as it is out of play. Its health bar still shows | Whether the client draws any of these was not read | `roster-clips` |
+| `shield-art` | approximated | The shield's clips replace the body's while the API's `shield` holds, on the 7 rows with the column | Named by the column only. The moment the shield breaks and its effect are not played | `roster-parts` |
+| `top-parts` | approximated | `BombTower` and `GoblinCage_EV1_TEMPNAME` draw their top over the body | Holds its first frame. Its layer and height were not read | `roster-parts` |
+| `part-exports` | tracked-gap | Nothing | Exports beside a body's that no column names: `overlay`, `glow`, `glowy`, `Bag`, `rocket`, `barrel`, `hat`, `layer`, `armor`, `weapon_gem`, `tower`, `ground` and the like on a dozen or so rows, such as `GoblinMachine`'s `rocket_` and `Ghost`'s `overlay_`. W-05's action-VM rows and animator layers probably drive them (**Believed**) | `roster-bake` |
+| `shadow` | tracked-gap | Nothing | `ShadowScaleX`, `ShadowScaleY`, `ShadowSkew`, `ShadowY`, `BlueShadowExportName` and projectiles' `ShadowExportName` are on the rows and not drawn | `w22-placement` |
+| `filters-shaders` | tracked-gap | Nothing | `DamageExportName`, `CustomSpawnFilter`, `DashFilter`, `LoopingFilter`, buffs' `FilterExportName` and `ShaderFXBase` are not applied, so a hit, a freeze or an evolution's outline does not change a unit's colour (W-16 G7) | `roster-bake` |
 | `health-bar` | placeholder | Shows the sim's hit points | A plain bar at a fixed offset. `HealthBar` and `HealthBarOffsetY` are not used | `w22-placement` |
-| `death` | tracked-gap | The unit is gone on the tick the sim removes it | `DeathEffect` (`ArcherDie`) is not played. The API has no death event yet, and an entity's last state is not told | `w22-effects` |
-| `unit-effects` | tracked-gap | Nothing | `AttackStartEffect`, `ProjectileEffect`, `MoveEffect` and `SpawnEffect` are not played (W-16) | `w22-effects` |
+| `death` | tracked-gap | The unit is gone on the tick the sim removes it | `DeathEffect` is not played. The API has no death event yet, and an entity's last state is not told | `w22-effects` |
+| `unit-effects` | tracked-gap | Nothing | `AttackStartEffect`, `ProjectileEffect`, `MoveEffect`, `SpawnEffect` and the like are not played, and no particle emitter runs (W-16). This is W-22 step 4's next part | `w22-effects` |
+| `visual-random` | tracked-gap | A trace-seeded stream, apart from the battle's. The same trace shows the same variety | It does not reproduce the client's choices: W-13's ruling makes this permanent | `roster-random` |
+| `projectile-pose` | approximated | The export turned to the aim, or a frame by angle on `use360Frames` rows | The client's rule was not read. A flip for leftward flight may be missing. **No height:** the API defers it, so an arc stays on the ground. Shadows are not drawn | `roster-projectile-pose` |
+| `area-effects` | approximated | `SWF` parts of 21 rows, by side, from each part's `Time`. A scaled part is fitted to the radius by its reach | The moment each column fires is read from its name (W-16 G2). The fit is chosen, and is visibly off on `Earthquake`. Emitters are absent, so spells such as `Zap` are a stand-in circle, and `Mirror` shows nothing of its own | `roster-area-effects` |
+| `3d-forms` | placeholder | A square or circle for any entity outside the roster, by name | The 24 forms that need 3D (W-11): step 6 of W-22 | `roster-pool` |
+| `unreached-rows` | tracked-gap | They draw alone | `GhostOverlay` and `Princess_EV1_DeathFreeze_Damage` were not reached by any battle ([`roster-2d.md`](roster-2d.md)) | `roster-traces` |
 
 ### Everything around the unit
 
 | Subject | State | What is shown | What is missing | Provenance |
 |---|---|---|---|---|
 | `arena-ground` | placeholder | A checkered field, river and bridges, placed from crforge's tile map | The arena's real art (W-11 milestone M1 names its files) | `w22-placeholders` |
-| `towers` | placeholder | Coloured squares with a hit point bar | Tower art, `sc/chr_princess.sc` among it | `w22-placeholders` |
-| `projectiles` | placeholder | A white dot at the sim's position | `projectile_arrow_basic_enemy` in `sc/effects.sc`, its height and heading. The API defers height | `w22-placeholders` |
-| `other-entities` | placeholder | Squares for other troops and buildings, circles for area effects. The committed trace has only Archers and towers, so only those two were seen | Their art | `w22-placeholders` |
+| `towers` | placeholder | Coloured squares with a hit point bar | Tower art, `sc/chr_princess.sc` among it. Out of this increment | `w22-placeholders` |
+| `stand-in-entities` | placeholder | White dots for a projectile with no export, translucent circles for an area effect with no `SWF` part | Listed by name in [`roster-2d.md`](roster-2d.md). Most are spells whose art is emitters | `w22-placeholders` |
 | `camera` | approximated | Straight down, in the host's arena rectangle | The client's projection and height lift. Not derived | `w22-placement` |
-| `z-order` | approximated | Further from the viewer first, health bars on top | W-05 found 14 fixed layers and left the base sort key as a tracked gap | `w22-placeholders` |
+| `z-order` | approximated | Ground effects, then what walks by depth, then what flies by depth, then `Above` parts, then health bars | W-05 found 14 fixed layers and left the base sort key as a tracked gap. Within a group, parts keep their entity's order | `w22-placeholders`, `roster-area-effects` |
 | `audio`, `hud`, `crowns`, `fonts`, `emotes` | tracked-gap | Nothing | Out of this slice, and on the map | none yet |
 
 ### The presentation path
 
 | Subject | State | What holds | What is missing | Provenance |
 |---|---|---|---|---|
-| `sim-parity` (W-20 gate 1) | matched | **Against the sim:** the battle with the plugin attached equals the same battle with none, on every tick of the trace, for ids, names, positions, hit points and states | Only this trace, and only those fields. It is not a conformance run | `w22-gates` |
-| `scene-determinism` (W-20 gate 2) | matched | The per-refresh scene text hashes to the committed value across fresh JVMs ([`archer-duel.scenes.sha256`](../../traces/archer-duel.scenes.sha256)). Audio is absent | Only this trace | `w22-gates` |
-| `pixel-determinism` (W-20 gate 3) | tracked-gap | Two runs on one machine gave identical pixels on software GL (llvmpipe) | Reported, not held to a value: it depends on the driver. No GPU was tried | `w22-gates` |
-| `interpolation` | approximated | Both ends are true tick states, and position alone tweens; clip frames hold (W-13). So the screen runs up to one tick behind the latest tick | Applies to every position, so a teleport or a jump would slide. None occurs on this trace | `w22-interpolation` |
+| `sim-parity` (W-20 gate 1) | matched | **Against the sim:** the battle with the plugin attached equals the same battle with none, on every tick of the duel, the multi-unit battle and every sweep trace, for ids, names, positions, hit points and states | Only these traces, and only those fields. It is not a conformance run | `w22-gates` |
+| `scene-determinism` (W-20 gate 2) | matched | The per-refresh scene text hashes to the committed values across fresh JVMs, one file beside the traces per run ([`traces/`](../../traces/)). Audio is absent | Only these traces | `w22-gates` |
+| `pixel-determinism` (W-20 gate 3) | tracked-gap | Runs on one machine gave identical pixels on software GL (llvmpipe) | Reported, not held to a value: it depends on the driver. No GPU was tried | `w22-gates` |
+| `interpolation` | approximated | Both ends are true tick states, and position alone tweens; clip frames hold (W-13). So the screen runs up to one tick behind the latest tick | Applies to every position, so a teleport or a jump slides over one tick. The roster's traces hold some | `w22-interpolation` |
 | `sub-tick-time` | tracked-gap | An offline run sets the share of the tick itself, so it is deterministic | `present` carries no time, so a window measures wall time against 50 ms. That is not a pure function of the trace, and it is wrong at any speed but 1x. The API needs a share-of-tick value on `PresentContext` or an equivalent | `w22-interpolation` |
 | `step-back-history` | tracked-gap | Clips and facing start again at a new `battleStarted` | The host does not tell the ticks it ran to get there, so after a step back the attack phase, the run phase and the facing history are wrong until the unit's state next changes | `w22-interpolation` |
 | `window-pixels` | unknown | In crforge's replay viewer the plugin is found, draws and never falls back ([log check only](../findings/first-slice-render.md#what-was-run)) | The window's pixels were not captured. Every image here comes from the offscreen harness | `w22-gates` |
 | `version-lock` | tracked-gap | The bake refuses a package whose source hashes are not the lock's | The plugin cannot check at run time: `BattleStart` names no data version | `w22-bake` |
-| `committed-assets` | tracked-gap | The bake is committed and regenerates identical bytes | Principle 10 wants the baked assets committed so that a clone is usable. For this slice they are generated at build time, so a clone needs the raw package | `w22-bake` |
+| `committed-assets` | tracked-gap | The bake is committed and regenerates identical bytes | Principle 10 wants the baked assets committed so that a clone is usable. They are about 700 MB and generated at build time, so a clone needs the raw package | `w22-bake` |

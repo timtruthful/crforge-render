@@ -30,8 +30,10 @@ def read_scenes(path):
     """Per tick, the last refresh's sprites and each arrow's first tick."""
     sprites, arrows, tick = {}, [], None
     seen = set()
-    sprite = re.compile(r"Sprite\[id=(\d+), clip=(\w+), frame=(\d+), mirrored=(\w+), x=([\d.]+), y=([\d.]+)")
-    arrow = re.compile(r"Placeholder\[id=(\d+), kind=PROJECTILE, name=ArcherArrow, side=(\d)")
+    sprite = re.compile(
+        r"Sprite\[id=(\d+), row=Archer, sc=\w+, clip=(\w+), frame=(\d+), mirrored=(\w+), x=([\d.]+), y=([\d.]+)"
+    )
+    arrow = re.compile(r"Sprite\[id=(\d+), row=ArcherArrow,")
     with open(path, encoding="utf-8") as scenes:
         for line in scenes:
             head = re.match(r"scene tick=(\d+)", line)
@@ -46,7 +48,7 @@ def read_scenes(path):
             found = arrow.match(line)
             if found and found[1] not in seen:
                 seen.add(found[1])
-                arrows.append((tick, int(found[2])))
+                arrows.append((tick, found[1]))
     return sprites, arrows
 
 
@@ -79,17 +81,17 @@ def main():
     sprites, arrows = read_scenes(os.path.join(root, "scenes.txt"))
     last = max(sprites)
 
-    lines = ["tick  side  shooters' clip and frame on that tick (action_frame of this clip is 14)"]
+    lines = ["tick  shooters' clip and frame on that tick (action_frame of this clip is 14)"]
     aligned = shots = 0
-    for tick, side in arrows:
-        on_side = {
-            i: s for i, s in sprites[tick].items() if ("enemy" in s[0]) == (side == 1) and "attack1" in s[0]
-        }
+    # The arrow art is the same for both sides and a scene does not name a projectile's owner or
+    # side, so an arrow counts as aligned if a shooter of either side shows action_frame.
+    for tick, _ in arrows:
+        shooting = {i: s for i, s in sprites[tick].items() if "attack1" in s[0]}
         shots += 1
-        if any(s[1] == 14 for s in on_side.values()):
+        if any(s[1] == 14 for s in shooting.values()):
             aligned += 1
-        lines.append("%4d  %4d  %s" % (tick, side, {i: "%s@%d" % (s[0], s[1]) for i, s in sorted(on_side.items())}))
-    lines.append("%d of %d arrows are told on a tick a shooter on their side shows action_frame" % (aligned, shots))
+        lines.append("%4d  %s" % (tick, {i: "%s@%d" % (s[0], s[1]) for i, s in sorted(shooting.items())}))
+    lines.append("%d of %d arrows are told on a tick a shooter shows action_frame" % (aligned, shots))
     with open(os.path.join(out, "alignment.txt"), "w", encoding="utf-8", newline="\n") as report:
         report.write("\n".join(lines) + "\n")
     print(lines[-1])
@@ -104,7 +106,7 @@ def main():
     # One Archer's first attack cycle, every tick, marking the arrow's tick.
     shooter = next(i for i, s in sprites[first_shot].items() if "enemy" not in s[0] and "attack1" in s[0])
     x, y = sprites[first_shot][shooter][2:4]
-    fired = {t for t, side in arrows if side == 0}
+    fired = {t for t, _ in arrows}
     cells = []
     for t in range(first_shot - 9, first_shot + 11):
         if shooter in sprites[t]:

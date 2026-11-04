@@ -15,24 +15,66 @@ import org.junit.jupiter.api.Test;
 
 class SceneTest {
 
-  /** A unit of one shape: every clip the slice asks for, in direction 1 only. */
-  private static final String UNIT =
+  /** A file with one directional unit, a timeline building, a projectile and a nested clip. */
+  private static final String SC =
       """
-      {"atlas":{"file":"a.png","width":8,"height":8},"hitSpeedMs":900,"loadTimeMs":400,
-       "scalePercent":87,"blueExport":"u","redExport":"u_enemy",
-       "shapes":[[[0,0,0,0,1,0,1,0,0,1,0,1]]],
+      {"exports":{"u_idle1_1":1,"u_run1_1":2,"u_attack1_1":3,"u_enemy_idle1_1":1,"b":4,"p":5,"f":6,
+        "n":7},
+       "matrices":[1,0,0,1,0,0],"colors":[255,255,255,255,0,0,0],
+       "atlases":{"0":{"file":"a.png","width":8,"height":8}},
+       "shapes":{"100":[[0,0,0,0,0,1,0,1,0,0,1,0,1]]},
        "clips":{
-        "u_idle1_1":{"fps":24,"labels":{},"frames":[[[0,1,0,0,1,0,0,255,255,255,255,0,0,0]]]},
-        "u_run1_1":{"fps":24,"labels":{},"frames":[[],[],[],[]]},
-        "u_attack1_1":{"fps":24,"labels":{"action_frame":14},
+        "1":{"fps":24,"labels":{},"children":[100],"blend":[0],"frames":[[0,0,0]]},
+        "2":{"fps":24,"labels":{},"children":[],"blend":[],"frames":[[],[],[],[]]},
+        "3":{"fps":24,"labels":{"action_frame":14},"children":[],"blend":[],
           "frames":[[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[]]},
-        "u_enemy_idle1_1":{"fps":24,"labels":{},"frames":[[]]}}}
+        "4":{"fps":24,"labels":{},"children":[],"blend":[],"frames":[[],[],[],[]]},
+        "5":{"fps":24,"labels":{},"children":[100],"blend":[0],"frames":[[0,0,0],[0,0,0]]},
+        "6":{"fps":20,"labels":{},"children":[100],"blend":[0],"frames":[[0,0,0],[0,0,0]]},
+        "7":{"fps":24,"labels":{},"children":[6,100],"blend":[0,8],
+          "frames":[[1,0,0],[0,0,0],[0,0,0],[1,0,0]]}}}
       """;
 
-  private static EntityFrame unit(int id, int side, int x, int y, EntityState state) {
+  private static final String ROSTER =
+      """
+      {"rows":{
+        "Archer":{"kind":"CHARACTER","sc":"s","blue":"u","red":"u_enemy","scalePercent":87,
+          "hitSpeedMs":900,"loadTimeMs":400,"deployTimeMs":1000,
+          "blueClips":{"tokens":{"idle1":[1],"run1":[1],"attack1":[1]}},
+          "redClips":{"tokens":{"idle1":[1]}}},
+        "Hut":{"kind":"BUILDING","sc":"s","blue":"b","red":"b","blueClips":{"exact":"b"},
+          "redClips":{"exact":"b"}},
+        "Arrow":{"kind":"PROJECTILE","sc":"s","blue":"p","red":"p","blueClips":{"exact":"p"},
+          "redClips":{"exact":"p"}},
+        "Frost":{"kind":"AEO","components":{"OneShotEffect":{"loop":false,
+          "blue":[{"sc":"s","export":"f","timeMs":100,"layer":"Above","scalePercent":100}],
+          "red":[]}}}}}
+      """;
+
+  private static final ArtLibrary LIBRARY =
+      new ArtLibrary() {
+        private final ScArt art = ScArt.parse(SC);
+
+        @Override
+        public ScArt art(String sc) {
+          return art;
+        }
+
+        @Override
+        public byte[] atlas(String file) {
+          throw new UnsupportedOperationException();
+        }
+      };
+
+  private static EntityFrame entity(
+      int id, EntityKind kind, String name, int side, int x, int y, EntityState state, int aimX, int aimY) {
     return new EntityFrame(
-        id, EntityKind.TROOP, side, "Archer", x, y, 500, 50, 100, 0, 0, false, false, state, false,
-        false, false, 0, 0, 0, 100, 0, 0);
+        id, kind, side, name, x, y, 500, 50, 100, 0, 0, false, false, state, false, false, false, 0,
+        0, 0, 100, aimX, aimY);
+  }
+
+  private static EntityFrame unit(int id, int side, int x, int y, EntityState state) {
+    return entity(id, EntityKind.TROOP, "Archer", side, x, y, state, 0, 0);
   }
 
   private static EntityFrame tower(int id) {
@@ -46,7 +88,11 @@ class SceneTest {
   }
 
   private static Scene.Units units() {
-    return new Scene.Units(UnitArt.parse(UNIT), "Archer", 1);
+    return new Scene.Units(Roster.parse(ROSTER), LIBRARY);
+  }
+
+  private static Scene.Sprite first(TickFrame before, TickFrame after, float alpha, Scene.Units units) {
+    return Scene.of(before, after, alpha, units, 0).items().get(0).sprite();
   }
 
   @Test
@@ -57,10 +103,10 @@ class SceneTest {
     TickFrame after = tick(2, unit(7, 0, 1100, 2200, EntityState.MOVING));
     units.tick(before, 0);
     units.tick(after, 0);
-    Scene.Sprite half = Scene.of(before, after, 0.5f, units, 0).items().get(0).sprite();
+    Scene.Sprite half = first(before, after, 0.5f, units);
     assertThat(half.x()).isEqualTo(1050f);
     assertThat(half.y()).isEqualTo(2100f);
-    Scene.Sprite end = Scene.of(before, after, 1f, units, 0).items().get(0).sprite();
+    Scene.Sprite end = first(before, after, 1f, units);
     assertThat(end.x()).isEqualTo(1100f);
     assertThat(end.y()).isEqualTo(2200f);
   }
@@ -73,20 +119,19 @@ class SceneTest {
     TickFrame after = tick(2, unit(7, 0, 100, 0, EntityState.MOVING));
     units.tick(before, 0);
     units.tick(after, 0);
-    int early = Scene.of(before, after, 0.1f, units, 0).items().get(0).sprite().frame();
-    int late = Scene.of(before, after, 0.9f, units, 0).items().get(0).sprite().frame();
-    assertThat(early).isEqualTo(late).isEqualTo(1);
+    assertThat(first(before, after, 0.1f, units).frame())
+        .isEqualTo(first(before, after, 0.9f, units).frame());
   }
 
   @Test
-  @DisplayName("an entity new at the tick has nothing to tween from")
+  @DisplayName("an entity new at the tick has nothing to tween from, and deploying falls to idle")
   void newEntity() {
     Scene.Units units = units();
     TickFrame before = tick(1);
     TickFrame after = tick(2, unit(7, 0, 1000, 2000, EntityState.DEPLOYING));
     units.tick(before, 0);
     units.tick(after, 0);
-    Scene.Sprite sprite = Scene.of(before, after, 0.25f, units, 0).items().get(0).sprite();
+    Scene.Sprite sprite = first(before, after, 0.25f, units);
     assertThat(sprite.x()).isEqualTo(1000f);
     assertThat(sprite.clip()).isEqualTo("u_idle1_1");
   }
@@ -95,22 +140,103 @@ class SceneTest {
   @DisplayName("what has no art is a visible stand-in, never another unit's art")
   void placeholder() {
     Scene.Units units = units();
-    TickFrame frame = tick(0, tower(1));
+    TickFrame frame =
+        tick(0, tower(1), entity(2, EntityKind.TROOP, "Unknown", 0, 0, 0, EntityState.MOVING, 0, 0));
     units.tick(frame, 0);
-    Scene.Item item = Scene.of(null, frame, 1f, units, 0).items().get(0);
-    assertThat(item.sprite()).isNull();
-    assertThat(item.placeholder().name()).isEqualTo("PrincessTower");
+    List<Scene.Item> items = Scene.of(null, frame, 1f, units, 0).items();
+    assertThat(items).allSatisfy(item -> assertThat(item.sprite()).isNull());
+    assertThat(items).extracting(item -> item.placeholder().name())
+        .containsExactlyInAnyOrder("PrincessTower", "Unknown");
   }
 
   @Test
-  @DisplayName("the other side shows the enemy art; a clip the art lacks is refused")
-  void missingClipRefused() {
+  @DisplayName("a state whose clip the row lacks falls back to idle on the side's own art")
+  void missingClipFallsBack() {
     Scene.Units units = units();
     TickFrame frame = tick(0, unit(7, 1, 0, 0, EntityState.MOVING));
     units.tick(frame, 0);
-    assertThatThrownBy(() -> Scene.of(null, frame, 1f, units, 0))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("u_enemy_run1_1");
+    assertThat(first(null, frame, 1f, units).clip()).isEqualTo("u_enemy_idle1_1");
+  }
+
+  @Test
+  @DisplayName("a walk starts on a phase seeded by the trace, the same each run")
+  void runPhaseIsTraceSeeded() {
+    int[] frames = new int[2];
+    for (int run = 0; run < 2; run++) {
+      Scene.Units units = units();
+      TickFrame frame = tick(5, unit(7, 0, 100, 200, EntityState.MOVING));
+      units.tick(frame, 0);
+      frames[run] = first(null, frame, 1f, units).frame();
+    }
+    assertThat(frames[0]).isEqualTo(frames[1]);
+  }
+
+  @Test
+  @DisplayName("a timeline row plays its one clip, turned by nothing")
+  void timelineBuilding() {
+    Scene.Units units = units();
+    TickFrame frame = tick(3, entity(9, EntityKind.BUILDING, "Hut", 0, 0, 0, EntityState.STANDING, 0, 0));
+    units.tick(frame, 0);
+    Scene.Sprite sprite = first(null, frame, 1f, units);
+    assertThat(sprite.clip()).isEqualTo("b");
+    assertThat(sprite.scale()).isEqualTo(40f);
+  }
+
+  @Test
+  @DisplayName("a projectile turns to its aim: along the width is 0, towards side 1 is up the screen")
+  void projectileAim() {
+    Scene.Units units = units();
+    TickFrame across = tick(0, entity(9, EntityKind.PROJECTILE, "Arrow", 0, 0, 0, EntityState.NONE, 10, 0));
+    units.tick(across, 0);
+    assertThat(first(null, across, 1f, units).angle()).isEqualTo(0f);
+    TickFrame up = tick(1, entity(9, EntityKind.PROJECTILE, "Arrow", 0, 0, 0, EntityState.NONE, 0, 10));
+    units.tick(up, 0);
+    assertThat(first(null, up, 1f, units).angle()).isEqualTo(270f);
+  }
+
+  @Test
+  @DisplayName("an effect's part starts at its time, and a one-shot ends with its clip")
+  void effectPart() {
+    Scene.Units units = units();
+    for (int tick = 0; tick < 6; tick++) {
+      TickFrame frame = tick(tick, entity(9, EntityKind.AREA_EFFECT, "Frost", 0, 0, 0, EntityState.NONE, 0, 0));
+      units.tick(frame, 0);
+      long sprites =
+          Scene.of(null, frame, 1f, units, 0).items().stream().filter(i -> i.sprite() != null).count();
+      // Starts at 100 ms, and the clip of 2 frames at 20 fps runs 100 ms.
+      assertThat(sprites).isEqualTo(tick >= 2 && tick < 4 ? 1 : 0);
+    }
+  }
+
+  @Test
+  @DisplayName("a nested clip's clock: shown throughout runs with the root, else from when it joined")
+  void nestedClock() {
+    ScArt art = ScArt.parse(SC);
+    ScArt.Clip partial = art.export("n");
+    assertThat(partial.shownForMs(0, 1)).isZero();
+    assertThat(partial.shownForMs(0, 2)).isEqualTo(41);
+    ScArt.Clip whole = art.export("p");
+    assertThat(whole.shownForMs(0, 1)).isEqualTo(-1);
+  }
+
+  @Test
+  @DisplayName("a shield's art shows while the battle says one holds, and a top part over the body")
+  void shieldAndTop() {
+    String roster =
+        ROSTER.replace(
+            "\"redClips\":{\"tokens\":{\"idle1\":[1]}}}",
+            "\"redClips\":{\"tokens\":{\"idle1\":[1]}},\"blueShield\":\"u_enemy\","
+                + "\"blueShieldClips\":{\"tokens\":{\"idle1\":[1]}},\"blueTop\":\"b\"}");
+    Scene.Units units = new Scene.Units(Roster.parse(roster), LIBRARY);
+    EntityFrame shielded =
+        new EntityFrame(
+            7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 10, 10, false, false,
+            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0);
+    TickFrame frame = tick(0, shielded);
+    units.tick(frame, 0);
+    List<Scene.Item> items = Scene.of(null, frame, 1f, units, 0).items();
+    assertThat(items.get(0).sprite().clip()).isEqualTo("u_enemy_idle1_1");
+    assertThat(items.get(1).sprite().clip()).isEqualTo("b");
   }
 
   @Test
@@ -129,13 +255,6 @@ class SceneTest {
   }
 
   @Test
-  @DisplayName("a colour transform in the art is refused, not drawn as none")
-  void colourRefused() {
-    String tinted = UNIT.replace("255,255,255,255,0,0,0", "255,0,255,255,0,0,0");
-    assertThatThrownBy(() -> UnitArt.parse(tinted)).isInstanceOf(IllegalArgumentException.class);
-  }
-
-  @Test
   @DisplayName("ServiceLoader finds the plugin by the id the host logs")
   void serviceLoader() {
     assertThat(ServiceLoader.load(PresentationPlugin.class))
@@ -148,8 +267,7 @@ class SceneTest {
   void noArtRefused() {
     // The test classpath holds the plugin's resources only when a bake ran; skip the claim then.
     org.junit.jupiter.api.Assumptions.assumeTrue(
-        CrForgeRenderPlugin.class.getResource("/crforge-render/16.635.3/chr_archer/unit.json")
-            == null);
+        CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "roster.json") == null);
     assertThatThrownBy(
             () ->
                 new CrForgeRenderPlugin()

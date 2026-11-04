@@ -2,7 +2,7 @@
 
 Findings: [`../findings/first-slice-render.md`](../findings/first-slice-render.md). Gaps: [`../parity/README.md`](../parity/README.md). Asset hashes are the first 16 hex digits of the sha256 of the file inside `split_3.apk`. crforge paths are at fork commit `a6bf6f4f4a54212dc10ed70ee4b3fa0b00c8085c`. `libg` entries inherit W-05's limit: read on client 16.402.20 only.
 
-### w22-bake: the Archer is baked from the raw package by a locked, deterministic step
+### w22-bake: the Archer is baked (replaced by `roster-bake` in [`w22-roster.md`](w22-roster.md)) from the raw package by a locked, deterministic step
 - decision: `tools/bake/bake_unit.py` reads the package in memory and writes a draw list, an atlas PNG and a manifest. It refuses other source hashes, other SC versions, and clips with nested clips, grids or a non-normal blend. The plugin refuses a colour transform.
 - source:
     - asset: assets/sc/chr_archer.sc (`8897a7dcffc4000c`): 54 clips, 738 frames, 252 shapes used, normal blend only, no colour transform

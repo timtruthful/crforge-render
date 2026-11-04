@@ -17,35 +17,44 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-// The unit's art, baked from the raw game package (tools/bake). Not in the repository for this
-// slice: the jar carries it once `bake` has run, and without it the plugin refuses to start.
+// The roster's art, baked from the raw game package (tools/bake). Not in the repository: the jar
+// carries it once `bake` has run, and without it the plugin refuses to start. About 700 MB, of PNGs
+// that are already compressed, so the jar stores them.
 val bakedRoot = layout.buildDirectory.dir("baked")
-val bakedUnit = bakedRoot.map { it.dir("crforge-render/16.635.3/chr_archer") }
+val bakedArt = bakedRoot.map { it.dir("crforge-render/16.635.3") }
+val bakeWork = layout.buildDirectory.dir("bake-work")
 
 sourceSets.main {
     resources.srcDir(bakedRoot)
 }
 
+tasks.jar {
+    entryCompression = ZipEntryCompression.STORED
+    isZip64 = true
+}
+
 tasks.register<Exec>("bake") {
     group = "build"
-    description = "Bakes the Archer from the raw game package (-Pcrforge.xapk, -Pcrforge.python)."
+    description = "Bakes the 2D roster from the raw game package (-Pcrforge.xapk, -Pcrforge.python)."
     val xapk =
         (findProperty("crforge.xapk") as String?)
             ?: rootProject.file("assets-src/Clash Royale_160635007.xapk").path
     val python = (findProperty("crforge.python") as String?) ?: "python3"
-    inputs.files(rootProject.file("tools/bake/bake_unit.py"), rootProject.file("tools/bake/archer.lock.json"))
+    inputs.files(rootProject.file("tools/bake/bake_roster.py"), rootProject.file("tools/bake/roster.lock.json"))
     inputs.property("xapk", xapk)
-    outputs.dir(bakedUnit)
+    outputs.dir(bakedArt)
     commandLine(
         python,
         "-I",
-        rootProject.file("tools/bake/bake_unit.py").path,
+        rootProject.file("tools/bake/bake_roster.py").path,
         "--xapk",
         xapk,
         "--lock",
-        rootProject.file("tools/bake/archer.lock.json").path,
+        rootProject.file("tools/bake/roster.lock.json").path,
+        "--work",
+        bakeWork.get().asFile.path,
         "--out",
-        bakedUnit.get().asFile.path,
+        bakedArt.get().asFile.path,
     )
 }
 

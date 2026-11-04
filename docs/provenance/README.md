@@ -41,3 +41,4 @@ Provenance lives in per-area files (e.g. `units.md`, `sounds.md`, `effects.md`).
 - [`sc-decode-prototype.md`](sc-decode-prototype.md) — W-15: `.sc`/`.sctx` layouts, the test units, and how clips are timed.
 - [`effects-composition.md`](effects-composition.md) — W-16: effect components, layer order, emitter rules and 3D particle reach.
 - [`w22-first-slice.md`](w22-first-slice.md) — W-22 first slice: the Archer bake, clip timing, facing, placement, stand-ins and gates.
+- [`w22-roster.md`](w22-roster.md) — W-22 step 4 part 1: the 2D roster's walk and bake, clip choice, nested clocks, blends, projectile and area effect poses, the trace-seeded stream, and the traces.

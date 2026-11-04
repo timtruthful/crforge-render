@@ -5,20 +5,16 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.PolygonSpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.crforge.presentation.EntityKind;
 
 /** Paints a {@link Scene} with libGDX, on the viewport the host has set up for the arena. */
 final class SceneRenderer implements AutoCloseable {
-
-  /**
-   * Game units a clip's unit covers. Approximated (docs/parity/README.md, placement-scale): chosen so
-   * that an Archer's body stands about a tile and a half tall, not read from the client.
-   */
-  private static final float GAME_UNITS_PER_CLIP_UNIT = 40f;
 
   private static final int TILE = 1000;
 
@@ -42,22 +38,27 @@ final class SceneRenderer implements AutoCloseable {
 
   private static final Color RED = new Color(0.85f, 0.25f, 0.25f, 1);
 
-  private final UnitArt art;
+  /** RGBA bytes of atlases held on the graphics side; the least recently drawn go first. */
+  private static final long ATLAS_BYTES_HELD = 400L * 1024 * 1024;
 
-  private final PolygonSpriteBatch batch = new PolygonSpriteBatch(16384);
+  private static final int MAX_NESTING = 16;
+
+  private final ArtLibrary library;
+
+  private final ArtBatch batch = new ArtBatch();
 
   private final ShapeRenderer shapes = new ShapeRenderer();
 
-  private final Texture atlas;
+  private final Map<String, Texture> atlases = new LinkedHashMap<>(16, 0.75f, true);
+
+  private long atlasBytes;
 
   private final Matrix4 projection = new Matrix4();
 
-  SceneRenderer(UnitArt art, byte[] atlasPng) {
-    this.art = art;
-    Pixmap pixmap = new Pixmap(atlasPng, 0, atlasPng.length);
-    atlas = new Texture(pixmap);
-    atlas.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-    pixmap.dispose();
+  private float[] strip = new float[1024 * 6];
+
+  SceneRenderer(ArtLibrary library) {
+    this.library = library;
   }
 
   void paint(Scene scene, int arenaWidth, int arenaHeight) {
@@ -70,16 +71,32 @@ final class SceneRenderer implements AutoCloseable {
     ground(arenaWidth, arenaHeight);
     Gdx.gl.glEnable(GL20.GL_BLEND);
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    boolean drawing = false;
     for (Scene.Item item : scene.items()) {
       if (item.sprite() != null) {
+        if (!drawing) {
+          batch.begin(projection);
+          drawing = true;
+        }
         sprite(item.sprite(), scene.bottomSide());
-      } else if (item.placeholder() != null) {
-        placeholder(item.placeholder(), scene.bottomSide());
       } else {
-        bar(item.bar(), scene.bottomSide());
+        if (drawing) {
+          batch.flush();
+          drawing = false;
+        }
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        if (item.placeholder() != null) {
+          placeholder(item.placeholder(), scene.bottomSide());
+        } else {
+          bar(item.bar(), scene.bottomSide());
+        }
       }
     }
+    if (drawing) {
+      batch.flush();
+    }
     Gdx.gl.glDisable(GL20.GL_BLEND);
+    release();
   }
 
   private void ground(int width, int height) {
@@ -101,43 +118,139 @@ final class SceneRenderer implements AutoCloseable {
   }
 
   private void sprite(Scene.Sprite sprite, int bottomSide) {
-    UnitArt.Clip clip = art.clips.get(sprite.clip());
-    List<UnitArt.Draw> draws = clip.frames().get(sprite.frame());
-    float unit = GAME_UNITS_PER_CLIP_UNIT * art.scale;
+    ScArt art = library.art(sprite.sc());
+    Integer id = art.exports.get(sprite.clip());
     // A clip's y runs down the screen, and its x across it, whichever way the arena is turned.
-    float screenX = bottomSide == 0 ? unit : -unit;
-    float screenY = bottomSide == 0 ? -unit : unit;
-    float mirror = sprite.mirrored() ? -1 : 1;
-    float white = Color.WHITE_FLOAT_BITS;
-    batch.setProjectionMatrix(projection);
-    batch.enableBlending();
-    batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-    batch.begin();
-    for (UnitArt.Draw draw : draws) {
-      for (float[] strip : art.shapes.get(draw.shape())) {
-        int points = strip.length / 4;
-        float[] vertices = new float[points * 5];
-        for (int i = 0; i < points; i++) {
-          float x = strip[4 * i];
-          float y = strip[4 * i + 1];
-          float placedX = draw.a() * x + draw.c() * y + draw.tx();
-          float placedY = draw.b() * x + draw.d() * y + draw.ty();
-          vertices[5 * i] = sprite.x() + placedX * mirror * screenX;
-          vertices[5 * i + 1] = sprite.y() + placedY * screenY;
-          vertices[5 * i + 2] = white;
-          vertices[5 * i + 3] = strip[4 * i + 2];
-          vertices[5 * i + 4] = strip[4 * i + 3];
+    float screenX = (bottomSide == 0 ? sprite.scale() : -sprite.scale()) * (sprite.mirrored() ? -1 : 1);
+    float screenY = bottomSide == 0 ? -sprite.scale() : sprite.scale();
+    double turn = StrictMath.toRadians(sprite.angle());
+    float cos = (float) StrictMath.cos(turn);
+    float sin = (float) StrictMath.sin(turn);
+    float above = bottomSide == 0 ? sprite.lift() : -sprite.lift();
+    // The clip's matrix to the arena: turned in clip units, then scaled and placed.
+    float[] matrix = {
+      cos * screenX, sin * screenY, -sin * screenX, cos * screenY, sprite.x(), sprite.y() + above
+    };
+    int[] color = {255, 255, 255, (int) (255 * sprite.alpha()), 0, 0, 0};
+    clip(art, id, sprite.frame(), sprite.timeMs(), matrix, color, 0, sprite.syncChildren(), 0);
+  }
+
+  private void clip(
+      ScArt art,
+      int id,
+      int frame,
+      int timeMs,
+      float[] parent,
+      int[] parentColor,
+      int parentBlend,
+      boolean syncChildren,
+      int depth) {
+    ScArt.Clip clip = art.clips.get(id);
+    if (clip == null || depth > MAX_NESTING) {
+      return;
+    }
+    int[] placed = clip.frames()[frame];
+    for (int i = 0; i < placed.length; i += 3) {
+      int slot = placed[i];
+      int object = clip.children()[slot];
+      float[] m = compose(parent, art.matrices, placed[i + 1] * 6);
+      int[] color = compose(parentColor, art.colors, placed[i + 2] * 7);
+      int blend = clip.blend(slot) != 0 ? clip.blend(slot) : parentBlend;
+      List<ScArt.Strip> strips = art.shapes.get(object);
+      if (strips != null) {
+        for (ScArt.Strip strip : strips) {
+          draw(art, strip, m, color, blend);
         }
-        short[] triangles = new short[(points - 2) * 3];
-        for (int i = 0; i < points - 2; i++) {
-          triangles[3 * i] = (short) i;
-          triangles[3 * i + 1] = (short) (i + 1);
-          triangles[3 * i + 2] = (short) (i + 2);
+      } else {
+        ScArt.Clip child = art.clips.get(object);
+        if (child == null || child.frameCount() == 0) {
+          continue;
         }
-        batch.draw(atlas, vertices, 0, vertices.length, triangles, 0, triangles.length);
+        int shown = clip.shownForMs(slot, frame);
+        int childTime = shown < 0 ? timeMs : shown;
+        int childFrame =
+            syncChildren && child.frameCount() == clip.frameCount()
+                ? frame
+                : (int) ((long) childTime * child.fps() / 1000 % child.frameCount());
+        clip(art, object, childFrame, childTime, m, color, blend, syncChildren, depth + 1);
       }
     }
-    batch.end();
+  }
+
+  private static float[] compose(float[] p, float[] matrices, int at) {
+    float a = matrices[at];
+    float b = matrices[at + 1];
+    float c = matrices[at + 2];
+    float d = matrices[at + 3];
+    float tx = matrices[at + 4];
+    float ty = matrices[at + 5];
+    return new float[] {
+      p[0] * a + p[2] * b,
+      p[1] * a + p[3] * b,
+      p[0] * c + p[2] * d,
+      p[1] * c + p[3] * d,
+      p[0] * tx + p[2] * ty + p[4],
+      p[1] * tx + p[3] * ty + p[5]
+    };
+  }
+
+  private static int[] compose(int[] parent, int[] colors, int at) {
+    int[] out = new int[7];
+    for (int i = 0; i < 4; i++) {
+      out[i] = parent[i] * colors[at + i] / 255;
+    }
+    for (int i = 4; i < 7; i++) {
+      out[i] = Math.min(255, parent[i] + colors[at + i]);
+    }
+    return out;
+  }
+
+  private void draw(ScArt art, ScArt.Strip strip, float[] m, int[] color, int blend) {
+    ScArt.Atlas atlas = art.atlases.get(strip.atlas());
+    Texture texture = texture(atlas);
+    float[] p = strip.points();
+    int count = p.length / 4;
+    if (this.strip.length < count * 6) {
+      this.strip = new float[count * 6];
+    }
+    float mul = Color.toFloatBits(color[0], color[1], color[2], color[3]);
+    float add = Color.toFloatBits(color[4], color[5], color[6], 255);
+    for (int i = 0; i < count; i++) {
+      float x = p[4 * i];
+      float y = p[4 * i + 1];
+      this.strip[6 * i] = m[0] * x + m[2] * y + m[4];
+      this.strip[6 * i + 1] = m[1] * x + m[3] * y + m[5];
+      this.strip[6 * i + 2] = mul;
+      this.strip[6 * i + 3] = add;
+      this.strip[6 * i + 4] = p[4 * i + 2];
+      this.strip[6 * i + 5] = p[4 * i + 3];
+    }
+    batch.strip(texture, blend, this.strip, count);
+  }
+
+  private Texture texture(ScArt.Atlas atlas) {
+    Texture texture = atlases.get(atlas.file());
+    if (texture == null) {
+      byte[] png = library.atlas(atlas.file());
+      Pixmap pixmap = new Pixmap(png, 0, png.length);
+      texture = new Texture(pixmap);
+      texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+      pixmap.dispose();
+      atlases.put(atlas.file(), texture);
+      atlasBytes += 4L * texture.getWidth() * texture.getHeight();
+    }
+    return texture;
+  }
+
+  /** Lets go of the least recently drawn atlases, between paints. A later draw loads them again. */
+  private void release() {
+    Iterator<Map.Entry<String, Texture>> eldest = atlases.entrySet().iterator();
+    while (atlasBytes > ATLAS_BYTES_HELD && eldest.hasNext()) {
+      Texture texture = eldest.next().getValue();
+      atlasBytes -= 4L * texture.getWidth() * texture.getHeight();
+      texture.dispose();
+      eldest.remove();
+    }
   }
 
   private void placeholder(Scene.Placeholder placeholder, int bottomSide) {
@@ -172,7 +285,7 @@ final class SceneRenderer implements AutoCloseable {
     // Above the unit as the viewer sees it: half a turn of the view turns the arena's y round.
     float above = bottomSide == 0 ? 1 : -1;
     float x = bar.x() - 500;
-    float y = bar.y() + above * 1500;
+    float y = bar.y() + above * (1500 + bar.lift());
     shapes.setProjectionMatrix(projection);
     shapes.begin(ShapeRenderer.ShapeType.Filled);
     shapes.setColor(Color.BLACK);
@@ -184,8 +297,9 @@ final class SceneRenderer implements AutoCloseable {
 
   @Override
   public void close() {
-    batch.dispose();
+    batch.close();
     shapes.dispose();
-    atlas.dispose();
+    atlases.values().forEach(Texture::dispose);
+    atlases.clear();
   }
 }
