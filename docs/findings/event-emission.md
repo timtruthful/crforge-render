@@ -4,7 +4,7 @@
 
 **Answer:** the client's per-frame character update is readable, and it settles the biggest gap. Attack clips are not played from state entry. They are scheduled backwards from the attack timer, so `action_frame` lands exactly when the timer reaches the attack period. The read also settles direction selection, the state-to-clip table for most states, footstep emission and the wind-up effect's moment, and it shows that some presentation choices use a client RNG and real elapsed time.
 
-It does not settle crown sound call sites, z-order, spell cast timing, or when deploy, projectile, hit and death effects fire. Those are [listed as open](#questions-and-results).
+A second read closed most of what that left open. [Crown sounds](#crown-triggers) have real call sites, the [draw order](#z-order-and-layers) is 14 ordered layers with 7 of them sorted each update, and [`SpawnEffect`, `LandingEffect` and `TakeDamageEffect`](#remaining-effect-moments) are fired from the logic objects. What could not be established is listed under [tracked gaps](#tracked-gaps), not guessed: above all the sort key's base value, and when projectile, damage and death effects fire.
 
 **All code-derived results describe client 16.402.20, not this build.** No code for 16.635.x is readable. Nothing here has been seen running in a real client (W-07 is parked), and nothing was run in crforge.
 
@@ -40,18 +40,18 @@ Questions 1 to 11 are from [`data-triggers.md`](data-triggers.md#what-the-data-c
 | 2 | How does facing map to directions 1 to 9? | [Direction](#direction-selection), answered for directional clips | Known (code) |
 | 2b | `HasRotationOnTimeline` frame choice | Not answered. The loader offset was unreliable | Unknown |
 | 3 | How does clip time map to sim time? | [Attack rule](#attack-clip-timing), answered | Known (code) |
-| 4 | Is an effect fired at the sim moment or at a clip frame? | `MoveEffect` and `AttackStartEffect`: from clip progress. Others not established | Known (code) for those two; Unknown otherwise |
+| 4 | Is an effect fired at the sim moment or at a clip frame? | `MoveEffect` and `AttackStartEffect`: from clip progress. `LandingEffect`, `TakeDamageEffect` and one `SpawnEffect` path: from logic code. [Others are gap G6](#tracked-gaps) | Known (code) for those named |
 | 5 | What sets each `AnimState` integer? | Believed to be the same numbering as the 2D clip slots | Believed |
 | 5b | What triggers `Victory`? | Only UI-looking uses read; no character trigger found | Unknown |
-| 6 | What triggers the unreferenced sounds? | Paths are in one static registry. Readers not resolved | Known (code) for the registry; Unknown for triggers |
+| 6 | What triggers the unreferenced sounds? | Battle ones are [resolved through the global offset table](#crown-triggers); the first pass's scan missed that route | Known (code) for call sites; moments as tagged there |
 | 7 | What triggers `Deploy_*_Evolution`, `Crowd*`? | `_Evolution` is not a literal string in the capture. `CrowdEffects` is a loaded column; its consumer was not read | Unknown |
 | 8 | `OutputEvent`, `ChronosSetFlags`, `ElixirNotifyChange` | Only their loaders were found | Unknown |
 | 9 | What does `UseAnimator` select? | The column loads, and a scan found no direct read of its stored byte. It may be unused, or read another way | Unknown |
 | 10 | How is presentation randomness seeded? | [RNG](#presentation-randomness): a global client generator; seed not found. ASM `Random` not read | Known (code) for the generator; Unknown for the seed |
 | 10b | Does a frameless ASM audio event fire on entry? | Not read | Unknown |
 | 11 | Cast sound and spell `Effect` moment | Only the loader was found | Unknown |
-| 12 | Z-order | Not located in this read | Unknown |
-| 13 | When do `SpawnEffect`, `ProjectileEffect`, `DamageEffect`, `DeathEffect` fire? | Not established. A reader scan by field offset was too noisy to use | Unknown |
+| 12 | Z-order | [14 ordered layers, 7 sorted](#z-order-and-layers); base sort key is [gap G1](#tracked-gaps) | Known (code) for structure; Unknown for the key |
+| 13 | When do `SpawnEffect`, `ProjectileEffect`, `DamageEffect`, `DeathEffect` fire? | [`SpawnEffect` answered](#remaining-effect-moments); the other three are [gap G6](#tracked-gaps) | Known (code) for `SpawnEffect` paths; tracked gap otherwise |
 
 ## Attack clip timing
 
@@ -184,9 +184,112 @@ The **special** effect variant is selected by a parameter at the accessor; the n
 
 ## Sounds in code
 
-**Known (code).** Crown, deploy-timer, card, spell-button, horn, extra-time and star sounds are all path constants in one static registry built at startup. **Their triggers remain Unknown.** Direct address scans found no reader other than four UI functions for `crown_appear_1`, and an indirect-pointer scan produced no reliable result. `CRRL` `sound_crown_call_sites` stays open.
+**Known (code).** Crown, deploy-timer, card, spell-button, horn, extra-time and star sounds are all path constants in one static registry built at startup. The first pass found almost no readers because most code reaches them through global offset table slots. Rebasing those slots in the memory capture resolves them; see [crown triggers](#crown-triggers). This closes `CRRL` `sound_crown_call_sites` for battle sounds, apart from the gaps listed there.
 
-**Known (data), from W-06:** `Default`'s warnings and countdown come from `client_globals.csv`. The code loads these columns but the consumer wasn't read, so the seconds-remaining reading stays Believed.
+**Timer warnings (Known code; was Believed).** The battle screen's per-frame update compares seconds remaining with last frame's value. It walks a threshold list and plays the matching sound when one is crossed, so the warning fires on a crossing and not on a tick. The update then reads the `client_globals.csv` lists from W-06. Two battle-state flags suppress this.
+
+**A queued sound path (Known code).** The HUD update also drains a list held by the battle state. Entries of type 1 carry a sound path, which it plays. What fills the list was not read (gap G7).
+
+## Crown triggers
+
+From the second read (16.402.20). Names of screens and clips are literal anchors in the capture. All sound rows named here exist in this build's `sounds.csv` and `music.csv` (Known data).
+
+**In battle, a tower falls:**
+
+| Step | What happens | Tag |
+|---|---|---|
+| 1 | A HUD handler receives a logic object and picks the star for its side | Known (code); that the object is the destroyed tower is **Believed** (gap G3) |
+| 2 | The star's start is the object's X and Y projected to screen, and it flies to the `crowns_blue`/`starPlayer` or `crowns_red`/`starEnemy` slot | Known (code) |
+| 3 | On the flight's first update, it plays `sound_get_star_player` or `sound_get_star_enemy` by side | Known (code) |
+| 4 | When flight time passes the clip's duration, the slot clip `starPlayer` or `starEnemy` plays | Known (code) |
+| 5 | The HUD number is the crown count minus stars still flying, so the score changes on arrival | Known (code) |
+
+The flight runs on client frame time, so W-13 needs a tick-clock restatement. The handler can also spawn a name-resolved effect at the object's position, behind a global flag (gap G8).
+
+**Crown count (Known code).** The HUD count comes from logic state: 3 if the opposing leader object is gone, otherwise 2 minus the number of living side towers, capped at 2. Some modes return a stored value instead. crforge's tower state can supply this, subject to W-04.
+
+**Battle end:**
+
+| Moment | Sound or clip | Tag |
+|---|---|---|
+| Battle end state, once, behind a latch in the HUD update | `Gameend Horn` | Known (code) for the call; end-state meaning **Believed** |
+| The other branch of the HUD time comparison | `sound_extra_time_jingle` | Known (code) for the call; **Believed** that this means overtime starts (gap G7) |
+| Result screen opens | music `Pre_result` | Known (code) |
+| Each crown, 0.3 s apart, once the player panel's clip reaches its stored frame | clip `crown_appear_start` to `crown_appear_end`, then `First_Crown`, `Second_Crown`, `Third_Crown` by ordinal | Known (code) |
+| A timer after the score frame is reached | clip `score_end` to `result_end`, then music `Win`, `Lose` or `Draw` by outcome | Known (code); a flag can force `Draw` (gap G4) |
+| A later result step | music `Post_result_loop` | Known (code) for the call |
+
+So `First_Crown` and its siblings belong to the result screen, not to the tower falling. This corrects the natural reading of the names.
+
+**`sound_crown_appear_*` and `sound_get_crown_*` (Believed not battle).** Their only readers are one reward-style UI widget, which also uses `crown_rotate_anim`, count sounds and many parent screens. Its use in the battle flow is gap G5. `crown_appear_touchdown*` clips belong to the touchdown mode branch, outside Ladder.
+
+## Z-order and layers
+
+**Known (code), layers.** The battle scene owns 14 child containers, added to it in index order. A name parser gives each index:
+
+| Index | Layer | Sorted each update | | Index | Layer | Sorted each update |
+|---:|---|---|---|---:|---|---|
+| 0 | `Background1` | yes | | 7 | `IllegalPlace` (own class; can be left out) | no |
+| 1 | `Background2` | yes | | 8 | `Ground` (**Believed**: parser default) | yes |
+| 2 | `Background3` | yes | | 9 | `GroundAbility` | no |
+| 3 | `Base` | yes | | 10 | `Object` | yes |
+| 4 | `Shadow` | no | | 11 | `Above` | no |
+| 5 | `ShadowGameObjects` | no | | 12 | `HealthBars` | yes |
+| 6 | `Reflection` | no | | 13 | `Overlay` | no |
+
+**Believed:** later children draw on top. The add order and the sort both imply it, but the draw traversal was not read (gap G9).
+
+**Known (code), sorting.** In a sorted layer, children go in ascending order of a per-object float key, using a selection sort. Before sorting, a child attached to a parent gets the parent's key plus 0.0001, so it stays just after its parent. Equal keys fall to a comparison that looks like object identity (gap G2). Unsorted layers keep insertion order.
+
+**What goes where:**
+
+| Object | Layer | Tag |
+|---|---|---|
+| Plain game object class | 10 (`Object`) | Known (code) |
+| Building-like class | From a data row, one of two stored layer fields chosen by a global flag | Known (code); which columns is **Believed** `Layer`/`LowendLayer` |
+| Character whose row changes layer | Moved between containers when a logic layer value changes | Known (code); **Believed** `VisualLayer` |
+| Each effect renderable | Its own `Layer` value, per component | Known (code) |
+| Decos | `Layer` column, and `SortValue` is loaded | Known (code) for loading; the `SortValue` consumer was not read (gap G1) |
+| Fixed uses | 11 and 12 for some attachments, 3 for one | Known (code) |
+
+An effect attached to a unit is offset by ±0.01 on Y, with the sign set by a view test. **Believed:** this is a depth nudge, which hints that the key derives from Y. The writer of the base key was not found, so this stays a hint (gap G1).
+
+**Known (data), this build.** Every layer value used is in the table: `effects.json` has `Object` 3,202, `Above` 1,760, `Base` 1,651, `Ground` 765, `GroundAbility` 179, `Shadow` 80, `HealthBars` 1, and 3 blank. `decos.csv` has `Object` 1,150, `Above` 81, `Ground` 69, `Base` 36, and 2 blank.
+
+## Remaining effect moments
+
+All effects pass through one scene spawner, which also picks a level variant from the owner.
+
+| Effect | Fires from | Moment | Tag |
+|---|---|---|---|
+| `SpawnEffect` | Logic spawn routine | At creation, if a row value is positive and no special spawn parameter is set (**Believed** deploy time) | Known (code) for the path |
+| `SpawnEffect` | Character graphics update | Two more paths: non-deploying state without a row flag, and when deploy progress passes a stored frame with alpha above a stored level | Known (code); state meanings **Believed** |
+| `LandingEffect` | Logic state change | Entering logic state 5 | Known (code) for the path; state meaning **Believed** |
+| `TakeDamageEffect` | Logic routine | With a damage-related update, scale 1 | Known (code) for the call; **Believed** it is the damage routine |
+| `ChargeEffect` | Character graphics update | While a clip is running, not in state 3 | Known (code); latch not traced |
+| `DashEffect` | Graphics paths | Two sites | Known (code) that they exist; moment not traced |
+| `ContinuousEffect` | Graphics path that adds it to a layer | Attached for as long as held; lifetime not traced | Believed |
+
+Field names rest on the first pass's loader walk, which had some misaligned entries, so each is **Believed** in its naming. **W-04 impact:** logic-side effects fire inside the sim's moment, so they need a read-only event or a state transition from crforge. They can't come from clip progress.
+
+## Tracked gaps
+
+Each of these is a known not-matched item for W-14. Nothing here may be guessed in the renderer.
+
+| Id | Gap | Known | Missing | Until resolved |
+|---|---|---|---|---|
+| G1 | Base sort key; `SortValue` use | Ascending float key; attached child adds 0.0001; ±0.01 attached offset | The writer of the key | Declared approximation, tracked: world Y order is only a hypothesis |
+| G2 | Equal-key order | A second comparison exists | Whether it's stable across runs; it looks identity based | W-13 picks a deterministic tie rule, as a tracked approximation |
+| G3 | What calls the tower handler | Handler body and all its effects | Its entry had no recovered caller | Bind to crforge's tower destruction, as Believed |
+| G4 | Flag forcing `Draw` | A battle-mode accessor gates `Win`/`Lose` | Its meaning. It may affect replays | Check before relying on result music |
+| G5 | `sound_crown_appear_*`, `sound_get_crown_*` | One UI widget reads them | Whether any battle path uses it | Not played in battle |
+| G6 | `ProjectileEffect`, `DamageEffect`, `DeathEffect`, `HitEffect` moments | Their columns load; spawner has about 50 call sites; 17 graphics classes were read with no confident name for these | The field-to-call-site link | Not fired, or placeholder with parity entry; W-16 |
+| G7 | Horn and extra-time latches; queued-sound source | The calls and their branches | Exact conditions and who fills the queue | Tracked approximation |
+| G8 | Effect spawned on tower fall | Spawned at the object's position, behind a flag | Which row and what the flag means | Not fired |
+| G9 | Draw traversal | Order of children | Reading the renderer itself | Assume later on top |
+| G10 | Deploy timer sounds | Read in the `troopDeployTimer_player`/`_enemy` widget | When tick and ding fire | Not played |
+| G11 | Version | All code results are 16.402.20 | 16.635.x code. Needs a new capture, the captain's call | Check against data; a migration re-checks |
+| G12 | First-pass Unknowns not reached here: 2b `HasRotationOnTimeline`, 5b `Victory`, 7 `Deploy_*_Evolution` and `Crowd*`, 8 `OutputEvent` and siblings, 9 `UseAnimator`, 10 seed and ASM `Random`, 10b frameless ASM audio, 11 cast sound and spell `Effect` (`CastEffect` has one loader), plus `dash`/`jump`/`reborn` clips, initial mirror and view offset | As in the sections above | Targeted reads; this pass prioritised crowns, layers and effects | Tracked, none assumed |
 
 ## Prior notes classified
 
@@ -201,12 +304,13 @@ These are `clash-royale-rl/findings/` notes on 16.402.20. All entries marked lib
 | `-data-config` (libg-derived) | Re-derive | This build's action rows are in W-06 |
 | `-state-selection` | Replace | Now largely answered |
 | `-enum-order` | Replace in part | Slot table recovered; name-to-slot pairing still inferred |
-| `-zorder`, `-nested-playback`, `-character-scale`, `-turret-aim`, `-projectile-pose`, `-character-shadow` | Still open | Not read here |
+| `-zorder` | Replaced in part | Layers and sort recovered; key is gap G1 |
+| `-nested-playback`, `-character-scale`, `-turret-aim`, `-projectile-pose`, `-character-shadow` | Still open | Not read here |
 | `-direction-sweep`, `-action-frame-label`, `-turret-child`, `-projectile-heading` (asset-derived) | Re-derive on this build | Asset facts; cheap to re-measure |
 | `sounds-registry`, `-effect-to-event`, `-object-effect-fields` | Superseded | W-06 re-measured them |
 | `sounds-spell-cast` | Set aside | W-06 corrected it |
 | `sounds-timeline-playsound` | Superseded | W-06 |
-| `sounds-hud-match-events` (libg-derived) | Keep, as 16.402.20 | Paths re-seen; call sites still open |
+| `sounds-hud-match-events` (libg-derived) | Replaced in part, as 16.402.20 | Call sites now recovered |
 | `sounds-effect-trigger-timing` | Partly replaced | Two effects answered here |
 | `sounds-ladder-timer-jingles` | Superseded in part | W-06 found warnings in data; elixir jingles open |
 
@@ -218,4 +322,5 @@ These are `clash-royale-rl/findings/` notes on 16.402.20. All entries marked lib
 - **W-12:** the source of code evidence is the 16.402.20 capture only. If newer code is wanted, a new capture is needed, which is the captain's call.
 - **W-15:** test the attack rule on a decoded unit, including one with `P` shorter than its clip.
 - **W-07/W-08:** if capture becomes available, first checks are one attack cycle's frames and direction changes under the 0.5 s limit.
-- **W-16:** effect firing moments for deploy, projectile, hit and death remain open and need a targeted read of the effect owners.
+- **W-16:** projectile, hit and death effect moments are gap G6, and need a targeted read of the effect owners. The layer table is available for composition.
+- **W-14:** take G1 to G12 as initial entries.

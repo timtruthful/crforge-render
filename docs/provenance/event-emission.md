@@ -107,3 +107,77 @@ Decisions from [`../findings/event-emission.md`](../findings/event-emission.md).
 - method: `python3 -I` with `zipfile` and `lzma`, regex count over 302 files.
 - confidence: Known for the counts.
 - notes: presence does not prove the meaning is unchanged. These count lines in `csv_logic` only, so they differ from W-06's row counts (for example `UseAnimator`), which use a different population.
+
+## Second read (W-05 completion)
+
+**Code source for entries 011 onward.** The analysed Ghidra project crmate produced. The briefed copy under `cr-engine-re/ghidra-proj` is an empty stub (52 KB, no database), so the 292 MB copy in the workstation tools folder was used, through a private working copy, read-only and with no re-analysis. It was imported from an earlier capture of the same client, which differs from the sha above only in the first instruction of 736 constructors, per `clash-royale-rl/tools/ghidra/README.md`. Global offset table slots were rebased with values in the capture itself. Same version caveat as above.
+
+### event-emission-011: Battle sounds are reached through the global offset table
+- decision: treat registry paths as having call sites; supersede the "triggers unknown" part of event-emission-009 for those listed.
+- source:
+    - libg: the static sound registry anchored by `ui_battle_general_first_crown`, plus offset table slots holding each string object. Answered: W-06 question 6
+- version: 16.402.20.
+- method: `python3 -I` scan of slots and their ADRP+LDR readers, rebasing from a slot of known target.
+- confidence: Known.
+
+### event-emission-012: In-battle crown: star flight and sound
+- decision: on tower fall, fly a star from the object's position, play the side's star sound at flight start, and update the HUD count on arrival.
+- source:
+    - libg: the HUD handler anchored by `crowns_blue`, `starPlayer`, `star_appear`, `startMove`; the crown count accessor beside it. Answered: `sound_crown_call_sites`
+    - table: `csv_client/sounds.csv`: `sound_get_star_player`, `sound_get_star_enemy`
+- version: 16.402.20; rows 16.635.
+- method: decompile read; rows read from the XAPK.
+- confidence: Known for the flow; Believed that the object is the destroyed tower (gap G3).
+
+### event-emission-013: Result screen crown sounds and result music
+- decision: `First_Crown`, `Second_Crown`, `Third_Crown` play per crown 0.3 s apart on the result screen; `Pre_result`, then `Win`/`Lose`/`Draw`, then `Post_result_loop`.
+- source:
+    - libg: the result screen update anchored by `crown_appear_start`, `crown_appear_end`, `score_end`, `result_end`; music getters by loader names `Win`, `Lose`, `Draw`; named lookups `Pre_result`, `Post_result_loop`
+    - table: `csv_client/sounds.csv`, `csv_client/music.csv`, rows as named
+- version: 16.402.20; rows 16.635.
+- method: decompile read; loader walk from getter to column name.
+- confidence: Known, except the flag forcing `Draw` (gap G4).
+
+### event-emission-014: Horn, extra-time and timer warnings
+- decision: fire from the listed HUD branches; timer warnings fire on threshold crossings.
+- source:
+    - libg: the HUD update anchored by `print_endTimer`, `print_extra_time`, `timeRunOut`, and `gameend_horn`, `extra_time_jingle` slots; the warning function that reads client global lists
+    - table: `csv_client/client_globals.csv`, as read by W-06
+- version: 16.402.20; 16.635 for rows.
+- method: decompile read.
+- confidence: Known for the calls; Believed for moments (gap G7).
+
+### event-emission-015: Layer table and draw order
+- decision: use the 14 layers in the finding's order, sort indexes 0, 1, 2, 3, 8, 10, 12, and keep attached children just after their parent.
+- source:
+    - libg: the layer name parser anchored by `Background1`, `ShadowGameObjects`, `IllegalPlace`, `GroundAbility`, `HealthBars`, `Overlay`; the scene constructor and its add-children routine; the scene update's sort routine
+    - table: `legacy_vfx/effects.json` `Layer`; `csv_logic/decos.csv` `Layer`
+- version: 16.402.20; data 16.635.
+- method: decompile read; `python3 -I` counts over the XAPK.
+- confidence: Known for parser, order and sort; Believed for `Ground` as index 8 and for later-on-top; base key is gap G1.
+
+### event-emission-016: Effect layer per renderable component
+- decision: each effect component draws in its own data-given layer.
+- source:
+    - libg: the effect instance's component creation, reading the stored layer for that component, and the `[enum(PrefabComponentSpriteData_EffectLayer)]` anchor
+    - table: `legacy_vfx/effects.json`: `RenderableComponents` `Layer`
+- version: 16.402.20; data 16.635.
+- method: decompile read.
+- confidence: Known on 16.402.20.
+
+### event-emission-017: Effects fired from logic code
+- decision: `SpawnEffect`, `LandingEffect` and `TakeDamageEffect` need a sim-side moment through W-04, not clip progress.
+- source:
+    - libg: logic routines that read those fields through accessors and call the owner's graphics object; the character loader for field names; the graphics update's other `SpawnEffect` paths
+    - table: `csv_logic/characters/*.toml`, those columns
+- version: 16.402.20.
+- method: scan of accessor callers, then decompile read.
+- confidence: Known for the call paths; Believed for field names and state meanings.
+
+### event-emission-018: Unresolved items are tracked gaps
+- decision: G1 to G12 in the finding go to W-14; none is assumed by the renderer.
+- source:
+    - libg: as named per gap
+- version: 16.402.20.
+- method: bounded reads that stopped without an answer.
+- confidence: Known that they are open.
