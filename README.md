@@ -13,9 +13,11 @@ Everything we learn is tracked here, deliberately, with provenance:
 
 A finding is not done until its provenance is recorded. This is why the project is kept separate and private: it is a growing, auditable map of how real-game presentation maps onto crforge's simulation.
 
-## What is not here
+## Assets
 
-Game assets are never committed (`.gitignore` excludes `/assets-src/` and APK/xapk files). The xapk and the readable native lib live under `assets-src/` locally, untracked.
+The renderer's **processed** assets — the sprites, models, and audio the plugin actually loads — **are committed here** (large binaries via **git-lfs**), so a clone is directly usable without re-deriving them from the findings. They are reproducible build outputs: a committed, deterministic pipeline regenerates them from the raw source for a given game version, and re-runs for newer versions (see `vision.md`, principle 10).
+
+The **raw** upstream game package is **not** committed — it is the source, not what the renderer loads. The xapk and the native lib live locally under `assets-src/`, git-ignored (`.gitignore` excludes `/assets-src/` and `*.xapk`/`*.apk`/`*.obb`). Committed renderer assets live under `assets/` and are tracked via git-lfs (install `git-lfs` before any assets are committed).
 
 ## Layout
 

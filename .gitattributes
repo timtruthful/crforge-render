@@ -1,0 +1,4 @@
+# Processed renderer assets are large binaries tracked via git-lfs.
+# Install git-lfs before committing anything under assets/.
+# (Raw source under assets-src/ stays git-ignored; see .gitignore.)
+assets/** filter=lfs diff=lfs merge=lfs -text
