@@ -30,6 +30,7 @@ final class Scene {
    * A clip's frame at a point: a unit's body, a building, a projectile or an effect's part.
    *
    * @param id the entity's id
+   * @param side the battle's side of the entity
    * @param row the row whose art it is
    * @param sc the file of the art
    * @param clip the export
@@ -46,6 +47,7 @@ final class Scene {
    */
   record Sprite(
       int id,
+      int side,
       String row,
       String sc,
       String clip,
@@ -161,7 +163,7 @@ final class Scene {
       bottomSide = viewBottomSide;
       Map<Integer, Unit> kept = new TreeMap<>();
       for (EntityFrame entity : frame.entities()) {
-        Roster.Row row = entity.kind() == EntityKind.TOWER ? null : roster.row(entity.name());
+        Roster.Row row = row(entity);
         if (row == null) {
           continue;
         }
@@ -202,24 +204,52 @@ final class Scene {
       return blue ? row.blueClips() : row.redClips();
     }
 
-    /** Whether an entity shows clips of its own. */
+    /**
+     * The row an entity shows, or null. A name alone is not enough: {@code HealSpirit} is both a
+     * character, with art, and an area effect, with none.
+     */
+    private Roster.Row row(EntityFrame entity) {
+      Roster.Row row = roster.row(entity.name());
+      if (row == null) {
+        return null;
+      }
+      boolean same =
+          switch (entity.kind()) {
+            case TROOP, BUILDING -> row.kind().equals("CHARACTER") || row.kind().equals("BUILDING");
+            case PROJECTILE -> row.kind().equals("PROJECTILE");
+            case AREA_EFFECT -> row.kind().equals("AEO");
+            case TOWER -> false;
+          };
+      return same ? row : null;
+    }
+
+    /**
+     * Whether an entity's side has clips to show. A side without them is a visible stand-in, never
+     * nothing on screen.
+     */
     boolean hasArt(EntityFrame entity) {
-      if (entity.kind() == EntityKind.TOWER) {
+      Roster.Row row = row(entity);
+      if (row == null) {
         return false;
       }
-      Roster.Row row = roster.row(entity.name());
-      return row != null && (row.hasOwnArt() || !row.effects().isEmpty());
+      boolean blue = entity.side() == bottomSide;
+      Roster.ClipSet clips = clips(row, blue);
+      if (row.hasOwnArt() && (clips.exact() != null || clips.has(IDLE))) {
+        return true;
+      }
+      return row.effects().stream()
+          .anyMatch(parts -> !(blue ? parts.blue() : parts.red()).isEmpty());
     }
 
     /** How far above the ground an entity's art shows, in game units. */
     int lift(EntityFrame entity) {
-      Roster.Row row = roster.row(entity.name());
+      Roster.Row row = row(entity);
       return row == null ? 0 : row.flyingHeight();
     }
 
     /** An entity's sprites at a tick, at a point, each with its paint group. */
     void sprites(EntityFrame entity, int tick, float x, float y, float[] previous, Paint paint) {
-      Roster.Row row = roster.row(entity.name());
+      Roster.Row row = row(entity);
       Unit unit = units.get(entity.id());
       if (row.hasOwnArt()) {
         Sprite body = body(row, unit, entity, tick, x, y, previous);
@@ -243,7 +273,7 @@ final class Scene {
         return null;
       }
       return new Sprite(
-          entity.id(), row.name(), row.sc(), export, 0, body.mirrored(), body.x(), body.y(),
+          entity.id(), entity.side(), row.name(), row.sc(), export, 0, body.mirrored(), body.x(), body.y(),
           body.lift(), body.scale(), 0, body.timeMs(), body.alpha(), false);
     }
 
@@ -303,7 +333,7 @@ final class Scene {
         frame = ClipClock.loopFrame(tick - unit.firstTick, clip.fps(), clip.frameCount());
       }
       return new Sprite(
-          entity.id(), row.name(), row.sc(), clips.exact(), frame, mirrored, x, y, lift, scale,
+          entity.id(), entity.side(), row.name(), row.sc(), clips.exact(), frame, mirrored, x, y, lift, scale,
           angle, age, alpha, sync);
     }
 
@@ -331,7 +361,7 @@ final class Scene {
       ScArt.Clip clip = art.export(name);
       int inState = tick - unit.stateTick;
       int frame;
-      if (token.startsWith("attack") && !token.startsWith("attacking") && row.hitSpeedMs() > 0) {
+      if (token.startsWith("attack") && row.hitSpeedMs() > 0) {
         int label = clip.label("action_frame");
         label = label >= 0 ? label : clip.label("action_frame1");
         frame =
@@ -354,7 +384,7 @@ final class Scene {
         frame = ClipClock.loopFrame(inState, clip.fps(), clip.frameCount());
       }
       return new Sprite(
-          entity.id(), row.name(), row.sc(), name, frame, unit.facing.mirrored(), x, y, lift, scale,
+          entity.id(), entity.side(), row.name(), row.sc(), name, frame, unit.facing.mirrored(), x, y, lift, scale,
           0, inState * ClipClock.TICK_MS, alpha, false);
     }
 
@@ -392,7 +422,7 @@ final class Scene {
         }
         Sprite sprite =
             new Sprite(
-                entity.id(), row.name(), part.sc(), part.export(), frame, false, x, y, 0, scale, 0,
+                entity.id(), entity.side(), row.name(), part.sc(), part.export(), frame, false, x, y, 0, scale, 0,
                 run, 1f, false);
         paint.add(group(part.layer()), sprite);
       }
@@ -431,8 +461,8 @@ final class Scene {
     private static final float HIDDEN_ALPHA = 0.5f;
 
     /**
-     * The token of a battle state (W-05, "Clip selection"), or null for a row with no directional
-     * clips. A state whose clip the row lacks falls back: to idle, as the client does for deploy,
+     * The token of a battle state (W-05, "Clip selection"), or null for a row with no clip for it.
+     * A state whose clip the row lacks falls back: to idle, as the client does for deploy,
      * and for the others as a tracked choice (docs/parity/README.md, state-clips).
      */
     static String token(EntityFrame entity, Roster.ClipSet clips) {
@@ -447,10 +477,7 @@ final class Scene {
       if (moving != null && clips.has(moving)) {
         return moving;
       }
-      if (clips.has(IDLE)) {
-        return IDLE;
-      }
-      return clips.tokens().keySet().stream().sorted().findFirst().orElse(null);
+      return clips.has(IDLE) ? IDLE : null;
     }
 
     /** The token a state asks for. */

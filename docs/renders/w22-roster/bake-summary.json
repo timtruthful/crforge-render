@@ -211,11 +211,6 @@
    "why": "names no art"
   },
   {
-   "kind": "CHARACTER",
-   "row": "RageBarbarianBottleEvo",
-   "why": "names no art"
-  },
-  {
    "kind": "AEO",
    "row": "RageBarbarianDummyForSpawn",
    "why": "names no art"
@@ -322,5 +317,5 @@
   }
  ],
  "package": "Clash Royale_160635007.xapk",
- "rowCount": 301
+ "rowCount": 302
 }

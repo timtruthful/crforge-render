@@ -1,10 +1,10 @@
-tick  shooters' clip and frame on that tick (action_frame of this clip is 14)
- 330  {5000006: 'archer1_attack1_1@14', 5000007: 'archer1_attack1_1@14'}
- 330  {5000006: 'archer1_attack1_1@14', 5000007: 'archer1_attack1_1@14'}
- 348  {5000006: 'archer1_attack1_1@14', 5000007: 'archer1_attack1_1@14', 5000008: 'archer1_enemy_attack1_9@11', 5000009: 'archer1_enemy_attack1_9@8'}
- 348  {5000006: 'archer1_attack1_1@14', 5000007: 'archer1_attack1_1@14', 5000008: 'archer1_enemy_attack1_9@11', 5000009: 'archer1_enemy_attack1_9@8'}
- 350  {5000006: 'archer1_attack1_1@16', 5000007: 'archer1_attack1_1@16', 5000008: 'archer1_enemy_attack1_9@14', 5000009: 'archer1_enemy_attack1_9@11'}
- 352  {5000006: 'archer1_attack1_1@19', 5000007: 'archer1_attack1_1@19', 5000009: 'archer1_enemy_attack1_9@14'}
- 366  {5000007: 'archer1_attack1_1@14', 5000009: 'archer1_enemy_attack1_9@8'}
- 370  {5000007: 'archer1_attack1_1@19', 5000009: 'archer1_enemy_attack1_9@14'}
-8 of 8 arrows are told on a tick a shooter shows action_frame
+tick  side  shooters' clip and frame on that tick (action_frame of this clip is 14)
+ 330     0  {5000006: 'archer1_attack1_1@14', 5000007: 'archer1_attack1_1@14'}
+ 330     0  {5000006: 'archer1_attack1_1@14', 5000007: 'archer1_attack1_1@14'}
+ 348     0  {5000006: 'archer1_attack1_1@14', 5000007: 'archer1_attack1_1@14'}
+ 348     0  {5000006: 'archer1_attack1_1@14', 5000007: 'archer1_attack1_1@14'}
+ 350     1  {5000008: 'archer1_enemy_attack1_9@14', 5000009: 'archer1_enemy_attack1_9@11'}
+ 352     1  {5000009: 'archer1_enemy_attack1_9@14'}
+ 366     0  {5000007: 'archer1_attack1_1@14'}
+ 370     1  {5000009: 'archer1_enemy_attack1_9@14'}
+8 of 8 arrows are told on a tick a shooter on their side shows action_frame

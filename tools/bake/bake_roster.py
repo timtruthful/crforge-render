@@ -25,7 +25,7 @@ clip it left out and why, and the plugin draws a visible stand-in for those
 Layouts follow SupercellFlash @41e894d (MIT, sc2_schemas/) and SupercellTexture @ebd2b0e (read for
 layout only). The field slots below are those schemas' declaration order.
 
-Usage: bake_roster.py --xapk <file> --out <dir> --work <dir> --lock <file> [--write-lock] [--census]
+Usage: bake_roster.py --xapk <file> --out <dir> --work <dir> --lock <file> [--write-lock]
 """
 import argparse
 import csv
@@ -443,7 +443,11 @@ class Rows:
         out = {}
         if isinstance(base, str) and "." in base:
             section, target = base.split(".", 1)
-            out.update(self.merged((section if section != "EXT" else key[0], target), seen + (key,)))
+            parent = (section if section != "EXT" else key[0], target)
+            if parent not in self.rows:
+                # A Base may name a row by another table: CHARACTER.x for a row in BUILDING.
+                parent = next((k for k in self.by_name.get(target, ()) if k[0] in ENTITY_SECTIONS), parent)
+            out.update(self.merged(parent, seen + (key,)))
         out.update(row)
         return out
 
@@ -696,6 +700,10 @@ def row_art(rows, name, kind, row, load_sc, gaps):
                 gaps.append({"row": name, "clip": row[column], "why": why})
             else:
                 entry[side] = row[column]
+    for side, column in (("blueClips", blue), ("redClips", red)):
+        if entry["blueClips"] or entry["redClips"]:
+            if not entry[side]:
+                gaps.append({"row": name, "why": "no export of %s in %s, for one side" % (column, sc_name)})
     if not entry["blueClips"] and not entry["redClips"]:
         gaps.append({"row": name, "why": "no export of %s or %s in %s" % (blue, red, sc_name)})
         del entry["blue"], entry["red"], entry["sc"], entry["blueClips"], entry["redClips"]
@@ -741,6 +749,8 @@ def aeo_components(rows, row, load_sc, name, gaps):
         looping = column == "LoopingEffect" or bool(rows.effects[effect].get("Loop"))
         if blue or red:
             result[column] = {"loop": looping, "blue": blue, "red": red}
+            if not blue or not red:
+                gaps.append({"row": name, "why": "effect %s draws on one side only" % column})
     return result
 
 
@@ -822,44 +832,31 @@ def run_bake(args, apk):
                     continue
                 entry = row_art(rows, name, section, row, load_sc, gaps)
                 if entry is not None:
+                    if name in roster:
+                        # The plugin finds a row by name and kind, and holds one row per name.
+                        raise Refused("%s has art in two tables" % name)
                     entry["forms"] = sorted(reached_by[name])
                     roster[name] = entry
                 else:
                     gaps.append({"row": name, "kind": section, "why": "names no art"})
 
     sources.update(rows.read_files)
-    if args.census:
-        census(sc_files, roster, gaps, counts)
-        return
-
-    sc_dir = os.path.join(args.out, "sc")
-    os.makedirs(sc_dir, exist_ok=True)
-    outputs, atlas_kinds = {}, {}
+    # Every source is hashed and held to the lock before anything is written, so that a refused
+    # package leaves no art of its own in the output.
+    baked = []
     for name in sorted(sc_files):
         sc_file = sc_files[name]
-        short = name[3:-3]
         if not sc_file.exports:
             continue
         value, textures = sc_file.bake()
-        value["atlases"] = {}
+        atlases = []
         for texture in textures:
-            atlas_file = "%s_%d" % (short, texture)
             path = sc_file.sc["atlases"][texture]
             if not path:
                 raise Refused("%s: texture %d is not external" % (name, texture))
-            data = apk.read("assets/sc/" + path)
-            sources["assets/sc/" + path] = short_sha(data)
-            image, pixel, block = read_sctx(data)
-            atlas_kinds[str(pixel)] = atlas_kinds.get(str(pixel), 0) + 1
-            target = os.path.join(sc_dir, atlas_file + ".png")
-            image.save(target, format="PNG", compress_level=6, optimize=False)
-            with open(target, "rb") as written:
-                outputs["sc/%s.png" % atlas_file] = short_sha(written.read())
-            value["atlases"][str(texture)] = {"file": atlas_file + ".png", "width": image.width, "height": image.height}
-        path = os.path.join(sc_dir, short + ".json")
-        write_json(path, value, compact=True)
-        with open(path, "rb") as written:
-            outputs["sc/%s.json" % short] = short_sha(written.read())
+            sources["assets/sc/" + path] = short_sha(apk.read("assets/sc/" + path))
+            atlases.append((texture, path))
+        baked.append((name[3:-3], value, atlases))
 
     sources = dict(sorted(sources.items()))
     if args.write_lock:
@@ -871,6 +868,25 @@ def run_bake(args, apk):
         raise Refused("sources are not the lock's: %s" % changed[:12])
     if counts != lock["formCounts"]:
         raise Refused("forms are not the lock's: %s against %s" % (counts, lock["formCounts"]))
+
+    sc_dir = os.path.join(args.out, "sc")
+    os.makedirs(sc_dir, exist_ok=True)
+    outputs, atlas_kinds = {}, {}
+    for short, value, atlases in baked:
+        value["atlases"] = {}
+        for texture, path in atlases:
+            atlas_file = "%s_%d" % (short, texture)
+            image, pixel, block = read_sctx(apk.read("assets/sc/" + path))
+            atlas_kinds[str(pixel)] = atlas_kinds.get(str(pixel), 0) + 1
+            target = os.path.join(sc_dir, atlas_file + ".png")
+            image.save(target, format="PNG", compress_level=6, optimize=False)
+            with open(target, "rb") as written:
+                outputs["sc/%s.png" % atlas_file] = short_sha(written.read())
+            value["atlases"][str(texture)] = {"file": atlas_file + ".png", "width": image.width, "height": image.height}
+        path = os.path.join(sc_dir, short + ".json")
+        write_json(path, value, compact=True)
+        with open(path, "rb") as written:
+            outputs["sc/%s.json" % short] = short_sha(written.read())
 
     roster_path = os.path.join(args.out, "roster.json")
     write_json(roster_path, {"rows": roster, "forms": roster_forms}, compact=True)
@@ -897,20 +913,6 @@ def run_bake(args, apk):
     )
 
 
-def census(sc_files, roster, gaps, counts):
-    print("forms", counts, "rows", len(roster), "sc", len(sc_files))
-    kinds = {}
-    for entry in roster.values():
-        kinds[entry["kind"]] = kinds.get(entry["kind"], 0) + 1
-    print(kinds)
-    why = {}
-    for gap in gaps:
-        key = re.sub(r"\d+", "N", gap["why"])
-        why.setdefault(key, []).append(gap.get("clip") or gap["row"])
-    for key, names in sorted(why.items(), key=lambda kv: -len(kv[1])):
-        print(len(names), key, names[:8])
-
-
 def write_json(path, value, compact):
     with open(path, "w", encoding="utf-8", newline="\n") as out:
         if compact:
@@ -929,7 +931,6 @@ def main():
     parser.add_argument("--lock", required=True)
     parser.add_argument("--data-version", default="16.635.3")
     parser.add_argument("--write-lock", action="store_true")
-    parser.add_argument("--census", action="store_true", help="report what would be baked, write nothing")
     args = parser.parse_args()
     try:
         bake(args)

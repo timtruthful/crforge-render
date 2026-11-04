@@ -4,7 +4,7 @@ Client 16.635.7, data 16.635.3, crforge fork `a6bf6f4f`. Sources are in [`../pro
 
 ## Answer
 
-**The renderer now draws the whole 2D roster's art from a fixed trace.** All 162 2D forms are baked, reaching 301 rows in 149 `.sc` files: 161 characters, 22 buildings, 97 projectiles and 21 area effects. Every one of the 301 draws pixels alone, and 299 were on screen in a battle on the battle's own ticks. **Known.**
+**The renderer now draws the whole 2D roster's art from a fixed trace.** All 162 2D forms are baked, reaching 302 rows in 149 `.sc` files: 162 characters, 22 buildings, 97 projectiles and 21 area effects. Every one of the 302 draws pixels alone, and 300 were on screen in a battle on the battle's own ticks. **Known.**
 
 **That is not parity.** Nothing has been compared with the real game, since no reference recording exists. Art comes from the files unchanged, but which clip shows when rests partly on an older client's code and partly on tracked choices. Effects, shadows, towers, arena, HUD and audio are still absent, so a battle looks sparser than the game's.
 
@@ -20,18 +20,19 @@ All on software GL (llvmpipe), on this machine, with Gradle `--no-daemon`, one a
 |---|---|---|
 | Roster walk from the package | 121 base and 41 evolution forms 2D; 2, 4 and 18 needing 3D: W-11's counts | Known |
 | Bake, twice | Identical bytes, every file. 2 minutes, 750 MB peak | Known |
+| Bake against a lock with one hash changed | Refused, with no file written | Known |
 | `:plugin:test` with no bake needed | Passes | Known |
-| `:harness:rosterSheet` | All 301 rows draw pixels in each pose, compared with an empty arena | Known |
+| `:harness:rosterSheet` | All 302 rows draw pixels in each pose and for both sides, compared with an empty arena | Known |
 | Every row's sheet, looked at by eye | Each looks like its unit, in the right team's art. No check against the game | Believed |
 | `:harness:renderBattle`, 16 cards, ticks 0 to 1400, 3 refreshes a tick | 4,203 frames at 720×1280 | Known |
-| `:harness:rosterSweep`, 25 battles, 91,299 ticks | No failure or fallback. 299 of 301 rows seen across this and the battle | Known |
+| `:harness:rosterSweep`, 25 battles, 91,299 ticks | No failure or fallback. 300 of 302 rows seen across this and the battle | Known |
 | Battle with the plugin against the battle with none (W-20 gate 1) | Equal on every tick of all 27 traces | Known |
 | Scene hash across fresh JVMs (gate 2) | Same for the battle, the duel and the sweep, and matches the committed values | Known |
 | Pixel hash across fresh JVMs (gate 3) | Same for those three, on llvmpipe. Reported, not held to a value | Known for software GL here |
-| `action_frame` on the Archer's arrows, on the duel | 8 of 8, as before ([`alignment.txt`](../renders/w22-first-slice/alignment.txt)). Not measured for other rows | Known against the sim |
+| `action_frame` on the Archer's arrows, on the duel | 8 of 8, each against a shooter on the arrow's own side ([`alignment.txt`](../renders/w22-first-slice/alignment.txt)). `make_artifacts.py` now exits with an error otherwise: moving side 1's frames in a copy of the scenes gave 5 of 8 and that error. Not measured for other rows | Known against the sim |
 | Side 1's view of the battle | Runs and passes gate 1. One frame inspected: half a turn, art upright, colours follow the view | Known for that frame |
 | crforge's replay viewer in a window, about 45 s | Plugin found, no failure and no fallback logged. **Pixels not captured** | Known for the log |
-| Peak memory of any one process | Bake 755 MB; sweep 1.05 GB; sheet 1.14 GB | Known |
+| Peak memory of any one process | Bake 755 MB; sweep 1.01 GB; sheet 1.25 GB | Known |
 
 Not run: a GPU driver, any speed but 1x in a window, step back, restart.
 

@@ -29,26 +29,6 @@ tasks.register<JavaExec>("writeTrace") {
     args(replay.path)
 }
 
-// Renders the replay through the real host and the plugin, offscreen, to -Pcrforge.renderOut.
-tasks.register<JavaExec>("renderSlice") {
-    group = "application"
-    description = "Renders traces/archer-duel.json to PNG frames (needs a GL context and `bake`)."
-    dependsOn(":plugin:bake")
-    classpath = sourceSets.main.get().runtimeClasspath
-    mainClass.set("crforgerender.harness.RenderReplay")
-    systemProperty("crforge.gameTables", gameTables)
-    environment("LIBGL_ALWAYS_SOFTWARE", "1")
-    systemProperty("java.awt.headless", "true")
-    (findProperty("crforge.bottomSide") as String?)?.let { systemProperty("crforgerender.bottomSide", it) }
-    if (project.hasProperty("crforge.updateGolden")) systemProperty("crforgerender.updateGolden", "true")
-    maxHeapSize = "768m"
-    args(
-        replay.path,
-        (findProperty("crforge.renderOut") as String?) ?: layout.buildDirectory.dir("render").get().asFile.path,
-        rootProject.file("traces/archer-duel.scenes.sha256").path,
-    )
-}
-
 // Writes traces/roster-battle.json and traces/sweep/ anew, from the bake's roster.
 tasks.register<JavaExec>("writeRosterTraces") {
     group = "application"
@@ -76,6 +56,13 @@ fun JavaExec.renders(trace: String, golden: String, defaultOut: String) {
         (findProperty("crforge.renderOut") as String?) ?: layout.buildDirectory.dir(defaultOut).get().asFile.path,
         rootProject.file(golden).path,
     )
+}
+
+// Renders the Archer duel to PNG frames.
+tasks.register<JavaExec>("renderSlice") {
+    group = "application"
+    description = "Renders traces/archer-duel.json to PNG frames (needs a GL context and `bake`)."
+    renders("traces/archer-duel.json", "traces/archer-duel.scenes.sha256", "render")
 }
 
 // Renders the multi-unit battle to PNG frames, with the same gates as renderSlice.

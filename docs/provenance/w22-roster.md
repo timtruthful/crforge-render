@@ -13,7 +13,7 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - version: 16.635.3
 - method: run on the package. It gives 121 base 2D, 41 evolution 2D, 2 base, 4 evolution and 18 hero needing 3D, W-11's counts exactly. The lock holds these counts, and a bake with others is refused.
 - confidence: Known for the counts; Believed that the pool equals Ladder's, as W-11 says.
-- notes: W-11's scripts were not committed, so this walk is a rewrite. A form's class here comes from reaching `sc3d/` paths or a component's `PrefabAsset`, without W-11's asset closure, and agrees on all 186 forms' classes by count.
+- notes: A `Base` naming a row by another table, `CHARACTER.x` for a row in `BUILDING`, follows to that row. A row is found by name and kind, and a name with art in two tables is refused. W-11's scripts were not committed, so this walk is a rewrite. A form's class here comes from reaching `sc3d/` paths or a component's `PrefabAsset`, without W-11's asset closure, and agrees on all 186 forms' classes by count.
 
 ### roster-bake: every row's art is baked by a locked, deterministic step
 - decision: `tools/bake/bake_roster.py` unpacks `split_3.apk` to a work file, then writes `roster.json`, a pruned `sc/<file>.json` and PNG atlases per `.sc` file, and a manifest. It refuses another package by source hash, other SC versions, and non-ASTC atlases. A clip with a mask, a scaling grid or an unexplained blend is left out and listed. None was reached.
@@ -23,7 +23,7 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
     - external: sc-workshop/SupercellTexture `ebd2b0e`, for layout, nothing copied
     - external: PyPI `texture2ddecoder` 1.0.6, `zstandard` 0.25.0, `pillow` 13.0.0, pinned in `tools/bake/requirements.txt`
 - version: 16.635.3
-- method: two bakes compared file by file (see the findings).
+- method: two bakes compared file by file, and one refused against a changed lock with nothing written (see the findings). A side with no art for a row is listed in the manifest's gaps, and shows a stand-in.
 - confidence: Known for determinism and layout; Believed for pixel accuracy, which no reference decoder checks (W-15).
 - notes: `.sctx` names come from the `.sc`'s own texture table, not from W-11's file name match. Colour order is the schema's `ColorTransform`: multiply red, green, blue, alpha, then add red, green, blue.
 
@@ -67,9 +67,10 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - confidence: Believed.
 
 ### roster-timeline-turn: a building that turns on its timeline
-- decision: `HasRotationOnTimeline` rows take their frame from W-05's bucket rule with N the clip's frames, mirrored past the half turn.
+- decision: `HasRotationOnTimeline` rows whose art is one timeline take their frame from W-05's bucket rule with N the clip's frames, mirrored past the half turn. Rows with directional clips turn by `Facing`, as any other.
 - source:
-    - table: `HasRotationOnTimeline` on `Cannon`, `BrokenCannon`, `Xbow`
+    - table: `HasRotationOnTimeline` on `Cannon`, `Xbow`, and on `BrokenCannon` and `Cannon_EV1`, the last by its `Base`
+    - asset: `roster.json`: `broken_cannon` and `building_cannon_evolution` have 18 `idle1` and 18 `attack1` clips, and 1 `deploy1`; `broken_cannon` has 1 `run1`
     - asset: `building_cannon`: 19 root frames, and a 19-frame `turret` child (CRRL `sprite-animation-turret-child`)
 - version: 16.635.3
 - method: chosen. W-05 lists this column's frame choice as unknown (its question 2b), and CRRL's `sprite-animation-turret-aim` is an unverified hypothesis.

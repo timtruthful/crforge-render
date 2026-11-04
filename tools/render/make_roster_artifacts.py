@@ -107,7 +107,7 @@ def main():
     # The battle counts as well: the sweep's decks leave out what it already showed.
     with open(os.path.join(battle, "scenes.txt"), encoding="utf-8") as file:
         for line in file:
-            found = re.match(r"Sprite\[id=\d+, row=([^,]+), sc=[^,]+, clip=([^,]+),", line)
+            found = re.match(r"Sprite\[id=\d+, side=\d, row=([^,]+), sc=[^,]+, clip=([^,]+),", line)
             if found and found[2] not in shown.setdefault(found[1], []):
                 shown[found[1]].append(found[2])
     drew = {}

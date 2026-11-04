@@ -74,7 +74,7 @@ battle or a sweep battle, and "drew alone" that its clips put pixels on an empty
 | Bowler | base | 2D | 2 of 2 | - | - |
 | Bowler | hero | needs 3D | - | not in this increment | - |
 | RageBarbarian | base | 2D | 4 of 4 | - | BarbarianRageDamage, RageBarbarianDummyForSpawn, RageDamage |
-| RageBarbarian | evo | 2D | 4 of 4 | - | BarbarianRageDamage, RageBarbarianBottleEvo, RageBarbarianEvoDummyForSpawn, RageDamage |
+| RageBarbarian | evo | 2D | 5 of 5 | - | BarbarianRageDamage, RageBarbarianEvoDummyForSpawn, RageDamage |
 | BattleRam | base | 2D | 2 of 2 | - | - |
 | BattleRam | evo | 2D | 2 of 2 | - | - |
 | InfernoDragon | base | 2D | 1 of 1 | - | - |
@@ -149,7 +149,7 @@ battle or a sweep battle, and "drew alone" that its clips put pixels on an empty
 | Ronin | base | needs 3D | - | not in this increment | - |
 | MinionGiant | base | needs 3D | - | not in this increment | - |
 | Cannon | base | 2D | 2 of 2 | - | - |
-| Cannon | evo | 2D | 5 of 5 | - | Cannon_EV1_barrage_aeo_JULIO, Cannon_EV1_barrage_aeo_fast, Cannon_EV1_barrage_aeo_slow |
+| Cannon | evo | 2D | 6 of 6 | - | Cannon_EV1_barrage_aeo_JULIO, Cannon_EV1_barrage_aeo_fast, Cannon_EV1_barrage_aeo_slow |
 | GoblinHut | base | 2D | 4 of 4 | - | - |
 | Mortar | base | 2D | 2 of 2 | - | - |
 | Mortar | evo | 2D | 3 of 3 | - | - |
@@ -418,6 +418,7 @@ battle or a sweep battle, and "drew alone" that its clips put pixels on an empty
 | Rage | AEO | effects only | yes | area, small |
 | RageBarbarian | CHARACTER | chr_rage_barbarian | yes | attack1, deploy1, run1 |
 | RageBarbarianBottle | BUILDING | building_rage_bottle | yes | new |
+| RageBarbarianBottleEvo | CHARACTER | building_rage_bottle | yes | new |
 | RageBarbarianEvoGhost | CHARACTER | chr_lumberjack_evolution | yes | attack1, deploy1, run1 |
 | RageBarbarian_EV1 | CHARACTER | chr_lumberjack_evolution | yes | attack1, idle1, run1 |
 | RageBottle | BUILDING | building_rage_bottle | yes | new |
@@ -532,6 +533,7 @@ battle or a sweep battle, and "drew alone" that its clips put pixels on an empty
 | GoblinDrillDamageArea | AREA_EFFECT | 13 | names no art (particle emitters or nothing) |
 | GolemDeathExplosion | AREA_EFFECT | 7 | names no art (particle emitters or nothing) |
 | GolemiteDeathExplosion | AREA_EFFECT | 14 | names no art (particle emitters or nothing) |
+| HealSpirit | AREA_EFFECT | 294 | names no art (particle emitters or nothing) |
 | IceGolemiteDeathArea | AREA_EFFECT | 15 | names no art (particle emitters or nothing) |
 | IceSpiritsAOE_EV1 | AREA_EFFECT | 122 | names no art (particle emitters or nothing) |
 | KingProjectile | PROJECTILE | 6509 | not reached by a 2D form: a 3D form, or a tower's |
@@ -540,7 +542,6 @@ battle or a sweep battle, and "drew alone" that its clips put pixels on an empty
 | MegaKnight_EV1_appear | PROJECTILE | 24 | names no art |
 | MightyMinerExplosion | AREA_EFFECT | 8 | names no art (particle emitters or nothing) |
 | PrincessTower | TOWER | 292129 | towers are not in this increment |
-| RageBarbarianBottleEvo | BUILDING | 66 | names no art |
 | RageBarbarianDummyForSpawn | AREA_EFFECT | 36 | names no art (particle emitters or nothing) |
 | RageBarbarianEvoDummyForSpawn | AREA_EFFECT | 12 | names no art (particle emitters or nothing) |
 | RageDamage | AREA_EFFECT | 23 | names no art (particle emitters or nothing) |

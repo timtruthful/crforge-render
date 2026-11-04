@@ -24,6 +24,6 @@ sweep-23.json: ticks 0..3564
 sweep-24.json: ticks 0..3681
 sweep-25.json: ticks 0..2025
 battle with the plugin = battle alone, every tick of every replay
-scenes sha256 ee1e5d3bb171d5c637853abab22d0b5a47939e4b14ba67afe12ede0ecf0b738a
-pixels sha256 (one tick in 8) 140592a77144fd0b4efde25fd76420b95e50b3ab675832f0ff932ca3a123db26
+scenes sha256 d34e59328895c96feb004b95361f8b8e80fe13ff718529abb3e468ce94be02c0
+pixels sha256 (one tick in 8) 0f6cc7acddf63fd917313d716531e89bdccee9c0983c58b2189a5de7fb118c18
 GL llvmpipe (LLVM 21.1.8, 256 bits)

@@ -159,6 +159,48 @@ class SceneTest {
   }
 
   @Test
+  @DisplayName("a row with no clip for the state and no idle has no art: a stand-in, not another clip")
+  void noIdleIsAStandIn() {
+    String roster =
+        ROSTER.replace(
+            "\"redClips\":{\"tokens\":{\"idle1\":[1]}}}", "\"redClips\":{\"tokens\":{\"run1\":[1]}}}");
+    Scene.Units units = new Scene.Units(Roster.parse(roster), LIBRARY);
+    TickFrame frame = tick(0, unit(7, 1, 0, 0, EntityState.ATTACKING));
+    units.tick(frame, 0);
+    assertThat(Scene.of(null, frame, 1f, units, 0).items().get(0).placeholder().name())
+        .isEqualTo("Archer");
+  }
+
+  @Test
+  @DisplayName("a row is found by name and kind: an area effect never shows a character's art")
+  void nameAndKind() {
+    Scene.Units units = units();
+    TickFrame frame = tick(0, entity(9, EntityKind.AREA_EFFECT, "Archer", 0, 0, 0, EntityState.NONE, 0, 0));
+    units.tick(frame, 0);
+    Scene.Item item = Scene.of(null, frame, 1f, units, 0).items().get(0);
+    assertThat(item.sprite()).isNull();
+    assertThat(item.placeholder().kind()).isEqualTo(EntityKind.AREA_EFFECT);
+  }
+
+  @Test
+  @DisplayName("a side whose effect has no parts is a stand-in, never nothing on screen")
+  void sideWithoutParts() {
+    Scene.Units units = units();
+    TickFrame frame = tick(0, entity(9, EntityKind.AREA_EFFECT, "Frost", 1, 0, 0, EntityState.NONE, 0, 0));
+    units.tick(frame, 0);
+    assertThat(Scene.of(null, frame, 1f, units, 0).items().get(0).placeholder().name()).isEqualTo("Frost");
+  }
+
+  @Test
+  @DisplayName("a sprite names its entity's side")
+  void spriteSide() {
+    Scene.Units units = units();
+    TickFrame frame = tick(0, unit(7, 1, 0, 0, EntityState.STANDING));
+    units.tick(frame, 0);
+    assertThat(first(null, frame, 1f, units).side()).isEqualTo(1);
+  }
+
+  @Test
   @DisplayName("a walk starts on a phase seeded by the trace, the same each run")
   void runPhaseIsTraceSeeded() {
     int[] frames = new int[2];

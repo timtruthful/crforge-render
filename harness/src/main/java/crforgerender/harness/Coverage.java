@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /** What a sweep's scenes showed: per row, the refreshes it was on screen and the clips it used. */
 final class Coverage {
 
-  private static final Pattern SPRITE = Pattern.compile("^Sprite\\[id=\\d+, row=([^,]+), sc=[^,]+, clip=([^,]+),");
+  private static final Pattern SPRITE = Pattern.compile("^Sprite\\[id=\\d+, side=\\d, row=([^,]+), sc=[^,]+, clip=([^,]+),");
 
   private static final Pattern PLACEHOLDER = Pattern.compile("^Placeholder\\[id=\\d+, kind=(\\w+), name=([^,]+),");
 

@@ -49,7 +49,10 @@ public final class RosterSheet extends ApplicationAdapter {
           new Pose("attack-red", EntityState.ATTACKING, 1, 100, -100),
           new Pose("idle-blue", EntityState.STANDING, 0, 0, 100));
 
-  private static final List<Pose> OTHER_POSES = List.of(new Pose("blue", EntityState.NONE, 0, 100, 100));
+  private static final List<Pose> OTHER_POSES =
+      List.of(
+          new Pose("blue", EntityState.NONE, 0, 100, 100),
+          new Pose("red", EntityState.NONE, 1, 100, -100));
 
   private final Path out;
 

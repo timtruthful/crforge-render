@@ -1,5 +1,5 @@
 ticks 0..1400, 4203 refreshes, 720x1280
 battle with the plugin = battle alone, every tick
-scenes sha256 59a4dcac8c5e86441501a476cfd740cd5cbc0a08d5410aefe5fd4fe1555ca0f9
+scenes sha256 ed816e59cf8812fa148e21652bb29f4ffb3202a6071ed3d2c3d42884bbf0fc75
 pixels sha256 60d9807ae1f928a15a47237971727b475c6aabe1cd198db7fdd790d01a37fc3d
 GL llvmpipe (LLVM 21.1.8, 256 bits)
