@@ -15,6 +15,7 @@ XAPK_NAME="Clash Royale_160635007.xapk"
 GRADLE_JVM_ARGS="-Xmx1g -XX:MaxMetaspaceSize=384m -Dfile.encoding=UTF-8"
 BAKED_DIR="$ROOT/plugin/build/baked"
 BAKED_HUD_DIR="$ROOT/plugin/build/baked-hud"
+BAKED_EFFECTS_DIR="$ROOT/plugin/build/baked-effects"
 BAKE_VENV="$ROOT/build/bake-venv"
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -203,10 +204,11 @@ gradle_common=(
 
 # --- 3. The baked art -------------------------------------------------------------------------
 
-# Both bakes are done: the plugin refuses to start without either.
+# All three bakes are done: the plugin refuses to start without any of them.
 is_baked() {
   [[ -n "$(find "$BAKED_DIR" -name manifest.json -print -quit 2>/dev/null)" ]] &&
-    [[ -n "$(find "$BAKED_HUD_DIR" -name hud-manifest.json -print -quit 2>/dev/null)" ]]
+    [[ -n "$(find "$BAKED_HUD_DIR" -name hud-manifest.json -print -quit 2>/dev/null)" ]] &&
+    [[ -n "$(find "$BAKED_EFFECTS_DIR" -name effects-manifest.json -print -quit 2>/dev/null)" ]]
 }
 
 has_bake_modules() { "$1" -I -c 'import PIL, texture2ddecoder, zstandard' >/dev/null 2>&1; }

@@ -1,0 +1,98 @@
+# Provenance: W-22 step 4 part 2, the 2D effects
+
+Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/effects.md`](../parity/effects.md). Asset hashes are in `tools/bake/effects.lock.json`.
+
+**Code source for every `libg` entry.** The analysed Ghidra project at `~/tools/cr-ghidra-proj`, read through `clash-royale-rl/tools/ghidra/q.sh` on a private copy, plus `python3 -I` scans of `clash-royale-rl/captured/libg.decrypted.so`, sha256 `0319b8ec399eabd0ae3a442629850bb5a67380a8740c1589c19787f85a90fa1d`: **client 16.402.20, older than the assets, and never seen running.** Each entry names an anchor; addresses in brackets hold only for that capture. A migration must re-check these against new data, and can re-read them only from a new capture.
+
+**Data source.** `split_3.apk` of `Clash Royale_160635007.xapk`: client 16.635.7, fingerprint 16.635.1, data lock 16.635.3.
+
+### effects-bake: what is baked
+- decision: `tools/bake/bake_effects.py` walks the roster's reached rows and the two towers, keeps the moment columns, follows each effect's components, nested effects and enemy versions, and writes `effects.json`, `sc/fx_<file>.json` and atlases apart from the roster's output. Sound-only components are dropped; another package is refused against `effects.lock.json`.
+- source:
+    - table: `legacy_vfx/effects.json`, `legacy_vfx/emitters.json`, `csv_logic/` rows
+    - asset: the 45 `.sc` files and atlases in the lock
+    - findings: W-16's composition, W-11's walk through `bake_roster.py`
+- version: 16.635.3
+- method: run on the package; `tools/bake/test_bake_effects.py`; a second bake gave all 91 outputs identical, and a changed lock was refused with nothing written.
+- confidence: Known.
+- notes: 338 rows, 634 effects, 875 emitters, 265 MB, no reference left unresolved. The manifest's `notDrawn` sizes each gap. Not committed, as the roster's bake is not: `committed-assets` covers it.
+
+### effects-spawner: the logic-side spawn
+- decision: logic-fired effects are those reaching the world's effect listener.
+- source:
+    - libg: the object at world `+0x90`, called at vtable `+0x48` with x, y, z, effect, owner and angle [`FUN_0108f978` and 24 other callers]. Found by scanning for the load and the indirect call
+- version: 16.402.20
+- method: instruction scan, then decompile read.
+- confidence: Known.
+
+### effects-projectile-launch: `ProjectileEffect` fires at launch, at the projectile
+- decision: fire on a projectile's first tick, at its position.
+- source:
+    - libg: accessor with the special flag, a load pair at row `+0x108`, `+0x110` [`FUN_00ee0438`], whose caller spawns at its second argument's position, a row value `+0x348` on it taking precedence [`FUN_01085244`], called straight after the projectile is added to the world in the attack's fire routine and the burst routine [`FUN_010c619c`, `FUN_010ac32c`]
+    - table: `ProjectileEffect` on 52 character and 5 building rows
+    - crforge: `core/.../pathfinding/target/HitApplication.java`, the sim's own launch; presentation-api `EntityFrame` for what is told
+- version: 16.402.20; data 16.635.3
+- method: decompile read. Which entity fired is inferred from side, row's `Projectile` and distance.
+- confidence: Known for the moment on 16.402.20; `approximated` here. The burst routine's condition on a stored value, and the special variant, are not applied.
+
+### effects-projectile-end: `HitEffect` and `DeathEffect` at the end point
+- decision: when a projectile leaves, fire `HitEffect` at its last aim, or `DeathEffect` on a flying body (`ProjectileRange` set).
+- source:
+    - libg: the impact routine [`FUN_0109188c`], accessors at row `+0xa8` and `+0x130` [`FUN_00f5ad8c`, `FUN_00f5b088`], the flag [`FUN_00f5a908`]: `ProjectileRange` positive and more fields, not all named
+    - table: `csv_logic/projectiles*.toml`: all 14 rows with `DeathEffect` set `ProjectileRange`
+- version: 16.402.20; data 16.635.3
+- method: decompile read, row check.
+- confidence: Known for the routine; Believed for reading the flag as `ProjectileRange` alone.
+- notes: per-victim `HitEffect` of a flying body, as it rolls, is not fired: `flying-body-hits`.
+
+### effects-trail: `TrailEffect`
+- decision: start on a projectile's first tick, attached; stop when it leaves.
+- source:
+    - libg: the projectile graphics object's two sites, holding the handle at `+0x314` [`FUN_00955b98`, `FUN_009545e0`], accessor at row `+0x128` [`FUN_00f5b080`]
+- version: 16.402.20
+- method: decompile read.
+- confidence: Known for start and attachment; its follow flag was read as given on the effect's row.
+
+### effects-damage: `DamageEffect`
+- decision: fire the attacker's effect at the victim when a strike lands. Until the API tells strikes, a strike is a melee row's derived timer reaching the period, with the unit at its target point losing hit points or shield within a tick.
+- source:
+    - libg: accessor with the special flag, a load pair at row `+0x128`, `+0x130` [`FUN_00ee0450`], passed by the fire routine into the damage packet [`FUN_010ca3d4`, packet `+0x18`], read when the packet is applied [`FUN_010cb29c`, after the drain `FUN_010caeec`]
+    - findings: W-02, "Direct hits carry no attacker"
+- version: 16.402.20; data 16.635.3
+- method: decompile read.
+- confidence: Known for the path; Believed for the position, since the last spawn call was not traced; the derived strike is `approximated`.
+
+### effects-death: `DeathEffect`
+- decision: fire at the entity's position as it leaves, unless its last state says morphing or following removed. Until the API tells deaths, the position is its last tick's.
+- source:
+    - libg: the virtual accessor with an object value, then a buff's value, then the row's at `+0x1d0` [`FUN_01082898`, `FUN_00ee047c`], and the routine marking the object dead and spawning at its position through the listener [`FUN_0108d5c4`]
+    - table: `DeathEffectOverride` on 3 reached buff rows
+- version: 16.402.20; data 16.635.3
+- method: decompile read. The routine's guard and callers were not recovered.
+- confidence: Known for the routine; `approximated` for the moment here.
+
+### effects-particles: particle motion, size, opacity and frame
+- decision: the rules in the findings' table.
+- source:
+    - libg: emitter fields by their own accessors, anchored by the strings `ParticleMaxSpeed`, `ParticleStartZ`, `LoopParticleClip`, `PlayParticleClipOnce`, `RotateToDirection`, `FadeOutDuration`, `Inertia`, `NoBounce`, `InverseSpeed`, `RandomScale`, each named by decompiling its accessor; emitter constructor [`FUN_00930b90`], spawn [`FUN_009311e8`], particle constructor [`FUN_0092f2c0`], step [`FUN_0092fcc4`, `FUN_009306a4`], fixed steps [`FUN_0093094c`], landing [`FUN_00931d08`], world to screen [`FUN_00957ffc`]
+    - table: `legacy_vfx/emitters.json`
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `EffectsTest` holds the motion to hand-worked numbers.
+- confidence: Known on 16.402.20.
+- notes: `NoBounce` is taken as read: only those rows have a floor. Two constants [`DAT_0043cdc0`, `DAT_0043cdc4`] are 15 and 12 in the file; the area offset uses the same two through globals whose value is only at run time, read as equal (**Believed**).
+
+### effects-random: the stream
+- decision: each run has a `SplittableRandom` seeded from the effect's name, owner, tick, place and how many fired that tick. Nothing draws from the battle's source.
+- source:
+    - findings: W-13's trace-seeded stream; W-16's G8, permanent
+- version: not version-bound.
+- method: `EffectsTest`, the scene hashes.
+- confidence: Known that it is deterministic; it does not reproduce the client's outcomes.
+
+### effects-hook: the boundary
+- decision: `crforgerender.effects` knows no scene and no art; `EffectsHook` gives it ticks and clip moments and paints its parts through `Scene.Overlay`.
+- source:
+    - findings: W-16's layer table for the order within a paint group
+- version: not version-bound.
+- method: `Scene`'s paint groups take one call; other increments' files are untouched.
+- confidence: Known.
