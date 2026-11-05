@@ -1,0 +1,91 @@
+# How a character's shadow is drawn
+
+**Question:** what is the shadow under a troop in the real game, and what do `ShadowScaleX`, `ShadowScaleY`, `ShadowSkew`, `ShadowX` and `ShadowY` do?
+
+**Answer:** on the client's high quality route, a shadow is **the unit's own clip drawn a second time**, on the current frame, as a flat shape. Its matrix comes from those five columns. Every shape goes into one half-resolution target, and that target is laid over the ground in one colour from the location's row, so shadows that overlap do not darken each other.
+
+**All code results describe client 16.402.20, not this build** (W-05's version caveat). The package's code is encrypted. Tables, shaders and art are 16.635. The shape of the columns and the shaders' formula did not change between what the code reads and what the package holds, but nothing here has been compared with the real client on screen. The renderer's shadows are `approximated` for that reason ([parity](../parity/README.md)). Provenance: [`character-shadow.md`](../provenance/character-shadow.md).
+
+## The rule
+
+### The columns (**Known**, code)
+
+The character row's loader reads these, in this order. Ghidra's analysis leaves this code unreferenced, so `FIND ShadowScaleX` shows only the deco loader, a separate class that stores its own copies. The character's reads were found by scanning for the instructions that build the string's address.
+
+| Column | Stored as |
+|---|---|
+| `ShadowScaleX` | value x 0.01 |
+| `ShadowScaleY` | value x 0.01, and **0 takes `ShadowScaleX`** |
+| `ShadowX`, `ShadowY` | the value, unscaled |
+| `ShadowSkew` | value x 0.01 |
+
+### The matrix (**Known**, code, but for one field)
+
+When a unit's clip changes, its shadow holder takes the same clip and carries its frame across. Then:
+
+| Field | Value |
+|---|---|
+| Width | the clip's current width x `ShadowScaleX`, so its sign holds a mirror |
+| Height | `-(ShadowScaleY x |the clip's current height|)` |
+| Lean | `ShadowSkew`, set directly and **not** multiplied by the clip's scale |
+| Offset | `ShadowX`, `ShadowY`, times the owner's scale chain |
+| Colour transform | reset to white, no add |
+
+So a positive `ShadowScaleY` **turns the clip upside down**, with the head falling down the screen from the feet, and a negative one leaves it upright. All but 52 character rows are positive. The negative rows include flyers, whose shape then sits under them the way up it is drawn.
+
+**Believed:** the lean is the matrix's `c`, the share of the clip's y added to x. The code writes the field at offset 8 of what a virtual getter returns. That the getter returns the matrix follows from width and height being at offsets 0 and 12 of the same block (`a` at +0x10, `d` at +0x1c of the display object, both read). The getter itself was not read for the clip's class.
+
+Scene code plays clip jumps on both holders: the "action_frame" jump is applied to the body, then to the shadow (**Known**).
+
+### The layer (**Known**, code)
+
+The scene's 14 layers are an array, and the shadow holder's add routine picks one:
+
+- Normally `ShadowGameObjects` (5).
+- When a scene flag is set, a child of the object in `Shadow` (4). That object is the "special class" W-16 saw. This route feeds the target below.
+
+Both are under `Ground` (8). So a shadow never covers ground art, which is why this renderer paints them first.
+
+### The target and its colour (**Known**, code and shader)
+
+| Step | Rule | Source |
+|---|---|---|
+| Target size | Half the screen's width and height | code |
+| Into it | Coverage only | code names `custom_alpha_only` and `custom_shadow`; the shaders are in the package |
+| Out of it | `u_c x min(sum of 4 samples of target alpha, 1)`, at `+offset`, `(-x, +y)`, `-offset`, `(+x, -y)` | `custom_shadow.frag` |
+| `u_c` | `R/510, G/510, B/510, A/128` | code, composite routine |
+| `u_offset` | `100 / (d x ShadowOffsetX x width)`, `100 / (d x ShadowOffsetY x height)`, in shares of the target | code |
+| `d` | `SHADOW_BLUR_DISTANCE x 0.01`, 170 on this build, so 1.7 | code stores the global's value x 0.01 at the field the composite reads. **Believed** the same object: the two were matched by field offset |
+| R, G, B, A, offsets | `locations.csv`: `ShadowR`, `ShadowG`, `ShadowB`, `ShadowA`, `ShadowOffsetX`, `ShadowOffsetY` | code names them; data |
+
+**Believed:** the composite blends as premultiplied alpha, `ONE, ONE_MINUS_SRC_ALPHA`. `u_c`'s form fits that, and it looks right by eye. The pipeline's blend state was not read. A further flag is set when the colour is not a grey, and its meaning was not read.
+
+`PvP_goblin` has 0, 30, 0, 55, 100, 200: 43% darkening with a slight green.
+
+### The other route (**Known**, code; not drawn here)
+
+A quality test picks the route: a settings pair equal to 2 and non-zero. If it fails, or if the row has `ShadowCustomLow`, the holder shows a different clip instead: the row's `ShadowCustom` or `ShadowCustomLow` export, or the literal `lores_blob_shadow`, scaled by a row value x 1/1200. Which setting the test reads, and so which route a given device takes, was not read. This renderer takes the high route, which is the one the columns serve. A 3D form passes the same five values to its own routine, not read here.
+
+## What the renderer does
+
+- `tools/bake/bake_roster.py` writes each drawing row's five columns, and one location's look with the blur global. Two source files joined the lock.
+- `Scene.Silhouette` holds the values, and they are part of the scene text, so the determinism hash covers them.
+- `ShadowPass` draws them through a half-size target and composites, with the package shader's formula. `Scene` paints them before everything else, one layer below ground art, wherever a `Shadow` or `ShadowGameObjects` effect might otherwise go.
+
+The renderer's clip-unit scale of 40 game units is still `placement-scale`'s by-eye value. Offsets and the lean use it too, so a change there moves them with the body.
+
+## Data, this build (**Known**)
+
+| Rows | Count |
+|---|---|
+| `characters` with `ShadowScaleX` | 504 of 514 |
+| `characters` with negative `ShadowScaleY` | 52 |
+| `buildings` with `ShadowScaleX` | 104 of 151 |
+| Baked roster rows with a silhouette | 173 of 302 |
+| Baked rows left out for art of their own | `Bat`, `Bat_EV1` (`ShadowCustomLow`), `Cannon_EV1` (`BlueShadowExportName`) |
+
+Baked rows with no columns draw no shadow: the loader leaves a width of 0.
+
+## Open, each tracked
+
+See [parity](../parity/README.md): `shadow`, `shadow-look`, `shadow-custom`, `shadow-shrink`, `shadow-placement`, `shadow-alpha`. Comparing against a real recording remains the missing reference (W-07, W-08).
