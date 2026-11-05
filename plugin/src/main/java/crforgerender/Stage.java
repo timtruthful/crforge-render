@@ -272,9 +272,11 @@ final class Stage {
     List<Scene.Sprite> sprites = new ArrayList<>();
     String export = blue ? row.blue() : row.red();
     sprites.add(
-        new Scene.Sprite(
-            entity.id(), entity.side(), entity.name(), row.sc(), export, entity.king() ? kingFrame(entity, row, tick) : 0,
-            false, x, y, 0, SCALE, 0, 0, 1f, false));
+        entity.king()
+            ? new Scene.Sprite(
+                entity.id(), entity.side(), entity.name(), row.sc(), export, kingFrame(entity, row, tick), false, x, y,
+                0, SCALE, 0, kingTimeMs(entity, tick), 1f, true)
+            : still(entity.id(), entity.side(), entity.name(), row.sc(), export, x, y, 0));
     if (row.troop() != null) {
       sprites.add(troopSprite(entity, row, tick, x, y, blue));
     }
@@ -295,8 +297,9 @@ final class Stage {
     ScArt.Clip clip = library.art(troop.sc()).export(name);
     int inState = tick - state.stateTick;
     int label = clip.label("action_frame");
+    boolean scheduled = token.equals(ATTACK) && label > 0;
     int frame =
-        token.equals(ATTACK) && label > 0
+        scheduled
             ? ClipClock.attackFrame(
                 Scene.Units.attackTimerMs(row.loadTimeMs(), inState),
                 row.hitSpeedMs(),
@@ -306,7 +309,7 @@ final class Stage {
             : ClipClock.loopFrame(inState, clip.fps(), clip.frameCount());
     return new Scene.Sprite(
         entity.id(), entity.side(), troop.row(), troop.sc(), name, frame, state.facing.mirrored(), x, y,
-        (int) (troop.height() * TROOP_LIFT_PER_HEIGHT), SCALE, 0, inState * ClipClock.TICK_MS, 1f, false);
+        (int) (troop.height() * TROOP_LIFT_PER_HEIGHT), SCALE, 0, inState * ClipClock.TICK_MS, 1f, scheduled);
   }
 
   /**
@@ -325,7 +328,13 @@ final class Stage {
     if (start < 0 || stop < start) {
       return idle;
     }
-    return Math.min(stop, start + (tick - woken) * ClipClock.TICK_MS * clip.fps() / 1000);
+    return Math.min(stop, start + kingTimeMs(entity, tick) * clip.fps() / 1000);
+  }
+
+  /** How long the King's clip has run: from the tick the battle's condition first held. */
+  private int kingTimeMs(EntityFrame entity, int tick) {
+    Integer woken = wokenAtTick.get(entity.id());
+    return woken == null ? 0 : (tick - woken) * ClipClock.TICK_MS;
   }
 
   /** How a King tower is posed at this tick, or null for a tower with no ruler. */
