@@ -128,8 +128,8 @@ final class Scene {
     new TreeMap<>(poses).forEach((id, pose) -> out.append(id).append(' ').append(pose).append('\n'));
     for (Item item : items) {
       if (item.sprite != null && item.sprite.id() < 0) {
-        // The location's art never changes: where it falls in the paint order is what can.
-        out.append('d').append(-1 - item.sprite.id());
+        // All that can change of the location's art: its clock, and where it falls in the paint order.
+        out.append('d').append(-1 - item.sprite.id()).append(' ').append(item.sprite.timeMs());
       } else {
         out.append(item.sprite != null ? item.sprite : item.placeholder != null ? item.placeholder : item.bar);
       }
@@ -591,13 +591,12 @@ final class Scene {
     Map<Integer, Stage.KingPose> poses = new TreeMap<>();
     List<Sprite> decos = List.of();
     if (stage != null) {
-      stage.under(bottomSide).forEach(sprite -> paint.add(GROUND, sprite));
-      stage.above(bottomSide).forEach(sprite -> paint.add(ABOVE, sprite));
-      decos = stage.objects(bottomSide);
+      stage.under(bottomSide, latest.tick()).forEach(sprite -> paint.add(GROUND, sprite));
+      decos = stage.decos(bottomSide, latest.tick());
     }
     int nextDeco = 0;
     for (EntityFrame entity : ordered) {
-      // The Object layer's decos go among what walks, by the same depth: what flies is over them.
+      // The decos go among what walks, by the same depth: what flies is over them.
       while (nextDeco < decos.size()
           && (entity.air() || isFurther(decos.get(nextDeco).y(), entity.y(), bottomSide))) {
         paint.add(OBJECT, decos.get(nextDeco++));

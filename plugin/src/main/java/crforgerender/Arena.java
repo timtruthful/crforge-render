@@ -20,11 +20,10 @@ final class Arena {
    *
    * @param sc the file of the art
    * @param export the export
-   * @param layer the layer of its row: Base, Ground, Object or Above
    * @param x along the location's width, in game units
    * @param y down the location, in game units: 0 at the far edge of the arena
    */
-  record Deco(String sc, String export, String layer, int x, int y) {}
+  record Deco(String sc, String export, int x, int y) {}
 
   /** A tower's troop, which stands on it. */
   record Troop(String row, String sc, String blue, String red, Roster.ClipSet blueClips, Roster.ClipSet redClips, int height) {}
@@ -60,14 +59,13 @@ final class Arena {
     location = root.getString("location");
     JsonValue groundValue = root.get("ground");
     // The ground's origin is on the middle of the arena's far edge.
-    ground = new Deco(groundValue.getString("sc"), groundValue.getString("export"), "Base", WIDTH / 2, 0);
+    ground = new Deco(groundValue.getString("sc"), groundValue.getString("export"), WIDTH / 2, 0);
     List<Deco> placed = new ArrayList<>();
     for (JsonValue deco : root.get("decos")) {
       placed.add(
           new Deco(
               deco.getString("sc"),
               deco.getString("export"),
-              deco.getString("layer"),
               deco.getInt("x"),
               deco.getInt("y")));
     }
