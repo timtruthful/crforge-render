@@ -8,6 +8,20 @@ Client 16.635.7, data 16.635.3, crforge fork `a6bf6f4f`. Sources are in [`../pro
 
 **That is not parity.** Nothing has been compared with the real game, since no reference recording exists. A tower's fall is only its ruin so far: the explosion is particle emitters, which no part of this renderer runs yet.
 
+See it: [`arena.png`](../renders/w22-arena-towers/arena.png), [`tower-fall.gif`](../renders/w22-arena-towers/tower-fall.gif), [`tower-fall.png`](../renders/w22-arena-towers/tower-fall.png), [`king-wakes.png`](../renders/w22-arena-towers/king-wakes.png).
+
+## What was measured
+
+All on software GL (llvmpipe), against the battle itself. `tools/render/make_arena_artifacts.py` reads a run's scenes and writes these.
+
+| Check | Result | Tag |
+|---|---|---|
+| A tower's arrow against its troop's clip, committed battle | 44 of 44 are told on a tick a troop on their side shows `action_frame` ([`tower-alignment.txt`](../renders/w22-arena-towers/tower-alignment.txt)) | Known |
+| The same, Archer duel | 6 of 6 | Known |
+| A tower's fall, committed battle | The ruin is down on tick 1212, the tick the battle's frame stops telling the tower ([`tower-moments.txt`](../renders/w22-arena-towers/tower-moments.txt)) | Known |
+| The King's derived wake against the battle | The King wakes on tick 1212. It first holds a target on tick 1283 and first fires on tick 1292. The battle's own code gives 70 ticks from the condition to its first visit | Known for these ticks; one battle |
+| What the sweep showed | `PrincessTower`, `KingTower` and `TowerPrincess` in all their clips, and both ruins. `Cannoneer` and its kin are not in the sweep | Known |
+
 ## What was found
 
 **Logic and art share a simple map (Known for this export).** The ground's checker, river and bridges lie on a grid of 0.0298 art units a game unit across and 0.024125 along, with the arena's centre line at art x = 0 and its far edge at art y = 0. So a game unit is not as long across as along, and the host's 18 by 32 rectangle cannot show the art in its own proportions. The camera now shows the art's proportions, and draws everything at one art unit a clip unit.
