@@ -52,9 +52,12 @@ def read_scenes(path):
     return towers, arrows
 
 
+def frame_path(root, tick, refresh=3):
+    return os.path.join(root, "frames", "t%04d-%d.png" % (tick, refresh))
+
+
 def frame(root, tick, refresh=3):
-    path = os.path.join(root, "frames", "t%04d-%d.png" % (tick, refresh))
-    return Image.open(path).convert("RGB") if os.path.exists(path) else None
+    return Image.open(frame_path(root, tick, refresh)).convert("RGB")
 
 
 def sheet(cells, columns, size):
@@ -101,7 +104,7 @@ def main():
         report.write("\n".join(moments) + "\n")
     print("\n".join(moments))
 
-    written = [t for t in sorted(towers) if frame(root, t) is not None]
+    written = [t for t in sorted(towers) if os.path.exists(frame_path(root, t))]
     if not written:
         sys.exit("no frames were written")
     frame(root, written[0]).save(os.path.join(out, "arena.png"), optimize=True)
