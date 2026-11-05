@@ -122,5 +122,33 @@ class Projectiles(unittest.TestCase):
         self.assertEqual((entry["speed"], entry["shadowDisableRotate"]), (600, True))
 
 
+class Location(unittest.TestCase):
+    TEXT = """"FileName",,,
+,"SC","ExportName",
+,"string","string",
+,"sc/level_a.sc","a_bgr",
+"Objects",,,
+,"rock",,
+,,"x","y"
+,,"int","int"
+,,500,-1000
+,,-4000,
+,"tree",,
+,,"x","y"
+,,"int","int"
+,,,700
+"Background",,,
+"""
+
+    def test_a_location_is_its_ground_and_its_objects_in_order(self):
+        ground, objects = bake_roster.read_location(self.TEXT)
+        self.assertEqual(ground, ("sc/level_a.sc", "a_bgr"))
+        self.assertEqual(objects, [("rock", 500, -1000), ("rock", -4000, 0), ("tree", 0, 700)])
+
+    def test_a_location_with_no_ground_is_refused(self):
+        with self.assertRaises(Refused):
+            bake_roster.read_location('"Objects",,,\n')
+
+
 if __name__ == "__main__":
     unittest.main()
