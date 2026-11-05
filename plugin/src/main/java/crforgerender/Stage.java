@@ -147,7 +147,8 @@ final class Stage {
         if (woken) {
           wokenAtTick.putIfAbsent(entity.id(), frame.tick());
         }
-        int[] aim = aim(entity);
+        // A turret turns to a target: a heading alone, as a waking King has, does not move it.
+        int[] aim = entity.hasTarget() ? aim(entity) : null;
         if (woken && aim != null) {
           aims.put(entity.id(), aim);
         }

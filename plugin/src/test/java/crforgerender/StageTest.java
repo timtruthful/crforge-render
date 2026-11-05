@@ -234,6 +234,20 @@ class StageTest {
     Stage.KingPose asleep = scene(frame(0, king(100, false, 0, 0), a, b), 0).pose(9);
     assertThat(asleep.turretFrame()).isZero();
     assertThat(asleep.rulerExport()).isEqualTo("ruler_b");
+    // Awake with a heading told and no target, it has not turned.
+    assertThat(
+            scene(
+                    frame(
+                        1,
+                        new EntityFrame(
+                            9, EntityKind.TOWER, 0, "KingTower", 9000, 3000, 1000, 99, 100, 0, 0, false, true,
+                            EntityState.STANDING, false, false, false, 0, 0, 100, 10, 0, 0, 0),
+                        a,
+                        b),
+                    0)
+                .pose(9)
+                .turretFrame())
+        .isZero();
     // Right on screen: halfway through the 4 frames of the half turn.
     Stage.KingPose right = scene(frame(1, king(99, true, 12000, 3000), a, b), 0).pose(9);
     assertThat(right.turretFrame()).isEqualTo(2);
