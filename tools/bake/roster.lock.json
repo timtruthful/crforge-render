@@ -8,6 +8,7 @@
     "hero-3D": 18
   },
   "sources": {
+    "assets/csv_client/client_globals.csv": "72d37d5afdc5a059",
     "assets/csv_logic/actions.toml": "0947f2966ff07ba1",
     "assets/csv_logic/area_effect_objects.toml": "75892cd1273a1ba6",
     "assets/csv_logic/area_effect_objects_evo.toml": "0573b69cc2c4df3d",
@@ -285,6 +286,7 @@
     "assets/csv_logic/game_modes/royale_roulette/royale_roulette_registry.toml": "27233fbbeab3efd9",
     "assets/csv_logic/game_object_filters.toml": "590e292440af707c",
     "assets/csv_logic/loadout.toml": "333e11cf46b5e410",
+    "assets/csv_logic/locations.csv": "6e95e9ad8deb62ed",
     "assets/csv_logic/multi_rewards.toml": "d79fe7d3b51090f6",
     "assets/csv_logic/mystery_box.toml": "ec5ff6f211c9552a",
     "assets/csv_logic/mystery_box_rarities.toml": "621baf98add4ae9c",

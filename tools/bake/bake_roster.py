@@ -733,8 +733,8 @@ def character_shadow(row, name, gaps):
 
 def shadow_look(rows, apk):
     """What a location's shadows composite with, and how far their edge spreads."""
-    location = next(r for r in rows.csv_rows(apk, "csv_logic/locations.csv") if r["Name"] == SHADOW_LOCATION)
-    blur = next(r for r in rows.csv_rows(apk, "csv_client/client_globals.csv") if r["Name"] == "SHADOW_BLUR_DISTANCE")
+    location = next(r for r in rows.csv_rows(apk, "assets/csv_logic/locations.csv") if r["Name"] == SHADOW_LOCATION)
+    blur = next(r for r in rows.csv_rows(apk, "assets/csv_client/client_globals.csv") if r[" "] == "SHADOW_BLUR_DISTANCE")
     look = {key: int(location[column] or 0) for key, column in SHADOW_LOOK_COLUMNS.items()}
     look["location"] = SHADOW_LOCATION
     look["blurDistance"] = int(blur["NumberValue"])
