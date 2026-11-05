@@ -123,7 +123,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     if (latest != null && context.bottomSide() != viewBottomSide) {
       units.flipView(context.bottomSide());
       if (stage != null) {
-        stage.flipView();
+        stage.flipView(context.bottomSide());
       }
     }
     viewBottomSide = context.bottomSide();
