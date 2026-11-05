@@ -234,7 +234,7 @@ class StageTest {
     Stage.KingPose asleep = scene(frame(0, king(100, false, 0, 0), a, b), 0).pose(9);
     assertThat(asleep.turretFrame()).isZero();
     assertThat(asleep.rulerExport()).isEqualTo("ruler_b");
-    // Awake with a heading told and no target, it has not turned.
+    // Waking, with a heading told, it has not turned.
     assertThat(
             scene(
                     frame(
@@ -248,15 +248,17 @@ class StageTest {
                 .pose(9)
                 .turretFrame())
         .isZero();
-    // Right on screen: halfway through the 4 frames of the half turn.
-    Stage.KingPose right = scene(frame(1, king(99, true, 12000, 3000), a, b), 0).pose(9);
+    // Nor to the target the battle still tells while the King wakes.
+    assertThat(scene(frame(70, king(99, true, 12000, 3000), a, b), 0).pose(9).turretFrame()).isZero();
+    // Awake: right on screen is halfway through the 4 frames of the half turn.
+    Stage.KingPose right = scene(frame(71, king(99, true, 12000, 3000), a, b), 0).pose(9);
     assertThat(right.turretFrame()).isEqualTo(2);
     assertThat(right.turretMirrored()).isFalse();
-    Stage.KingPose left = scene(frame(2, king(99, true, 6000, 3000), a, b), 0).pose(9);
+    Stage.KingPose left = scene(frame(72, king(99, true, 6000, 3000), a, b), 0).pose(9);
     assertThat(left.turretMirrored()).isTrue();
     // With nothing to look at, it holds.
-    assertThat(scene(frame(3, king(99, false, 0, 0), a, b), 0).pose(9)).isEqualTo(left);
-    assertThat(scene(frame(4, king(99, false, 0, 0), a, b), 0).text()).contains("9 KingPose[");
+    assertThat(scene(frame(73, king(99, false, 0, 0), a, b), 0).pose(9)).isEqualTo(left);
+    assertThat(scene(frame(74, king(99, false, 0, 0), a, b), 0).text()).contains("9 KingPose[");
   }
 
   @Test
