@@ -22,6 +22,22 @@ All on software GL (llvmpipe), against the battle itself. `tools/render/make_are
 | The King's derived wake against the battle | The King wakes on tick 1212, and its first shot is told on tick 1292. The target told changes on tick 1283: the battle's own code gives 70 ticks from seeing the condition to the King's first visit, and it sees a lost tower a tick after the frame tells it. The turret's aim waits those 71 ticks. The damage case's offset was not measured | Known for these ticks; one battle |
 | What the sweep showed | `PrincessTower`, `KingTower` and `TowerPrincess` in all their clips, and both ruins. `Cannoneer` and its kin are not in the sweep | Known |
 
+## What was run
+
+Fork main `b2c663a9`, on software GL (llvmpipe), with Gradle `--no-daemon`. Frames were written for chosen ticks only.
+
+| Check | Result | Tag |
+|---|---|---|
+| `:plugin:test`, and the bake's row rules | Pass | Known |
+| Bake | Lock gains 12 sources; none of the roster's hashes changed | Known |
+| `:harness:renderSlice`, `renderBattle`, `rosterSweep` (W-20 gate 1) | Battle with the plugin equals the battle alone, every tick of all 27 traces | Known |
+| The same in a fresh JVM (gate 2) | Scene hashes match the committed values | Known |
+| The duel's pixels, two full runs (gate 3, not held to a value) | Same hash, before the last turret change, which the duel does not reach | Known; one driver |
+| Side 1's view of the duel and the battle, by eye | Location upright, its bottom side in blue art | Believed |
+| `:harness:rosterSheet` | 302 rows drew alone, on the stand-in ground as before: the arena shows only at the standard size | Known |
+| The Archer's `action_frame` under the new camera | 8 of 8, unchanged | Known |
+| Window pixels | Not run: `window-pixels` stays open | Known |
+
 ## What was found
 
 **Logic and art share a simple map (Known for this export).** The ground's checker, river and bridges lie on a grid of 0.0298 art units a game unit across and 0.024125 along, with the arena's centre line at art x = 0 and its far edge at art y = 0. So a game unit is not as long across as along, and the host's 18 by 32 rectangle cannot show the art in its own proportions. The camera now shows the art's proportions, and draws everything at one art unit a clip unit.
