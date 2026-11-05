@@ -22,6 +22,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.function.IntPredicate;
 import org.crforge.core.battle.data.GameTables;
 import org.crforge.desktop.battle.BattleAdapter;
 import org.crforge.desktop.battle.EntityView;
@@ -108,7 +109,8 @@ public final class RenderReplay extends ApplicationAdapter {
     Files.createDirectories(out.resolve("frames"));
     FixedClock clock = new FixedClock();
     List<String> scenes = new ArrayList<>();
-    CrForgeRenderPlugin.offline(clock, scenes::add);
+    IntPredicate written = writtenTicks();
+    CrForgeRenderPlugin.offline(clock, scenes::add, written);
     MessageDigest scenesHash = MessageDigest.getInstance("SHA-256");
     MessageDigest pixels = MessageDigest.getInstance("SHA-256");
     FrameBuffer target = new FrameBuffer(Pixmap.Format.RGBA8888, WIDTH, HEIGHT, false);
@@ -122,6 +124,9 @@ public final class RenderReplay extends ApplicationAdapter {
               REFRESHES_A_TICK,
               target,
               (tick, refresh) -> {
+                if (!written.test(tick)) {
+                  return;
+                }
                 Pixmap image = read();
                 pixels.update(image.getPixels().duplicate());
                 PixmapIO.writePNG(frameFile(tick, refresh), image, 1, false);
@@ -162,6 +167,25 @@ public final class RenderReplay extends ApplicationAdapter {
     if (bottomSide == 0) {
       checkGolden(scenesSha);
     }
+  }
+
+  /**
+   * Which ticks a run paints and writes: {@code -Dcrforgerender.ticks=100-120,400-440}, or all. The
+   * scenes and the gates cover every tick whichever are written.
+   */
+  private static IntPredicate writtenTicks() {
+    String ranges = System.getProperty("crforgerender.ticks");
+    if (ranges == null || ranges.isBlank()) {
+      return tick -> true;
+    }
+    IntPredicate written = tick -> false;
+    for (String range : ranges.split(",")) {
+      String[] ends = range.split("-");
+      int from = Integer.parseInt(ends[0].strip());
+      int to = Integer.parseInt(ends[ends.length - 1].strip());
+      written = written.or(tick -> tick >= from && tick <= to);
+    }
+    return written;
   }
 
   private void sweep() throws IOException, NoSuchAlgorithmException {

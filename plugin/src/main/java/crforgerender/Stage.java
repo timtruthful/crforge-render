@@ -13,7 +13,7 @@ import org.crforge.presentation.TickFrame;
 /**
  * The arena a battle stands in: the location's art, which never moves, and the towers, kept from
  * tick to tick from what the ticks tell. Everything here is a pure function of the ticks told and
- * the view: docs/parity/arena-towers.md says what each part rests on.
+ * the view: docs/parity/README.md says what each part rests on.
  */
 final class Stage {
 
