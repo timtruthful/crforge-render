@@ -32,8 +32,12 @@ final class Stage {
 
   private static final int BAR_LIFT = 2200;
 
-  /** Ticks from the King's condition to its first visit: crforge's TowerEntity, seventy. */
-  private static final int KING_WAKE_TICKS = 70;
+  /**
+   * Ticks from when a frame shows the King's condition to its first visit: crforge's TowerEntity
+   * gives seventy from the tick the battle sees it, which is the tick after a frame first tells a
+   * tower gone.
+   */
+  private static final int KING_WAKE_TICKS = 71;
 
   /** What a sprite's id is for art that belongs to no entity. {@link Scene#text()} shortens them. */
   static int decoId(int index) {

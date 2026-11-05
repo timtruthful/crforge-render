@@ -74,7 +74,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
     - asset: `sc/building_tower.sc` `KingTower_blue`, `KingTower_red`: labels `idle` 0, `start` 1, `stop` 97; child names `turret`, `king_dummy` (read by the bake)
     - asset: `sc/chr_king.sc` `King_blue`, `King_red`: 98 frames, the same labels
     - crforge: core/src/main/java/org/crforge/core/battle/unit/BattleExpressionEnvironment.java, the condition's answers: its own king below maximum, or its side down to fewer than two princess towers
-    - crforge: core/src/main/java/org/crforge/core/battle/unit/TowerEntity.java: the first two ticks' visits, and the first visit seventy ticks after the condition, which the turret waits for
+    - crforge: core/src/main/java/org/crforge/core/battle/unit/TowerEntity.java: the first two ticks' visits, and the first visit seventy ticks after the condition, which the turret waits for, one tick more as measured on the committed battle
     - findings: CRRL `arena-art-king-composition`, for the swap at `king_dummy`; `sprite-animation-turret-child`, for frames over a half turn
 - version: 16.635.3; CRRL's code addresses are of its 7.1.1 read, and were not re-read
 - method: drew frames 0 to 97 and turret frames across both colours. The turret runs from up through right to down: 97 frames at 30 fps is 3233 ms against the row's 3300 ms.
