@@ -84,10 +84,31 @@ final class Scene {
 
   private final List<Item> items;
 
+  /** The location shown, or null for the stand-in ground and the host's rectangle as the camera. */
+  private final String location;
+
+  /** The King towers' poses, by entity id. */
+  private final Map<Integer, Stage.KingPose> poses;
+
   Scene(int tick, int bottomSide, List<Item> items) {
+    this(tick, bottomSide, items, null, Map.of());
+  }
+
+  Scene(int tick, int bottomSide, List<Item> items, String location, Map<Integer, Stage.KingPose> poses) {
     this.tick = tick;
     this.bottomSide = bottomSide;
     this.items = List.copyOf(items);
+    this.location = location;
+    this.poses = Map.copyOf(poses);
+  }
+
+  String location() {
+    return location;
+  }
+
+  /** How a King tower is posed, or null. */
+  Stage.KingPose pose(int id) {
+    return poses.get(id);
   }
 
   int tick() {
@@ -104,9 +125,19 @@ final class Scene {
 
   /** Every value of the scene, one line an item. */
   String text() {
-    StringBuilder out = new StringBuilder("scene tick=" + tick + " bottom=" + bottomSide + "\n");
+    StringBuilder out = new StringBuilder("scene tick=" + tick + " bottom=" + bottomSide);
+    if (location != null) {
+      out.append(" location=").append(location);
+    }
+    out.append('\n');
+    new TreeMap<>(poses).forEach((id, pose) -> out.append(id).append(' ').append(pose).append('\n'));
     for (Item item : items) {
-      out.append(item.sprite != null ? item.sprite : item.placeholder != null ? item.placeholder : item.bar);
+      if (item.sprite != null && item.sprite.id() < 0) {
+        // The location's art never changes: where it falls in the paint order is what can.
+        out.append('d').append(-1 - item.sprite.id());
+      } else {
+        out.append(item.sprite != null ? item.sprite : item.placeholder != null ? item.placeholder : item.bar);
+      }
       out.append('\n');
     }
     return out.toString();
@@ -532,6 +563,17 @@ final class Scene {
    * @return the scene
    */
   static Scene of(TickFrame previous, TickFrame latest, float alpha, Units units, int bottomSide) {
+    return of(previous, latest, alpha, units, null, bottomSide);
+  }
+
+  /**
+   * The scene of a refresh, in an arena.
+   *
+   * @param stage the arena and its towers, or null for stand-ins
+   * @see #of(TickFrame, TickFrame, float, Units, int)
+   */
+  static Scene of(
+      TickFrame previous, TickFrame latest, float alpha, Units units, Stage stage, int bottomSide) {
     Map<Integer, EntityFrame> before = new TreeMap<>();
     if (previous != null) {
       for (EntityFrame entity : previous.entities()) {
@@ -551,12 +593,35 @@ final class Scene {
           return byDepth != 0 ? byDepth : Integer.compare(p.id(), q.id());
         });
     Paint paint = new Paint();
+    Map<Integer, Stage.KingPose> poses = new TreeMap<>();
+    List<Sprite> decos = List.of();
+    if (stage != null) {
+      stage.under(bottomSide).forEach(sprite -> paint.add(GROUND, sprite));
+      stage.above(bottomSide).forEach(sprite -> paint.add(ABOVE, sprite));
+      decos = stage.objects(bottomSide);
+    }
+    int nextDeco = 0;
     for (EntityFrame entity : ordered) {
+      // The Object layer's decos go among what walks, by the same depth: what flies is over them.
+      while (nextDeco < decos.size()
+          && (entity.air() || isFurther(decos.get(nextDeco).y(), entity.y(), bottomSide))) {
+        paint.add(OBJECT, decos.get(nextDeco++));
+      }
+      if (stage != null && stage.ruined(entity)) {
+        continue;
+      }
       EntityFrame from = before.get(entity.id());
       float x = lerp(from == null ? entity.x() : from.x(), entity.x(), alpha);
       float y = lerp(from == null ? entity.y() : from.y(), entity.y(), alpha);
       float hp = entity.maxHitPoints() > 0 ? (float) entity.hitPoints() / entity.maxHitPoints() : -1;
-      if (units.hasArt(entity)) {
+      if (stage != null && stage.shows(entity)) {
+        stage.tower(entity, latest.tick(), x, y, bottomSide).forEach(sprite -> paint.add(OBJECT, sprite));
+        Stage.KingPose pose = stage.pose(entity, bottomSide);
+        if (pose != null) {
+          poses.put(entity.id(), pose);
+        }
+        paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, stage.barLift(), entity.hitPoints(), entity.maxHitPoints())));
+      } else if (units.hasArt(entity)) {
         float[] past = from == null ? null : new float[] {from.x(), from.y()};
         units.sprites(entity, latest.tick(), x, y, past, paint);
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {
@@ -584,9 +649,17 @@ final class Scene {
                     null));
       }
     }
+    while (nextDeco < decos.size()) {
+      paint.add(OBJECT, decos.get(nextDeco++));
+    }
     List<Item> items = new ArrayList<>();
     paint.groups.forEach(items::addAll);
-    return new Scene(latest.tick(), bottomSide, items);
+    return new Scene(latest.tick(), bottomSide, items, stage == null ? null : stage.location(), poses);
+  }
+
+  /** Whether a point on the arena's length is as far from the viewer as another, or further. */
+  private static boolean isFurther(float y, int than, int bottomSide) {
+    return bottomSide == 0 ? y >= than : y <= than;
   }
 
   private static float lerp(int from, int to, float alpha) {

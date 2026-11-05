@@ -116,7 +116,7 @@ final class Roster {
     return List.copyOf(parts);
   }
 
-  private static ClipSet clips(JsonValue value) {
+  static ClipSet clips(JsonValue value) {
     if (value == null) {
       return new ClipSet(null, Map.of());
     }

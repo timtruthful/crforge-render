@@ -1,0 +1,298 @@
+package crforgerender;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.crforge.presentation.EntityFrame;
+import org.crforge.presentation.EntityKind;
+import org.crforge.presentation.EntityState;
+import org.crforge.presentation.TickFrame;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+class StageTest {
+
+  /** A tower with its named children, a troop's idle and attack, and still art. */
+  private static final String SC =
+      """
+      {"exports":{"base":1,"top":1,"ruin":1,"ground":1,"rock":1,"stand":1,
+        "king_b":2,"king_r":2,"ruler_b":1,"ruler_r":1,
+        "t_idle1_1":1,"t_idle1_2":1,"t_attack1_1":3,"t_attack1_2":3},
+       "matrices":[1,0,0,1,0,0],"colors":[255,255,255,255,0,0,0],
+       "atlases":{"0":{"file":"a.png","width":8,"height":8}},
+       "shapes":{"100":[[0,0,0,0,0,1,0,1,0,0,1,0,1]]},
+       "clips":{
+        "1":{"fps":24,"labels":{},"children":[100],"blend":[0],"frames":[[0,0,0]]},
+        "2":{"fps":30,"labels":{"idle":0,"start":1,"stop":7},"children":[4,5],"blend":[0,0],
+          "named":{"turret":0,"king_dummy":1},
+          "frames":[[0,0,0,1,0,0],[0,0,0,1,0,0],[0,0,0,1,0,0],[0,0,0,1,0,0],
+            [0,0,0,1,0,0],[0,0,0,1,0,0],[0,0,0,1,0,0],[0,0,0,1,0,0]]},
+        "3":{"fps":24,"labels":{"action_frame":3},"children":[],"blend":[],
+          "frames":[[],[],[],[],[],[]]},
+        "4":{"fps":30,"labels":{},"children":[100],"blend":[0],
+          "frames":[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]},
+        "5":{"fps":30,"labels":{},"children":[],"blend":[],"frames":[[]]}}}
+      """;
+
+  private static final String ARENA =
+      """
+      {"arena":"A","location":"L","ground":{"sc":"s","export":"ground"},
+       "decos":[
+        {"name":"r","sc":"s","export":"rock","layer":"Object","x":100,"y":1000},
+        {"name":"r","sc":"s","export":"rock","layer":"Object","x":200,"y":31000},
+        {"name":"g","sc":"s","export":"stand","layer":"Ground","x":300,"y":5},
+        {"name":"a","sc":"s","export":"stand","layer":"Above","x":400,"y":6}],
+       "towers":{
+        "PrincessTower":{"sc":"s","blue":"base","red":"base","blueTop":"top","redTop":"top",
+          "hitSpeedMs":800,"loadTimeMs":0,
+          "troop":{"row":"Troop","sc":"s","blue":"t","red":"t","height":2200,
+            "blueClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}},
+            "redClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}}},
+          "ruin":{"sc":"s","export":"ruin","layer":"Ground"}},
+        "KingTower":{"sc":"s","blue":"king_b","red":"king_r","hitSpeedMs":1000,"loadTimeMs":500,
+          "ruler":{"sc":"s","blue":"ruler_b","red":"ruler_r"},
+          "ruin":{"sc":"s","export":"ruin","layer":"Base"}}}}
+      """;
+
+  private static final ArtLibrary LIBRARY =
+      new ArtLibrary() {
+        private final ScArt art = ScArt.parse(SC);
+
+        @Override
+        public ScArt art(String sc) {
+          return art;
+        }
+
+        @Override
+        public byte[] atlas(String file) {
+          throw new AssertionError();
+        }
+      };
+
+  private static final Roster ROSTER = Roster.parse("{\"rows\":{}}");
+
+  private final Stage stage = new Stage(Arena.parse(ARENA), LIBRARY);
+
+  private final Scene.Units units = new Scene.Units(ROSTER, LIBRARY);
+
+  private static EntityFrame tower(
+      int id, String name, boolean king, int side, int x, int y, int hp, EntityState state, boolean target, int tx, int ty) {
+    return new EntityFrame(
+        id, EntityKind.TOWER, side, name, x, y, 1000, hp, 100, 0, 0, false, king, state, false, false,
+        target, tx, ty, 0, 0, 0, 0);
+  }
+
+  private static EntityFrame princess(int id, int side) {
+    return tower(id, "PrincessTower", false, side, 3500, side == 0 ? 6500 : 25500, 100, EntityState.STANDING, false, 0, 0);
+  }
+
+  private static EntityFrame king(int hp, boolean target, int tx, int ty) {
+    return tower(9, "KingTower", true, 0, 9000, 3000, hp, EntityState.STANDING, target, tx, ty);
+  }
+
+  private static TickFrame frame(int tick, EntityFrame... entities) {
+    return new TickFrame(tick, tick * 50, false, -1, List.of(entities));
+  }
+
+  private Scene scene(TickFrame frame, int view) {
+    stage.tick(frame, view);
+    units.tick(frame, view);
+    return Scene.of(null, frame, 1f, units, stage, view);
+  }
+
+  private static List<Scene.Sprite> sprites(Scene scene) {
+    List<Scene.Sprite> sprites = new ArrayList<>();
+    for (Scene.Item item : scene.items()) {
+      if (item.sprite() != null) {
+        sprites.add(item.sprite());
+      }
+    }
+    return sprites;
+  }
+
+  /** The clips of what belongs to an entity, in paint order. */
+  private static List<String> clips(Scene scene, int id) {
+    return sprites(scene).stream().filter(sprite -> sprite.id() == id).map(Scene.Sprite::clip).toList();
+  }
+
+  @Test
+  @DisplayName("the ground paints first, then the Ground layer; the Above layer is over all that walks")
+  void layers() {
+    Scene scene = scene(frame(0, princess(1, 0), princess(2, 0), king(100, false, 0, 0)), 0);
+    List<Scene.Sprite> sprites = sprites(scene);
+    assertThat(sprites.get(0).clip()).isEqualTo("ground");
+    assertThat(sprites.get(1).id()).isEqualTo(Stage.decoId(2));
+    assertThat(sprites.get(sprites.size() - 1).id()).isEqualTo(Stage.decoId(3));
+  }
+
+  @Test
+  @DisplayName("the Object layer goes among the towers by depth, and a view turned round turns it")
+  void depth() {
+    TickFrame frame = frame(0, princess(1, 0), princess(2, 1));
+    List<Integer> ids = sprites(scene(frame, 0)).stream().map(Scene.Sprite::id).toList();
+    // In side 0's view the location's y = 1000 is far, so its rock is before the far tower's art.
+    assertThat(ids.indexOf(Stage.decoId(0))).isLessThan(ids.indexOf(2));
+    assertThat(ids.indexOf(Stage.decoId(1))).isGreaterThan(ids.indexOf(1));
+
+    Stage turned = new Stage(Arena.parse(ARENA), LIBRARY);
+    turned.tick(frame, 1);
+    units.tick(frame, 1);
+    List<Scene.Sprite> other = sprites(Scene.of(null, frame, 1f, units, turned, 1));
+    List<Integer> otherIds = other.stream().map(Scene.Sprite::id).toList();
+    assertThat(otherIds.indexOf(Stage.decoId(0))).isLessThan(otherIds.indexOf(1));
+    assertThat(otherIds.indexOf(Stage.decoId(1))).isGreaterThan(otherIds.indexOf(2));
+    // The same point of the location, half a turn round in the arena's terms.
+    Scene.Sprite rock = other.stream().filter(sprite -> sprite.id() == Stage.decoId(0)).findFirst().orElseThrow();
+    assertThat(rock.x()).isEqualTo(Arena.WIDTH - 100f);
+    assertThat(rock.y()).isEqualTo(1000f);
+  }
+
+  @Test
+  @DisplayName("what walks is painted by depth among decos, and what flies over them")
+  void flying() {
+    TickFrame frame =
+        frame(
+            0,
+            new EntityFrame(
+                5, EntityKind.TROOP, 0, "Bat", 100, 500, 100, 1, 1, 0, 0, true, false, EntityState.MOVING, false,
+                false, false, 0, 0, 0, 0, 0, 0));
+    List<Scene.Item> items = scene(frame, 0).items();
+    int bat = -1;
+    int nearest = -1;
+    for (int i = 0; i < items.size(); i++) {
+      if (items.get(i).placeholder() != null) {
+        bat = i;
+      }
+      if (items.get(i).sprite() != null && items.get(i).sprite().id() == Stage.decoId(1)) {
+        nearest = i;
+      }
+    }
+    assertThat(bat).isGreaterThan(nearest);
+  }
+
+  @Test
+  @DisplayName("a princess tower is its base, its troop lifted on it, then its top")
+  void princessStack() {
+    Scene scene = scene(frame(0, princess(1, 0)), 0);
+    assertThat(clips(scene, 1)).containsExactly("base", "t_idle1_1", "top");
+    Scene.Sprite troop = sprites(scene).stream().filter(sprite -> sprite.row().equals("Troop")).findFirst().orElseThrow();
+    assertThat(troop.lift()).isEqualTo(1100);
+    assertThat(scene.pose(1)).isNull();
+    // The other side's troop starts facing the viewer: its last direction.
+    assertThat(clips(scene(frame(1, princess(1, 0), princess(2, 1)), 0), 2)).contains("t_idle1_2");
+  }
+
+  @Test
+  @DisplayName("a troop attacks on the battle's state, and shows its label as the hit falls due")
+  void troopAttack() {
+    EntityFrame attacking =
+        tower(1, "PrincessTower", false, 0, 3500, 6500, 100, EntityState.ATTACKING, true, 3500, 12000);
+    Scene first = scene(frame(0, attacking), 0);
+    assertThat(clips(first, 1)).contains("t_attack1_1");
+    // The period is 800 ms and the clip 250 ms, so the label falls on the timer's period.
+    Scene.Sprite due = null;
+    for (int tick = 1; tick < 16; tick++) {
+      Scene scene = scene(frame(tick, attacking), 0);
+      if (tick == 15) {
+        due = sprites(scene).stream().filter(sprite -> sprite.row().equals("Troop")).findFirst().orElseThrow();
+      }
+    }
+    assertThat(due.frame()).isEqualTo(3);
+  }
+
+  @Test
+  @DisplayName("the King sleeps on idle, wakes when hit, and holds on stop")
+  void kingWakesWhenHit() {
+    EntityFrame other = princess(1, 0);
+    EntityFrame second = princess(2, 0);
+    assertThat(sprites(scene(frame(0, king(100, false, 0, 0), other, second), 0)).stream()
+            .filter(sprite -> sprite.id() == 9).findFirst().orElseThrow().frame())
+        .isZero();
+    assertThat(frameOfKing(scene(frame(10, king(99, false, 0, 0), other, second), 0))).isEqualTo(1);
+    // 30 frames a second: three frames in two ticks.
+    assertThat(frameOfKing(scene(frame(12, king(99, false, 0, 0), other, second), 0))).isEqualTo(4);
+    assertThat(frameOfKing(scene(frame(40, king(99, false, 0, 0), other, second), 0))).isEqualTo(7);
+  }
+
+  @Test
+  @DisplayName("the King wakes when its side falls to fewer than two princess towers")
+  void kingWakesOnATowerLost() {
+    assertThat(frameOfKing(scene(frame(0, king(100, false, 0, 0), princess(1, 0), princess(2, 0)), 0))).isZero();
+    assertThat(frameOfKing(scene(frame(1, king(100, false, 0, 0), princess(1, 0)), 0))).isEqualTo(1);
+  }
+
+  private static int frameOfKing(Scene scene) {
+    return sprites(scene).stream().filter(sprite -> sprite.id() == 9).findFirst().orElseThrow().frame();
+  }
+
+  @Test
+  @DisplayName("the turret looks at the other side asleep, then at the target over its half turn")
+  void turret() {
+    EntityFrame a = princess(1, 0);
+    EntityFrame b = princess(2, 0);
+    Stage.KingPose asleep = scene(frame(0, king(100, false, 0, 0), a, b), 0).pose(9);
+    assertThat(asleep.turretFrame()).isZero();
+    assertThat(asleep.rulerExport()).isEqualTo("ruler_b");
+    // Right on screen: halfway through the 4 frames of the half turn.
+    Stage.KingPose right = scene(frame(1, king(99, true, 12000, 3000), a, b), 0).pose(9);
+    assertThat(right.turretFrame()).isEqualTo(2);
+    assertThat(right.turretMirrored()).isFalse();
+    Stage.KingPose left = scene(frame(2, king(99, true, 6000, 3000), a, b), 0).pose(9);
+    assertThat(left.turretMirrored()).isTrue();
+    // With nothing to look at, it holds.
+    assertThat(scene(frame(3, king(99, false, 0, 0), a, b), 0).pose(9)).isEqualTo(left);
+    assertThat(scene(frame(4, king(99, false, 0, 0), a, b), 0).text()).contains("9 KingPose[");
+  }
+
+  @Test
+  @DisplayName("a tower gone leaves its ruin from that tick, under what walks, and it stays")
+  void ruin() {
+    assertThat(clips(scene(frame(0, princess(1, 0)), 0), 1)).doesNotContain("ruin");
+    Scene gone = scene(frame(1), 0);
+    assertThat(clips(gone, 1)).containsExactly("ruin");
+    assertThat(sprites(gone).stream().filter(sprite -> sprite.id() == 1).findFirst().orElseThrow().x()).isEqualTo(3500f);
+    assertThat(clips(scene(frame(2), 0), 1)).containsExactly("ruin");
+  }
+
+  @Test
+  @DisplayName("a king tower dead but still told shows its ruin alone, and no stand-in")
+  void deadKing() {
+    scene(frame(0, king(100, false, 0, 0)), 0);
+    Scene dead = scene(frame(1, king(0, false, 0, 0)), 0);
+    assertThat(clips(dead, 9)).containsExactly("ruin");
+    assertThat(dead.items()).allMatch(item -> item.placeholder() == null && item.bar() == null);
+  }
+
+  @Test
+  @DisplayName("a tower with no art stays a visible stand-in")
+  void otherTower() {
+    Scene scene = scene(frame(0, tower(7, "Cannoneer", false, 0, 3500, 6500, 100, EntityState.STANDING, false, 0, 0)), 0);
+    assertThat(scene.items()).anyMatch(item -> item.placeholder() != null && item.placeholder().name().equals("Cannoneer"));
+  }
+
+  @Test
+  @DisplayName("the location's art is short in the scene's text, and its place in the order is kept")
+  void text() {
+    String text = scene(frame(0, princess(1, 0)), 0).text();
+    assertThat(text).startsWith("scene tick=0 bottom=0 location=L\n");
+    assertThat(text).contains("\nd4\n", "\nd2\n").doesNotContain("id=-");
+  }
+
+  @Test
+  @DisplayName("the same ticks give the same scenes")
+  void deterministic() {
+    Stage again = new Stage(Arena.parse(ARENA), LIBRARY);
+    Scene.Units otherUnits = new Scene.Units(ROSTER, LIBRARY);
+    List<TickFrame> frames =
+        List.of(frame(0, princess(1, 0), king(100, false, 0, 0)), frame(1, king(90, true, 0, 9000)), frame(2));
+    for (TickFrame frame : frames) {
+      stage.tick(frame, 0);
+      units.tick(frame, 0);
+      again.tick(frame, 0);
+      otherUnits.tick(frame, 0);
+      assertThat(Scene.of(null, frame, 1f, units, stage, 0).text())
+          .isEqualTo(Scene.of(null, frame, 1f, otherUnits, again, 0).text());
+    }
+  }
+}
