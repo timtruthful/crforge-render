@@ -1,0 +1,29 @@
+# W-22 step 4: the real arena and towers
+
+Client 16.635.7, data 16.635.3, crforge fork `a6bf6f4f`. Sources are in [`../provenance/w22-arena-towers.md`](../provenance/w22-arena-towers.md), gaps in [`../parity/README.md`](../parity/README.md).
+
+## Answer
+
+**The placeholder ground and squares are gone.** A standard arena now shows `PvP_goblin`'s ground and 278 decos, the default towers in each side's colours, the Princess on her tower and the King on his, all from the package's files. A tower's attacks, its King's waking and its fall follow the ticks.
+
+**That is not parity.** Nothing has been compared with the real game, since no reference recording exists. A tower's fall is only its ruin so far: the explosion is particle emitters, which no part of this renderer runs yet.
+
+## What was found
+
+**Logic and art share a simple map (Known for this export).** The ground's checker, river and bridges lie on a grid of 0.0298 art units a game unit across and 0.024125 along, with the arena's centre line at art x = 0 and its far edge at art y = 0. So a game unit is not as long across as along, and the host's 18 by 32 rectangle cannot show the art in its own proportions. The camera now shows the art's proportions, and draws everything at one art unit a clip unit.
+
+**That camera changes the first slice's scale.** The Archer's 40 game units a clip unit was chosen by eye. At one art unit a clip unit, towers sit on the pads the ground draws for them and units are about a tile and a half tall, without anything being chosen for either (Believed: no client code was read for it).
+
+**The King is three parts.** `KingTower_blue` holds a child named `turret`, 36 frames sweeping a half turn from up through right to down, and a child named `king_dummy`, empty, that the client replaces with `King_blue` from `sc/chr_king.sc`. `KingTower_red` holds them in the other order, so the cannon is drawn over the red King and under the blue one. `idle`, `start` and `stop` are shared by the tower and the King: 97 frames at 30 fps, against the row's 3300 ms of activating.
+
+**The battle keeps a dead king tower in its list,** so a tower with no hit points counts as fallen, whether it is told or not.
+
+**The API tells no arena.** A replay's header holds `arena`, and its players' `trl`, but `BattleStart` holds a size and a tick. So the bake takes one arena by a documented default (`arena-choice` in the parity list), rather than guess from anything else.
+
+## What the API would need
+
+| Missing | For | Now |
+|---|---|---|
+| A cosmetic field on `BattleStart`: arena, and each side's tower skin and tower troop | `arena-choice`, `arena-themes`, `tower-troops` | One default |
+| An activation state on the king's frame (W-04's `isInactive`) | `king-activation` | Derived from hit points and towers |
+| A tower's death event, and its last state | `tower-destruction` | Derived from the frame |
