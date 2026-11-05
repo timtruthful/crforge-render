@@ -985,11 +985,11 @@ def tower_ruin(rows, emitters, effect_name, load_sc):
         return None
     if len(set(found)) != 1:
         raise Refused("%s has several ruins: %s" % (effect_name, sorted(set(found))))
-    sc_name, export, layer = found[0]
+    sc_name, export, _ = found[0]
     why = load_sc(sc_name).add_export(export)
     if why:
         raise Refused("the ruin %s: %s" % (export, why))
-    return {"sc": sc_name[3:-3], "export": export, "layer": layer}
+    return {"sc": sc_name[3:-3], "export": export}
 
 
 def bake(args):

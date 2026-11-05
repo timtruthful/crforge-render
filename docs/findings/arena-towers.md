@@ -4,11 +4,26 @@ Client 16.635.7, data 16.635.3, crforge fork `a6bf6f4f`. Sources are in [`../pro
 
 ## Answer
 
-**The placeholder ground and squares are gone.** A standard arena now shows `PvP_goblin`'s ground and 278 decos, the default towers in each side's colours, the Princess on her tower and the King on his, all from the package's files. A tower's attacks, its King's waking and its fall follow the ticks.
+**On a standard arena, the placeholder ground and the default towers' squares are gone.** It now shows `PvP_goblin`'s ground and 278 decos, the default towers in each side's colours, the Princess on her tower and the King on his, all from the package's files. The Princess's attacks, the King's waking and a tower's fall to its ruin follow the ticks.
 
-**That is not parity.** Nothing has been compared with the real game, since no reference recording exists. A tower's fall is only its ruin so far: the explosion is particle emitters, which no part of this renderer runs yet.
+**Not every placeholder is gone.** A tower's shots are still white dots, and the other tower kinds still squares: [What remains](#what-remains) lists these and the other gaps.
+
+**That is not parity.** Nothing has been compared with the real game, since no reference recording exists.
 
 See it: [`arena.png`](../renders/w22-arena-towers/arena.png), [`tower-fall.gif`](../renders/w22-arena-towers/tower-fall.gif), [`tower-fall.png`](../renders/w22-arena-towers/tower-fall.png), [`king-wakes.png`](../renders/w22-arena-towers/king-wakes.png).
+
+## What remains
+
+Each has its entry in the parity list. All of it was read from the package or the code on this bake; none of it has been compared with the client.
+
+| Remains | What shows now | What is known | What is missing | Goes to | Parity entry |
+|---|---|---|---|---|---|
+| A tower's shots | White dots, at the battle's positions | `TowerPrincessProjectile` names `projectile_arrow_basic_enemy` and `KingProjectile` names `projectile_cannonball_small`, both in `sc/effects.sc`. No 2D form's walk reaches either row, and `tower_art` does not bake them | That art, here | The projectiles branch, where they are real | `tower-shots` |
+| A tower's fall | Only its ruin | `TowerExplode`, `King_player_die` and `King_enemy_die` are particle emitters and sounds, and `TowerExplode` sets `ShakeScreen`. No part of this renderer runs emitters yet | Rocks, planks, fire, smoke and the shake | The effects work | `tower-destruction` |
+| The King's attack | The King holds `stop` while the tower attacks | `KingTower`'s `ProjectileEffect` is `King_attack`: a sound and four emitters on `Above`. The `KingTower_*` and `King_*` clips label only `idle`, `start` and `stop`, so they name no attack to play | What the client does to these clips on a shot was not read | A follow-up task | `king-attack` |
+| The other tower kinds | Coloured squares with stand-in bars, and no ruin | `Cannoneer`, `DaggerDuchess`, `ChefTower` and their kin have `BUILDING` rows, and their art is on the map by `support_cards` | Only the default pair is baked, and no committed trace holds them | A follow-up task | `tower-troops` |
+| River water | The flat colour in the ground's art | `Arena1` leaves `Water` blank and sets `WaterParamMapFilename` to `NULL`. Of 165 arena rows, only `Arena_Boat`, `Arena_Shipwreck` and `Arena_Shipwreck_2` set `Water` | Whether the client draws water on this arena some other way was not read | A follow-up task | `river-water` |
+| An arena of another size | The checked stand-in ground, the host's rectangle as the camera, and towers as squares | The location's art is laid out for 18,000 by 32,000. `RosterSheet`'s arena is the case here | A layout for any other size | Not assigned | `stand-in-arena` |
 
 ## What was measured
 
@@ -49,6 +64,10 @@ Fork main `b2c663a9`, on software GL (llvmpipe), with Gradle `--no-daemon`. Fram
 **A sleeping King still tells a target.** On its first two ticks the King is visited and takes one, and the frame goes on telling it through its sleep and wake. On the committed battle its angle is that of the far princess tower (Believed: the scene holds the turret's frame, not the target). So a target told is not yet a target looked at.
 
 **The battle keeps a dead king tower in its list,** so a tower with no hit points counts as fallen, whether it is told or not.
+
+**The camera's factors reach everything in game units (Known, read in `SceneRenderer.paint`).** A unit's position, a lift, a bar and a stand-in all go through the one projection, at 0.0298 art units a game unit across and 0.024125 along, the factors of the ground's grid, so a unit stands on its tile. Only a sprite's art holds its shape. So what is worked out in game units and then shown as art does not line up with those positions. A part fitted to a radius `r` reaches 0.839 `r` across and 1.036 `r` along, and an aim's angle differs from its path on screen by up to about 6 degrees. Neither is corrected, as the client's camera was not read: `camera` tracks both.
+
+**The towers' clips hold no child the nested-clip rule moves (Known, read from the bake).** A troop's attack and the King's frames are scheduled, so `roster-nested` applies to them, and the scene now says so. But the 18 `princess_tower_attack1_*` and `princess_tower_red_attack1_*` clips hold no child clip. `KingTower_blue` and `KingTower_red` are 98 frames, with `turret` at 36 and `king_dummy` at 41 or 46, and the painter replaces both. `King_blue` and `King_red` hold one child each, of 86 or 99 frames, on for only part of the clip. So the rule changes the scene's text, and no pixel on this art.
 
 **The API tells no arena.** A replay's header holds `arena`, and its players' `trl`, but `BattleStart` holds a size and a tick. So the bake takes one arena by a documented default (`arena-choice` in the parity list), rather than guess from anything else.
 

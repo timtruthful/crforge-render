@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Turns a harness run with chosen ticks into what a person looks at, and checks the towers' timing.
+"""Turns a harness run into what a person looks at, and checks the towers' timing.
 
 Usage: make_arena_artifacts.py <render dir> <output dir>
 
-Reads <render dir>/scenes.txt, which covers every tick, and the frames that were written: a run with
--Pcrforge.ticks writes few. Writes:
+Writes:
   tower-alignment.txt  for each arrow a princess tower fires, its troop's clip frame on that tick
   tower-moments.txt    the tick each tower fell and each King woke, as the scenes show them
-  arena.png            the first written frame
-  tower-fall.png       the frames around the first tower to fall, when they were written
-  king-wakes.png       the King's activation, when its frames were written
-  tower-fall.gif       the fall at half size, one frame a tick, when written
+  arena.png            the first frame
+  tower-fall.png       the frames around the first tower to fall
+  king-wakes.png       the King's activation
+  tower-fall.gif       the fall at half size, one frame a tick
 """
 import os
 import re
@@ -53,12 +52,8 @@ def read_scenes(path):
     return towers, arrows
 
 
-def frame_path(root, tick, refresh=3):
-    return os.path.join(root, "frames", "t%04d-%d.png" % (tick, refresh))
-
-
 def frame(root, tick, refresh=3):
-    return Image.open(frame_path(root, tick, refresh)).convert("RGB")
+    return Image.open(os.path.join(root, "frames", "t%04d-%d.png" % (tick, refresh))).convert("RGB")
 
 
 def sheet(cells, columns, size):
@@ -105,28 +100,22 @@ def main():
         report.write("\n".join(moments) + "\n")
     print("\n".join(moments))
 
-    written = [t for t in sorted(towers) if os.path.exists(frame_path(root, t))]
-    if not written:
-        sys.exit("no frames were written")
-    frame(root, written[0]).save(os.path.join(out, "arena.png"), optimize=True)
+    frame(root, min(towers)).save(os.path.join(out, "arena.png"), optimize=True)
     if fall is not None:
-        ticks = [t for t in range(fall - 6, fall + 18, 2) if t in written]
-        if ticks:
-            sheet([(frame(root, t), "tick %d" % t) for t in ticks], 6, (180, 320)).save(
-                os.path.join(out, "tower-fall.png"), optimize=True
-            )
-        ticks = [t for t in range(fall - 20, fall + 40) if t in written]
-        if ticks:
-            images = [frame(root, t).resize((360, 640), Image.BILINEAR).quantize(64, dither=Image.NONE) for t in ticks]
-            images[0].save(
-                os.path.join(out, "tower-fall.gif"), save_all=True, append_images=images[1:], duration=50, loop=0, optimize=True
-            )
+        ticks = [t for t in range(fall - 6, fall + 18, 2) if t in towers]
+        sheet([(frame(root, t), "tick %d" % t) for t in ticks], 6, (180, 320)).save(
+            os.path.join(out, "tower-fall.png"), optimize=True
+        )
+        ticks = [t for t in range(fall - 20, fall + 40) if t in towers]
+        images = [frame(root, t).resize((360, 640), Image.BILINEAR).quantize(64, dither=Image.NONE) for t in ticks]
+        images[0].save(
+            os.path.join(out, "tower-fall.gif"), save_all=True, append_images=images[1:], duration=50, loop=0, optimize=True
+        )
     if wake is not None:
-        ticks = [t for t in range(wake, wake + 72, 8) if t in written]
-        if ticks:
-            sheet([(frame(root, t), "tick %d" % t) for t in ticks], 5, (180, 320)).save(
-                os.path.join(out, "king-wakes.png"), optimize=True
-            )
+        ticks = [t for t in range(wake, wake + 72, 8) if t in towers]
+        sheet([(frame(root, t), "tick %d" % t) for t in ticks], 5, (180, 320)).save(
+            os.path.join(out, "king-wakes.png"), optimize=True
+        )
 
 
 if __name__ == "__main__":
