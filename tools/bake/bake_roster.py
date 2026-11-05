@@ -49,6 +49,18 @@ from PIL import Image
 INNER_APK = "split_3.apk"
 DATA_VERSION = "16.635.3"
 
+# The location whose shadow colour the renderer uses (docs/parity/README.md, shadow-look).
+SHADOW_LOCATION = "PvP_goblin"
+
+SHADOW_LOOK_COLUMNS = {
+    "r": "ShadowR",
+    "g": "ShadowG",
+    "b": "ShadowB",
+    "a": "ShadowA",
+    "offsetX": "ShadowOffsetX",
+    "offsetY": "ShadowOffsetY",
+}
+
 NO_INDEX = 0xFFFF
 # ScPixel values with the square ASTC blocks the census found (SupercellTexture ScPixel.hpp): the
 # block's side by pixel type. Any other type is refused.
@@ -701,6 +713,34 @@ class ScFile:
         }, sorted(textures)
 
 
+def character_shadow(row, name, gaps):
+    """The columns of a row's silhouette, or None if the row does not draw one
+    (docs/findings/character-shadow.md)."""
+    for column in ("ShadowCustomLow", "BlueShadowExportName", "RedShadowExportName"):
+        if row.get(column):
+            gaps.append({"row": name, "why": "shadow art of its own, in %s" % column})
+            return None
+    if not number(row, "ShadowScaleX"):
+        return None
+    return {
+        "scaleX": number(row, "ShadowScaleX"),
+        "scaleY": number(row, "ShadowScaleY"),
+        "skew": number(row, "ShadowSkew"),
+        "x": number(row, "ShadowX"),
+        "y": number(row, "ShadowY"),
+    }
+
+
+def shadow_look(rows, apk):
+    """What a location's shadows composite with, and how far their edge spreads."""
+    location = next(r for r in rows.csv_rows(apk, "csv_logic/locations.csv") if r["Name"] == SHADOW_LOCATION)
+    blur = next(r for r in rows.csv_rows(apk, "csv_client/client_globals.csv") if r["Name"] == "SHADOW_BLUR_DISTANCE")
+    look = {key: int(location[column] or 0) for key, column in SHADOW_LOOK_COLUMNS.items()}
+    look["location"] = SHADOW_LOCATION
+    look["blurDistance"] = int(blur["NumberValue"])
+    return look
+
+
 def row_art(rows, name, kind, row, load_sc, gaps):
     """A row's entry in roster.json, or None if it has no art of its own."""
     entry = {"kind": kind}
@@ -715,6 +755,9 @@ def row_art(rows, name, kind, row, load_sc, gaps):
                 "rotationOnTimeline": bool(row.get("HasRotationOnTimeline")),
             }
         )
+        shadow = character_shadow(row, name, gaps)
+        if shadow:
+            entry["shadow"] = shadow
     entry["scalePercent"] = number(row, "Scale", 100)
     if kind == "AEO" and any(row.get(column) for column in AEO_EFFECT_COLUMNS):
         components = aeo_components(rows, row, load_sc, name, gaps)
@@ -888,6 +931,7 @@ def run_bake(args, apk):
                 else:
                     gaps.append({"row": name, "kind": section, "why": "names no art"})
 
+    look = shadow_look(rows, apk)
     sources.update(rows.read_files)
     # Every source is hashed and held to the lock before anything is written, so that a refused
     # package leaves no art of its own in the output.
@@ -937,7 +981,7 @@ def run_bake(args, apk):
             outputs["sc/%s.json" % short] = short_sha(written.read())
 
     roster_path = os.path.join(args.out, "roster.json")
-    write_json(roster_path, {"rows": roster, "forms": roster_forms}, compact=True)
+    write_json(roster_path, {"rows": roster, "forms": roster_forms, "shadowLook": look}, compact=True)
     with open(roster_path, "rb") as written:
         outputs["roster.json"] = short_sha(written.read())
     write_json(

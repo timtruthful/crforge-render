@@ -49,6 +49,20 @@ final class ArtBatch implements AutoCloseable {
       }
       """;
 
+  /** The silhouette pass: only how much of the art covers a point. */
+  private static final String MASK_FRAGMENT =
+      """
+      #ifdef GL_ES
+      precision mediump float;
+      #endif
+      varying vec4 v_mul;
+      varying vec2 v_uv;
+      uniform sampler2D u_texture;
+      void main() {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, texture2D(u_texture, v_uv).a * v_mul.a);
+      }
+      """;
+
   private static final int FLOATS_A_VERTEX = 6;
 
   private static final int MAX_VERTICES = 16384;
@@ -63,7 +77,11 @@ final class ArtBatch implements AutoCloseable {
           new VertexAttribute(Usage.ColorPacked, 4, "a_add"),
           new VertexAttribute(Usage.TextureCoordinates, 2, "a_texCoord0"));
 
-  private final ShaderProgram shader = new ShaderProgram(VERTEX, FRAGMENT);
+  private final ShaderProgram artShader = new ShaderProgram(VERTEX, FRAGMENT);
+
+  private final ShaderProgram maskShader = new ShaderProgram(VERTEX, MASK_FRAGMENT);
+
+  private ShaderProgram shader = artShader;
 
   private final float[] vertices = new float[MAX_VERTICES * FLOATS_A_VERTEX];
 
@@ -78,12 +96,25 @@ final class ArtBatch implements AutoCloseable {
   private int blend = -1;
 
   ArtBatch() {
-    if (!shader.isCompiled()) {
-      throw new IllegalStateException("the art shader failed: " + shader.getLog());
+    if (!artShader.isCompiled()) {
+      throw new IllegalStateException("the art shader failed: " + artShader.getLog());
+    }
+    if (!maskShader.isCompiled()) {
+      throw new IllegalStateException("the mask shader failed: " + maskShader.getLog());
     }
   }
 
   void begin(Matrix4 projection) {
+    start(artShader, projection);
+  }
+
+  /** As {@link #begin}, for silhouettes: coverage alone, whatever a clip's blend says. */
+  void beginMask(Matrix4 projection) {
+    start(maskShader, projection);
+  }
+
+  private void start(ShaderProgram program, Matrix4 projection) {
+    shader = program;
     shader.bind();
     shader.setUniformMatrix("u_projTrans", projection);
     shader.setUniformi("u_texture", 0);
@@ -120,7 +151,11 @@ final class ArtBatch implements AutoCloseable {
    * the client (docs/parity/README.md, blend-modes): 3 multiply, 4 screen, 8 add, the rest normal.
    * The bake leaves out any clip holding another value.
    */
-  private static void applyBlend(int value) {
+  private void applyBlend(int value) {
+    if (shader == maskShader) {
+      Gdx.gl.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
+      return;
+    }
     switch (value) {
       case 3 -> Gdx.gl.glBlendFunc(GL20.GL_DST_COLOR, GL20.GL_ONE_MINUS_SRC_ALPHA);
       case 4 -> Gdx.gl.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_COLOR);
@@ -144,6 +179,7 @@ final class ArtBatch implements AutoCloseable {
   @Override
   public void close() {
     mesh.dispose();
-    shader.dispose();
+    artShader.dispose();
+    maskShader.dispose();
   }
 }
