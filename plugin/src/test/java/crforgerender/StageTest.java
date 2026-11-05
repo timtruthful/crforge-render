@@ -24,15 +24,17 @@ class StageTest {
        "shapes":{"100":[[0,0,0,0,0,1,0,1,0,0,1,0,1]]},
        "clips":{
         "1":{"fps":24,"labels":{},"children":[100],"blend":[0],"frames":[[0,0,0]]},
-        "2":{"fps":30,"labels":{"idle":0,"start":1,"stop":7},"children":[4,5],"blend":[0,0],
+        "2":{"fps":30,"labels":{"idle":0,"start":1,"stop":7},"children":[4,5,6],"blend":[0,0,0],
           "named":{"turret":0,"king_dummy":1},
-          "frames":[[0,0,0,1,0,0],[0,0,0,1,0,0],[0,0,0,1,0,0],[0,0,0,1,0,0],
-            [0,0,0,1,0,0],[0,0,0,1,0,0],[0,0,0,1,0,0],[0,0,0,1,0,0]]},
-        "3":{"fps":24,"labels":{"action_frame":3},"children":[],"blend":[],
-          "frames":[[],[],[],[],[],[]]},
+          "frames":[[0,0,0,1,0,0,2,0,0],[0,0,0,1,0,0,2,0,0],[0,0,0,1,0,0,2,0,0],[0,0,0,1,0,0,2,0,0],
+            [0,0,0,1,0,0,2,0,0],[0,0,0,1,0,0,2,0,0],[0,0,0,1,0,0,2,0,0],[0,0,0,1,0,0,2,0,0]]},
+        "3":{"fps":24,"labels":{"action_frame":3},"children":[7],"blend":[0],
+          "frames":[[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]},
         "4":{"fps":30,"labels":{},"children":[100],"blend":[0],
           "frames":[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]},
-        "5":{"fps":30,"labels":{},"children":[],"blend":[],"frames":[[]]}}}
+        "5":{"fps":30,"labels":{},"children":[],"blend":[],"frames":[[]]},
+        "6":{"fps":30,"labels":{},"children":[],"blend":[],"frames":[[],[],[],[],[],[],[],[]]},
+        "7":{"fps":24,"labels":{},"children":[],"blend":[],"frames":[[],[],[],[],[],[]]}}}
       """;
 
   private static final String ARENA =
@@ -49,10 +51,10 @@ class StageTest {
           "troop":{"row":"Troop","sc":"s","blue":"t","red":"t","height":2200,
             "blueClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}},
             "redClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}}},
-          "ruin":{"sc":"s","export":"ruin","layer":"Ground"}},
+          "ruin":{"sc":"s","export":"ruin"}},
         "KingTower":{"sc":"s","blue":"king_b","red":"king_r","hitSpeedMs":1000,"loadTimeMs":500,
           "ruler":{"sc":"s","blue":"ruler_b","red":"ruler_r"},
-          "ruin":{"sc":"s","export":"ruin","layer":"Base"}}}}
+          "ruin":{"sc":"s","export":"ruin"}}}}
       """;
 
   private static final ArtLibrary LIBRARY =
@@ -202,6 +204,40 @@ class StageTest {
   }
 
   @Test
+  @DisplayName("a troop's attack frame comes from the attack timer: children as long as it follow it")
+  void troopAttackChildrenFollowTheFrame() {
+    Scene.Sprite idle = troopOf(scene(frame(0, princess(1, 0)), 0));
+    assertThat(idle.syncChildren()).isFalse();
+
+    EntityFrame attacking =
+        tower(1, "PrincessTower", false, 0, 3500, 6500, 100, EntityState.ATTACKING, true, 3500, 12000);
+    Scene.Sprite due = null;
+    for (int tick = 1; tick <= 16; tick++) {
+      due = troopOf(scene(frame(tick, attacking), 0));
+    }
+    assertThat(due.frame()).isEqualTo(3);
+    assertThat(due.timeMs()).isEqualTo(750);
+    // Its own clock, 750 ms at 24 fps over 6 frames, would show frame 0.
+    assertThat(childFrame(due, 0)).isEqualTo(3);
+  }
+
+  @Test
+  @DisplayName("the King's frame comes from its wake: children as long as it follow it, and the rest run from it")
+  void kingChildrenFollowTheFrame() {
+    EntityFrame a = princess(1, 0);
+    EntityFrame b = princess(2, 0);
+    Scene.Sprite asleep = kingOf(scene(frame(0, king(100, false, 0, 0), a, b), 0));
+    assertThat(asleep.timeMs()).isZero();
+    assertThat(childFrame(asleep, 2)).isZero();
+
+    scene(frame(10, king(99, false, 0, 0), a, b), 0);
+    Scene.Sprite waking = kingOf(scene(frame(12, king(99, false, 0, 0), a, b), 0));
+    assertThat(waking.frame()).isEqualTo(4);
+    assertThat(waking.timeMs()).isEqualTo(100);
+    assertThat(childFrame(waking, 2)).isEqualTo(4);
+  }
+
+  @Test
   @DisplayName("the King sleeps on idle, wakes when hit, and holds on stop")
   void kingWakesWhenHit() {
     EntityFrame other = princess(1, 0);
@@ -223,7 +259,23 @@ class StageTest {
   }
 
   private static int frameOfKing(Scene scene) {
-    return sprites(scene).stream().filter(sprite -> sprite.id() == 9).findFirst().orElseThrow().frame();
+    return kingOf(scene).frame();
+  }
+
+  private static Scene.Sprite kingOf(Scene scene) {
+    return sprites(scene).stream().filter(sprite -> sprite.id() == 9).findFirst().orElseThrow();
+  }
+
+  private static Scene.Sprite troopOf(Scene scene) {
+    return sprites(scene).stream().filter(sprite -> sprite.row().equals("Troop")).findFirst().orElseThrow();
+  }
+
+  /** The frame a child slot of a sprite's clip shows, by what the painter is given. */
+  private static int childFrame(Scene.Sprite sprite, int slot) {
+    ScArt art = LIBRARY.art(sprite.sc());
+    ScArt.Clip clip = art.export(sprite.clip());
+    ScArt.Clip child = art.clips.get(clip.children()[slot]);
+    return clip.childFrame(slot, child, sprite.frame(), sprite.timeMs(), sprite.syncChildren());
   }
 
   @Test

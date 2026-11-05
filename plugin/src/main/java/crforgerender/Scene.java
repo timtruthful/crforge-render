@@ -92,10 +92,6 @@ final class Scene {
   /** The King towers' poses, by entity id. */
   private final Map<Integer, Stage.KingPose> poses;
 
-  Scene(int tick, int bottomSide, List<Item> items) {
-    this(tick, bottomSide, items, null, Map.of());
-  }
-
   Scene(int tick, int bottomSide, List<Item> items, String location, Map<Integer, Stage.KingPose> poses) {
     this.tick = tick;
     this.bottomSide = bottomSide;

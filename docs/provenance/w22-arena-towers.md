@@ -35,7 +35,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
 - version: 16.635.3
 - method: drew the export with a 18 by 32 grid over it. Every grid line lies on the art's checker edges, the river is on rows 15 and 16, the left bridge's art spans 2.52 to 4.54 tiles against the map's 2.5 to 4.5, and the princess and King pads are centred on (3500, 6500) and (9000, 3000).
 - confidence: Known that the factors fit this one export. Believed that a clip unit is an art unit: it makes towers sit on their pads and units on their tiles, and no client code was read (Ghidra's world-to-screen was not found by CRRL). The amount shown is chosen.
-- notes: tracked as `camera`. The two factors differ, so a game unit is longer across than along. Sprites hold their shape: only positions take the difference.
+- notes: tracked as `camera`. The two factors differ, so a game unit is longer across than along. Sprites hold their shape: only positions take the difference, and with them lifts, bars and stand-ins, as all go through the one projection. So a part fitted to a radius (`roster-area-effects`) reaches 0.839 of it across and 1.036 along, and an angle worked out in game units (`w22-facing`, `roster-projectile-pose`, `king-tower`) can be up to about 6 degrees off its path on screen. Both are recorded, not corrected, as the client's camera was not read.
 
 ### arena-layers: paint order
 - decision: ground, then the `Base` and `Ground` decos, then the ruins, then the ground effects; then the `Object` decos among what walks, by depth, ties to the deco; then what flies; then `Above` parts and decos; then bars.
@@ -57,7 +57,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
 - confidence: Known for the exports. Believed for base, troop, top, CRRL's hypothesis in `arena-art-troop-attach`, unread in code.
 
 ### tower-troop: the troop on a princess tower
-- decision: `AttachedCharacter` (`TowerPrincess`) in `sc/chr_princess.sc`, directional clips by W-05's rule on where it looks: the target it holds, or the heading told. `attack1` while the tower's state is `ATTACKING`, on the tower's own `HitSpeed` and `LoadTime`, by the first slice's `attackFrame` rule. It is lifted half its row's `AttachedCharacterHeight` in game units.
+- decision: `AttachedCharacter` (`TowerPrincess`) in `sc/chr_princess.sc`, directional clips by W-05's rule on where it looks: the target it holds, or the heading told. `attack1` while the tower's state is `ATTACKING`, on the tower's own `HitSpeed` and `LoadTime`, by the first slice's `attackFrame` rule, so a child as long as the clip and on for all of it shows the scheduled frame (`roster-nested`). It is lifted half its row's `AttachedCharacterHeight` in game units.
 - source:
     - table: `csv_logic/characters/princesstower.toml`:`BUILDING.PrincessTower`, `CHARACTER.TowerPrincess`
     - asset: `sc/chr_princess.sc`, `princess_tower_attack1_*`: 40 frames at 24 fps, `action_frame` 26
@@ -68,7 +68,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
 - notes: tracked as `tower-troop-attach` and `attack-timer`.
 
 ### king-tower: the King's frames, turret and ruler
-- decision: frame `idle` while asleep; from the first tick the row's condition holds, `start` to `stop` at the clip's 30 fps, then `stop`. The clip's child `turret` shows the frame of its aim over a half turn of its 36 frames, mirrored for the other half. Asleep it looks at the other side. The child `king_dummy` is replaced by `King_blue` or `King_red` in `sc/chr_king.sc`, at the tower's frame.
+- decision: frame `idle` while asleep; from the first tick the row's condition holds, `start` to `stop` at the clip's 30 fps, then `stop`. The clip's child `turret` shows the frame of its aim over a half turn of its 36 frames, mirrored for the other half. Asleep it looks at the other side. The child `king_dummy` is replaced by `King_blue` or `King_red` in `sc/chr_king.sc`, at the tower's frame. These frames are scheduled, so a child as long as the clip and on for all of it, in either clip, shows the frame, and any other runs from the wake (`roster-nested`).
 - source:
     - table: `csv_logic/characters/king_tower.toml`: `Condition`, `ActionDuration` 3300, `HasRotationOnTimeline`
     - asset: `sc/building_tower.sc` `KingTower_blue`, `KingTower_red`: labels `idle` 0, `start` 1, `stop` 97; child names `turret`, `king_dummy` (read by the bake)
@@ -79,7 +79,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
 - version: 16.635.3; CRRL's code addresses are of its 7.1.1 read, and were not re-read
 - method: drew frames 0 to 97 and turret frames across both colours. The turret runs from up through right to down: 97 frames at 30 fps is 3233 ms against the row's 3300 ms.
 - confidence: Known for the art and the condition as the battle answers it. The wake is derived from a tick's frame; the API gives no activation. Mirroring the turret alone is Believed: CRRL's `sprite-animation-turret-aim` is open.
-- notes: tracked as `king-activation`, `turret-aim`.
+- notes: tracked as `king-activation`, `turret-aim`, `king-attack`. No child of these clips is moved by `roster-nested` on this art: read from the bake, `turret` and `king_dummy` are replaced when painted, and `King_blue`'s and `King_red`'s child is on for only part of the clip.
 
 ### tower-ruin: what a destroyed tower leaves
 - decision: from the tick a tower leaves the frame, or is told with no hit points as a king tower is, the death effect's lasting particle at the tower's place, under what walks: `Tower_destroyed_ground1` or `Tower_destroyed_ground2`.

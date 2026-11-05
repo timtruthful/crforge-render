@@ -59,7 +59,6 @@ Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `b2c663a9` or la
 ./gradlew :harness:rosterSweep -Pcrforge.renderOut=<dir>    # every roster trace, gates on
 ./gradlew :harness:rosterSheet -Pcrforge.renderOut=<dir>    # every row drawn alone
 ./gradlew :harness:runWindow           # crforge's replay viewer, drawn by the plugin
-./gradlew :harness:renderTrace -Pcrforge.trace=<replay> -Pcrforge.renderOut=<dir>   # any replay, for looking
 python3 -I tools/render/make_artifacts.py <dir> <artifacts dir>
 python3 -I tools/render/make_arena_artifacts.py <dir> <artifacts dir>   # towers against the battle
 python3 -I tools/render/make_roster_artifacts.py ...        # see its usage line
@@ -67,7 +66,7 @@ python3 -I tools/bake/test_bake_roster.py                   # the bake's row rul
 python3 -I tools/bake/test_bake_hud.py                      # the HUD bake's font and bar rules; no Gradle task runs it
 ```
 
-A full render writes gigabytes of frames. `-Pcrforge.ticks=100-120,400-440` on any of these renders writes only those ticks' last refresh, and `-Pcrforge.everyRefresh=` all refreshes of some of them. Every gate still covers every tick.
+A full render writes gigabytes of frames: every refresh of the replay, once it is hashed. Nothing reads them after the artifacts are made.
 
 All but the first need more:
 
