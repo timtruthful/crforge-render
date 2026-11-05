@@ -32,6 +32,9 @@ final class Stage {
 
   private static final int BAR_LIFT = 2200;
 
+  /** Ticks from the King's condition to its first visit: crforge's TowerEntity, seventy. */
+  private static final int KING_WAKE_TICKS = 70;
+
   /** What a sprite's id is for art that belongs to no entity. {@link Scene#text()} shortens them. */
   static int decoId(int index) {
     return -1 - index;
@@ -147,9 +150,11 @@ final class Stage {
         if (woken) {
           wokenAtTick.putIfAbsent(entity.id(), frame.tick());
         }
-        // A turret turns to a target: a heading alone, as a waking King has, does not move it.
+        // A turret turns to a target only once the King can act: until then the battle still tells
+        // the target it took on its first ticks, and a heading alone does not move it.
+        Integer since = wokenAtTick.get(entity.id());
         int[] aim = entity.hasTarget() ? aim(entity) : null;
-        if (woken && aim != null) {
+        if (since != null && frame.tick() - since >= KING_WAKE_TICKS && aim != null) {
           aims.put(entity.id(), aim);
         }
       }
