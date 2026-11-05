@@ -80,7 +80,7 @@ class StageTest {
       int id, String name, boolean king, int side, int x, int y, int hp, EntityState state, boolean target, int tx, int ty) {
     return new EntityFrame(
         id, EntityKind.TOWER, side, name, x, y, 1000, hp, 100, 0, 0, false, king, state, false, false,
-        target, tx, ty, 0, 0, 0, 0);
+        target, tx, ty, 0, 0, 0, 0, 0);
   }
 
   private static EntityFrame princess(int id, int side) {
@@ -156,7 +156,7 @@ class StageTest {
             0,
             new EntityFrame(
                 5, EntityKind.TROOP, 0, "Bat", 100, 500, 100, 1, 1, 0, 0, true, false, EntityState.MOVING, false,
-                false, false, 0, 0, 0, 0, 0, 0));
+                false, false, 0, 0, 0, 0, 0, 0, 0));
     List<Scene.Item> items = scene(frame, 0).items();
     int bat = -1;
     int nearest = -1;
