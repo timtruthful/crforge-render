@@ -51,7 +51,7 @@ final class SceneRenderer implements AutoCloseable {
 
   /**
    * Art units per game unit, across and along the arena: the ground's 18 by 32 grid, fitted by eye
-   * on {@code goblin_bgr} (docs/parity/arena-towers.md, camera). A clip's art shows at one art unit
+   * on {@code goblin_bgr} (docs/parity/README.md, camera). A clip's art shows at one art unit
    * to a clip unit, as the ground's does, so the two stay in proportion.
    */
   private static final float ART_PER_UNIT_X = 0.0298f;

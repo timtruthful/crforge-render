@@ -43,3 +43,4 @@ Provenance lives in per-area files (e.g. `units.md`, `sounds.md`, `effects.md`).
 - [`w22-first-slice.md`](w22-first-slice.md) — W-22 first slice: the Archer bake, clip timing, facing, placement, stand-ins and gates.
 - [`w22-roster.md`](w22-roster.md) — W-22 step 4 part 1: the 2D roster's walk and bake, clip choice, nested clocks, blends, projectile and area effect poses, the trace-seeded stream, and the traces.
 - [`hud.md`](hud.md) — the HUD's clips, health bar rows, text fields and fonts, from the asset files, and how the client drives them, from a `libg` code read of 16.402.20.
+- [`w22-arena-towers.md`](w22-arena-towers.md) — W-22 step 4: the arena default and layout, the fitted camera, paint order, the towers' clips, the King and the ruins
