@@ -4,7 +4,7 @@
 
 **Answer:** on the client's high quality route, a shadow is **the unit's own clip drawn a second time**, on the current frame, as a flat shape. Its matrix comes from those five columns. Every shape goes into one half-resolution target, and that target is laid over the ground in one colour from the location's row, so shadows that overlap do not darken each other.
 
-**All code results describe client 16.402.20, not this build** (W-05's version caveat). The package's code is encrypted. Tables, shaders and art are 16.635. The shape of the columns and the shaders' formula did not change between what the code reads and what the package holds, but nothing here has been compared with the real client on screen. The renderer's shadows are `approximated` for that reason ([parity](../parity/README.md)). Provenance: [`character-shadow.md`](../provenance/character-shadow.md).
+**All code results describe client 16.402.20, not this build** (W-05's version caveat). The package's code is encrypted. Tables, shaders and art are 16.635, and the columns and the shader the code names are still in that package, but that does not show the code is unchanged, and nothing here has been compared with the real client on screen. The renderer's shadows are `approximated` for that reason ([parity](../parity/README.md)). Provenance: [`character-shadow.md`](../provenance/character-shadow.md).
 
 ## The rule
 
@@ -42,7 +42,9 @@ Scene code plays clip jumps on both holders: the "action_frame" jump is applied 
 The scene's 14 layers are an array, and the shadow holder's add routine picks one:
 
 - Normally `ShadowGameObjects` (5).
-- When a scene flag is set, a child of the object in `Shadow` (4). That object is the "special class" W-16 saw. This route feeds the target below.
+- When a scene flag is set, a child of the object in `Shadow` (4).
+
+**Believed:** that object is the "special class" W-16 saw, and this route is the one that feeds the target below. The flag's writers were not read. Nor was what a shape in `ShadowGameObjects` looks like with the flag off, as the holder's colour is plain white there. This renderer assumes the flag is on.
 
 Both are under `Ground` (8). So a shadow never covers ground art, which is why this renderer paints them first.
 
@@ -51,7 +53,7 @@ Both are under `Ground` (8). So a shadow never covers ground art, which is why t
 | Step | Rule | Source |
 |---|---|---|
 | Target size | Half the screen's width and height | code |
-| Into it | Coverage only | code names `custom_alpha_only` and `custom_shadow`; the shaders are in the package |
+| Into it | Coverage only. **Believed:** the composite reads the target's alpha alone, and the stage also registers `custom_alpha_only` and `custom_sprite_shadow`. Which draws the shapes was not read | code, shaders |
 | Out of it | `u_c x min(sum of 4 samples of target alpha, 1)`, at `+offset`, `(-x, +y)`, `-offset`, `(+x, -y)` | `custom_shadow.frag` |
 | `u_c` | `R/510, G/510, B/510, A/128` | code, composite routine |
 | `u_offset` | `100 / (d x ShadowOffsetX x width)`, `100 / (d x ShadowOffsetY x height)`, in shares of the target | code |
@@ -70,7 +72,7 @@ A quality test picks the route: a settings pair equal to 2 and non-zero. If it f
 
 - `tools/bake/bake_roster.py` writes each drawing row's five columns, and one location's look with the blur global. Two source files joined the lock.
 - `Scene.Silhouette` holds the values, and they are part of the scene text, so the determinism hash covers them.
-- `ShadowPass` draws them through a half-size target and composites, with the package shader's formula. `Scene` paints them before everything else, one layer below ground art, wherever a `Shadow` or `ShadowGameObjects` effect might otherwise go.
+- `ShadowPass` draws them through a half-size target and composites, with the package shader's formula. `Scene` paints them before everything else, so under ground art.
 
 The renderer's clip-unit scale of 40 game units is still `placement-scale`'s by-eye value. Offsets and the lean use it too, so a change there moves them with the body.
 
