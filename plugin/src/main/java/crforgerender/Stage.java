@@ -1,0 +1,344 @@
+package crforgerender;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.crforge.presentation.EntityFrame;
+import org.crforge.presentation.EntityKind;
+import org.crforge.presentation.EntityState;
+import org.crforge.presentation.TickFrame;
+
+/**
+ * The arena a battle stands in: the location's art, which never moves, and the towers, kept from
+ * tick to tick from what the ticks tell. Everything here is a pure function of the ticks told and
+ * the view: docs/parity/arena-towers.md says what each part rests on.
+ */
+final class Stage {
+
+  /** A tower's pose beyond its clip: the turret's frame and the ruler in its slot. */
+  record KingPose(int turretFrame, boolean turretMirrored, String rulerSc, String rulerExport) {}
+
+  /** A clip-unit scale that the painter's camera shows at one art unit to a clip unit. */
+  private static final float SCALE = Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
+
+  /** Game units a troop's art is lifted for each unit of its row's height: chosen by eye. */
+  private static final float TROOP_LIFT_PER_HEIGHT = 0.5f;
+
+  private static final String IDLE = "idle1";
+
+  private static final String ATTACK = "attack1";
+
+  private static final int BAR_LIFT = 2200;
+
+  /** What a sprite's id is for art that belongs to no entity. {@link Scene#text()} shortens them. */
+  static int decoId(int index) {
+    return -1 - index;
+  }
+
+  private static final class Known {
+    final int id;
+
+    final String name;
+
+    final int side;
+
+    final int x;
+
+    final int y;
+
+    Known(EntityFrame entity) {
+      id = entity.id();
+      name = entity.name();
+      side = entity.side();
+      x = entity.x();
+      y = entity.y();
+    }
+  }
+
+  private static final class TroopState {
+    final Facing facing;
+
+    EntityState state;
+
+    int stateTick;
+
+    TroopState(int directions) {
+      facing = new Facing(directions);
+    }
+  }
+
+  private final Arena arena;
+
+  private final ArtLibrary library;
+
+  private final Map<Integer, Known> standing = new TreeMap<>();
+
+  private final Map<Integer, TroopState> troops = new TreeMap<>();
+
+  private final Map<Integer, Integer> wokenAtTick = new TreeMap<>();
+
+  private final Map<Integer, int[]> aims = new TreeMap<>();
+
+  private final List<Known> ruins = new ArrayList<>();
+
+  private int bottomSide;
+
+  Stage(Arena arena, ArtLibrary library) {
+    this.arena = arena;
+    this.library = library;
+  }
+
+  String location() {
+    return arena.location;
+  }
+
+  private Arena.Tower row(EntityFrame entity) {
+    return entity.kind() == EntityKind.TOWER ? arena.towers.get(entity.name()) : null;
+  }
+
+  /** Whether an entity is a tower this stage draws. A standing one has hit points left. */
+  boolean shows(EntityFrame entity) {
+    return row(entity) != null && entity.hitPoints() > 0;
+  }
+
+  /**
+   * Whether an entity is a destroyed tower still told: the battle keeps a king tower in its list
+   * after it dies. Its ruin is what shows.
+   */
+  boolean ruined(EntityFrame entity) {
+    return row(entity) != null && entity.hitPoints() <= 0;
+  }
+
+  /** Takes a tick: which towers stand, and what those standing do. */
+  void tick(TickFrame frame, int viewBottomSide) {
+    bottomSide = viewBottomSide;
+    Map<Integer, Known> now = new TreeMap<>();
+    int[] princessTowers = new int[2];
+    for (EntityFrame entity : frame.entities()) {
+      if (entity.kind() == EntityKind.TOWER && !entity.king() && entity.hitPoints() > 0) {
+        princessTowers[entity.side()]++;
+      }
+      if (shows(entity)) {
+        now.put(entity.id(), new Known(entity));
+      }
+    }
+    standing.forEach(
+        (id, tower) -> {
+          if (!now.containsKey(id)) {
+            ruins.add(tower);
+          }
+        });
+    standing.clear();
+    standing.putAll(now);
+    for (EntityFrame entity : frame.entities()) {
+      if (!shows(entity)) {
+        continue;
+      }
+      Arena.Tower row = row(entity);
+      if (row.troop() != null) {
+        troop(entity, row.troop(), frame.tick());
+      }
+      if (entity.king()) {
+        // The row's condition, as the battle answers it: its own side's king tower below its
+        // maximum, or that side down to fewer than two princess towers.
+        boolean woken = entity.hitPoints() < entity.maxHitPoints() || princessTowers[entity.side()] < 2;
+        if (woken) {
+          wokenAtTick.putIfAbsent(entity.id(), frame.tick());
+        }
+        int[] aim = aim(entity);
+        if (woken && aim != null) {
+          aims.put(entity.id(), aim);
+        }
+      }
+    }
+  }
+
+  private void troop(EntityFrame entity, Arena.Troop troop, int tick) {
+    TroopState state = troops.get(entity.id());
+    boolean blue = entity.side() == bottomSide;
+    if (state == null) {
+      int directions = (blue ? troop.blueClips() : troop.redClips()).tokens().get(IDLE).length;
+      state = new TroopState(directions);
+      state.facing.start(blue ? 0 : directions - 1, tick);
+      troops.put(entity.id(), state);
+    }
+    if (state.state != entity.state()) {
+      state.state = entity.state();
+      state.stateTick = tick;
+    }
+    int[] aim = aim(entity);
+    if (aim != null) {
+      state.facing.update(aim[0], aim[1], bottomSide, tick);
+    }
+  }
+
+  /** Where a tower looks: at the target it holds, or else along the heading told, or null. */
+  private static int[] aim(EntityFrame entity) {
+    if (entity.hasTarget()) {
+      int dx = entity.targetX() - entity.x();
+      int dy = entity.targetY() - entity.y();
+      if (dx != 0 || dy != 0) {
+        return new int[] {dx, dy};
+      }
+    }
+    if (entity.headingX() != 0 || entity.headingY() != 0) {
+      return new int[] {entity.headingX(), entity.headingY()};
+    }
+    return null;
+  }
+
+  private Scene.Sprite still(int id, int side, String row, String sc, String export, float x, float y, int lift) {
+    return new Scene.Sprite(id, side, row, sc, export, 0, false, x, y, lift, SCALE, 0, 0, 1f, false);
+  }
+
+  /** The arena's x of a point of the location, as this view has it. */
+  private float arenaX(int x, int view) {
+    return view == 0 ? x : Arena.WIDTH - x;
+  }
+
+  /** The arena's y of a point of the location, as this view has it: the view's far edge is its 0. */
+  private float arenaY(int y, int view) {
+    return view == 0 ? Arena.LENGTH - y : y;
+  }
+
+  private Scene.Sprite deco(Arena.Deco deco, int index, int view) {
+    return still(decoId(index), view, deco.layer(), deco.sc(), deco.export(), arenaX(deco.x(), view), arenaY(deco.y(), view), 0);
+  }
+
+  /** What lies under everything: the ground, the Base and Ground layers, then the ruins. */
+  List<Scene.Sprite> under(int view) {
+    List<Scene.Sprite> sprites = new ArrayList<>();
+    sprites.add(deco(arena.ground, arena.decos.size(), view));
+    addLayer(sprites, "Base", view);
+    addLayer(sprites, "Ground", view);
+    for (Known ruin : ruins) {
+      Arena.Ruin art = arena.towers.get(ruin.name).ruin();
+      if (art != null) {
+        sprites.add(still(ruin.id, ruin.side, ruin.name, art.sc(), art.export(), ruin.x, ruin.y, 0));
+      }
+    }
+    return sprites;
+  }
+
+  private void addLayer(List<Scene.Sprite> sprites, String layer, int view) {
+    for (int i = 0; i < arena.decos.size(); i++) {
+      if (arena.decos.get(i).layer().equals(layer)) {
+        sprites.add(deco(arena.decos.get(i), i, view));
+      }
+    }
+  }
+
+  /** The Object layer, further from the viewer first, with ties in the location's order. */
+  List<Scene.Sprite> objects(int view) {
+    List<Scene.Sprite> sprites = new ArrayList<>();
+    addLayer(sprites, "Object", view);
+    sprites.sort(
+        Comparator.comparingDouble(sprite -> view == 0 ? -sprite.y() : sprite.y()));
+    return sprites;
+  }
+
+  /** The Above layer. */
+  List<Scene.Sprite> above(int view) {
+    List<Scene.Sprite> sprites = new ArrayList<>();
+    addLayer(sprites, "Above", view);
+    return sprites;
+  }
+
+  /** A standing tower's sprites at a tick, in paint order. */
+  List<Scene.Sprite> tower(EntityFrame entity, int tick, float x, float y, int view) {
+    Arena.Tower row = row(entity);
+    boolean blue = entity.side() == view;
+    List<Scene.Sprite> sprites = new ArrayList<>();
+    String export = blue ? row.blue() : row.red();
+    sprites.add(
+        new Scene.Sprite(
+            entity.id(), entity.side(), entity.name(), row.sc(), export, entity.king() ? kingFrame(entity, row, tick) : 0,
+            false, x, y, 0, SCALE, 0, 0, 1f, false));
+    if (row.troop() != null) {
+      sprites.add(troopSprite(entity, row, tick, x, y, blue));
+    }
+    String top = blue ? row.blueTop() : row.redTop();
+    if (top != null) {
+      sprites.add(still(entity.id(), entity.side(), entity.name(), row.sc(), top, x, y, 0));
+    }
+    return sprites;
+  }
+
+  private Scene.Sprite troopSprite(EntityFrame entity, Arena.Tower row, int tick, float x, float y, boolean blue) {
+    Arena.Troop troop = row.troop();
+    TroopState state = troops.get(entity.id());
+    Roster.ClipSet clips = blue ? troop.blueClips() : troop.redClips();
+    String token = entity.state() == EntityState.ATTACKING && clips.has(ATTACK) ? ATTACK : IDLE;
+    int[] digits = clips.tokens().get(token);
+    String name = (blue ? troop.blue() : troop.red()) + "_" + token + "_" + digits[state.facing.clip()];
+    ScArt.Clip clip = library.art(troop.sc()).export(name);
+    int inState = tick - state.stateTick;
+    int label = clip.label("action_frame");
+    int frame =
+        token.equals(ATTACK) && label > 0
+            ? ClipClock.attackFrame(
+                Scene.Units.attackTimerMs(row.loadTimeMs(), inState),
+                row.hitSpeedMs(),
+                clip.durationMs(),
+                clip.frameCount(),
+                label)
+            : ClipClock.loopFrame(inState, clip.fps(), clip.frameCount());
+    return new Scene.Sprite(
+        entity.id(), entity.side(), troop.row(), troop.sc(), name, frame, state.facing.mirrored(), x, y,
+        (int) (troop.height() * TROOP_LIFT_PER_HEIGHT), SCALE, 0, inState * ClipClock.TICK_MS, 1f, false);
+  }
+
+  /**
+   * The King tower's frame: {@code idle} asleep, then {@code start} to {@code stop} at the clip's
+   * own rate from the tick the battle's condition first held, then {@code stop}.
+   */
+  private int kingFrame(EntityFrame entity, Arena.Tower row, int tick) {
+    Integer woken = wokenAtTick.get(entity.id());
+    ScArt.Clip clip = library.art(row.sc()).export(entity.side() == bottomSide ? row.blue() : row.red());
+    int idle = Math.max(clip.label("idle"), 0);
+    if (woken == null) {
+      return idle;
+    }
+    int start = clip.label("start");
+    int stop = clip.label("stop");
+    if (start < 0 || stop < start) {
+      return idle;
+    }
+    return Math.min(stop, start + (tick - woken) * ClipClock.TICK_MS * clip.fps() / 1000);
+  }
+
+  /** How a King tower is posed at this tick, or null for a tower with no ruler. */
+  KingPose pose(EntityFrame entity, int view) {
+    Arena.Tower row = row(entity);
+    if (row.ruler() == null) {
+      return null;
+    }
+    boolean blue = entity.side() == view;
+    ScArt art = library.art(row.sc());
+    ScArt.Clip clip = art.export(blue ? row.blue() : row.red());
+    int slot = clip.named("turret");
+    if (slot < 0) {
+      return null;
+    }
+    int frames = art.clips.get(clip.children()[slot]).frameCount();
+    int[] aim = aims.get(entity.id());
+    int frame;
+    boolean mirrored = false;
+    if (aim == null) {
+      // Asleep, or awake with nothing yet to look at: towards the other side.
+      frame = blue ? 0 : frames - 1;
+    } else {
+      int full = Facing.bucket(Facing.angle(aim[0], aim[1], view), frames);
+      mirrored = full >= frames;
+      frame = mirrored ? 2 * frames - 1 - full : full;
+    }
+    return new KingPose(frame, mirrored, row.ruler().sc(), blue ? row.ruler().blue() : row.ruler().red());
+  }
+
+  /** How far above its tower's place a tower's bar shows: stand-in, as the bars are. */
+  int barLift() {
+    return BAR_LIFT;
+  }
+}

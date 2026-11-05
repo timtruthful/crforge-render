@@ -43,6 +43,23 @@ final class SceneRenderer implements AutoCloseable {
 
   private static final int MAX_NESTING = 16;
 
+  /**
+   * Art units per game unit, across and along the arena: the ground's 18 by 32 grid, fitted by eye
+   * on {@code goblin_bgr} (docs/parity/arena-towers.md, camera). A clip's art shows at one art unit
+   * to a clip unit, as the ground's does, so the two stay in proportion.
+   */
+  private static final float ART_PER_UNIT_X = 0.0298f;
+
+  private static final float ART_PER_UNIT_Y = 0.024125f;
+
+  /** How much of the location the camera must show at least, in game units around the arena. */
+  private static final int SHOWN_WIDTH = 20000;
+
+  private static final int SHOWN_LENGTH = 36000;
+
+  /** The pose of the King tower being painted, or null for any other sprite. */
+  private Stage.KingPose pose;
+
   private final ArtLibrary library;
 
   private final ArtBatch batch = new ArtBatch();
@@ -61,14 +78,30 @@ final class SceneRenderer implements AutoCloseable {
     this.library = library;
   }
 
-  void paint(Scene scene, int arenaWidth, int arenaHeight) {
+  void paint(Scene scene, int arenaWidth, int arenaHeight, int viewWidth, int viewHeight) {
+    float halfWidth = arenaWidth / 2f;
+    float halfLength = arenaHeight / 2f;
+    if (scene.location() != null) {
+      // The whole shown part fits; the longer way of the view shows more of the location.
+      float pixelsPerArt =
+          Math.min(
+              viewWidth / (SHOWN_WIDTH * ART_PER_UNIT_X), viewHeight / (SHOWN_LENGTH * ART_PER_UNIT_Y));
+      halfWidth = viewWidth / pixelsPerArt / ART_PER_UNIT_X / 2;
+      halfLength = viewHeight / pixelsPerArt / ART_PER_UNIT_Y / 2;
+    }
+    float left = arenaWidth / 2f - halfWidth;
+    float right = arenaWidth / 2f + halfWidth;
+    float near = arenaHeight / 2f - halfLength;
+    float far = arenaHeight / 2f + halfLength;
     // The two sides' views are half a turn apart.
     if (scene.bottomSide() == 0) {
-      projection.setToOrtho(0, arenaWidth, 0, arenaHeight, -1, 1);
+      projection.setToOrtho(left, right, near, far, -1, 1);
     } else {
-      projection.setToOrtho(arenaWidth, 0, arenaHeight, 0, -1, 1);
+      projection.setToOrtho(right, left, far, near, -1, 1);
     }
-    ground(arenaWidth, arenaHeight);
+    if (scene.location() == null) {
+      ground(arenaWidth, arenaHeight);
+    }
     Gdx.gl.glEnable(GL20.GL_BLEND);
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     boolean drawing = false;
@@ -78,7 +111,7 @@ final class SceneRenderer implements AutoCloseable {
           batch.begin(projection);
           drawing = true;
         }
-        sprite(item.sprite(), scene.bottomSide());
+        sprite(item.sprite(), scene);
       } else {
         if (drawing) {
           batch.flush();
@@ -117,12 +150,18 @@ final class SceneRenderer implements AutoCloseable {
     shapes.end();
   }
 
-  private void sprite(Scene.Sprite sprite, int bottomSide) {
+  private void sprite(Scene.Sprite sprite, Scene scene) {
+    int bottomSide = scene.bottomSide();
     ScArt art = library.art(sprite.sc());
     Integer id = art.exports.get(sprite.clip());
+    // Under the location's camera a game unit is not as long across the arena as along it.
+    float across =
+        scene.location() == null ? 1 : 1 / ART_PER_UNIT_X / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
+    float along =
+        scene.location() == null ? 1 : 1 / ART_PER_UNIT_Y / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
     // A clip's y runs down the screen, and its x across it, whichever way the arena is turned.
-    float screenX = (bottomSide == 0 ? sprite.scale() : -sprite.scale()) * (sprite.mirrored() ? -1 : 1);
-    float screenY = bottomSide == 0 ? -sprite.scale() : sprite.scale();
+    float screenX = (bottomSide == 0 ? sprite.scale() : -sprite.scale()) * (sprite.mirrored() ? -1 : 1) * across;
+    float screenY = (bottomSide == 0 ? -sprite.scale() : sprite.scale()) * along;
     double turn = StrictMath.toRadians(sprite.angle());
     float cos = (float) StrictMath.cos(turn);
     float sin = (float) StrictMath.sin(turn);
@@ -132,7 +171,9 @@ final class SceneRenderer implements AutoCloseable {
       cos * screenX, sin * screenY, -sin * screenX, cos * screenY, sprite.x(), sprite.y() + above
     };
     int[] color = {255, 255, 255, (int) (255 * sprite.alpha()), 0, 0, 0};
+    pose = scene.pose(sprite.id());
     clip(art, id, sprite.frame(), sprite.timeMs(), matrix, color, 0, sprite.syncChildren(), 0);
+    pose = null;
   }
 
   private void clip(
@@ -156,6 +197,12 @@ final class SceneRenderer implements AutoCloseable {
       float[] m = compose(parent, art.matrices, placed[i + 1] * 6);
       int[] color = compose(parentColor, art.colors, placed[i + 2] * 7);
       int blend = clip.blend(slot) != 0 ? clip.blend(slot) : parentBlend;
+      if (pose != null && depth == 0 && slot == clip.named("king_dummy")) {
+        // The ruler stands in the child's place, at the frame the tower shows.
+        ScArt ruler = library.art(pose.rulerSc());
+        clip(ruler, ruler.exports.get(pose.rulerExport()), frame, timeMs, m, color, blend, syncChildren, depth + 1);
+        continue;
+      }
       List<ScArt.Strip> strips = art.shapes.get(object);
       if (strips != null) {
         for (ScArt.Strip strip : strips) {
@@ -168,6 +215,14 @@ final class SceneRenderer implements AutoCloseable {
         }
         int childFrame = clip.childFrame(slot, child, frame, timeMs, syncChildren);
         int childTime = clip.childTimeMs(slot, frame, timeMs);
+        if (pose != null && depth == 0 && slot == clip.named("turret")) {
+          // The turret's frames sweep one half of the turn; the other half is them mirrored.
+          childFrame = pose.turretFrame();
+          if (pose.turretMirrored()) {
+            m[0] = -m[0];
+            m[1] = -m[1];
+          }
+        }
         clip(art, object, childFrame, childTime, m, color, blend, syncChildren, depth + 1);
       }
     }
