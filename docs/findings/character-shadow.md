@@ -31,7 +31,7 @@ When a unit's clip changes, its shadow holder takes the same clip and carries it
 | Offset | `ShadowX`, `ShadowY`, times the owner's scale chain |
 | Colour transform | reset to white, no add |
 
-So a positive `ShadowScaleY` **turns the clip upside down**, with the head falling down the screen from the feet, and a negative one leaves it upright. All but 52 character rows are positive. The negative rows include flyers, whose shape then sits under them the way up it is drawn.
+So a positive `ShadowScaleY` **turns the clip upside down**, with the head falling down the screen from the feet, and a negative one leaves it upright. 52 character rows are negative, 35 of them flyers, and those shapes sit under the unit the way up they are drawn. 29 flyers are positive.
 
 **Believed:** the lean is the matrix's `c`, the share of the clip's y added to x. The code writes the field at offset 8 of what a virtual getter returns. That the getter returns the matrix follows from width and height being at offsets 0 and 12 of the same block (`a` at +0x10, `d` at +0x1c of the display object, both read). The getter itself was not read for the clip's class.
 
