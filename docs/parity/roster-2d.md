@@ -536,7 +536,7 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | HealSpirit | AREA_EFFECT | 294 | names no art (particle emitters or nothing) |
 | IceGolemiteDeathArea | AREA_EFFECT | 15 | names no art (particle emitters or nothing) |
 | IceSpiritsAOE_EV1 | AREA_EFFECT | 122 | names no art (particle emitters or nothing) |
-| KingProjectile | PROJECTILE | 6509 | not reached by a 2D form: a 3D form, or a tower's |
+| KingProjectile | PROJECTILE | 6509 | a tower's shot, whose art is not baked (docs/parity/README.md, tower-shots) |
 | MegaKnightAppear | PROJECTILE | 24 | names no art |
 | MegaKnight_EV1_appear | PROJECTILE | 24 | names no art |
 | MightyMinerExplosion | AREA_EFFECT | 8 | names no art (particle emitters or nothing) |
@@ -551,7 +551,7 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | SkeletonBalloonExplosion | AREA_EFFECT | 9 | names no art (particle emitters or nothing) |
 | SuspiciousBush_DummyAEO | AREA_EFFECT | 441 | names no art (particle emitters or nothing) |
 | Tesla_EV1_AppearStun | AREA_EFFECT | 372 | names no art (particle emitters or nothing) |
-| TowerPrincessProjectile | PROJECTILE | 28008 | not reached by a 2D form: a 3D form, or a tower's |
+| TowerPrincessProjectile | PROJECTILE | 28008 | a tower's shot, whose art is not baked (docs/parity/README.md, tower-shots) |
 | Wizard_EV1_ShieldLostExplosion | AREA_EFFECT | 3 | names no art (particle emitters or nothing) |
 | Zap_EV1 | AREA_EFFECT | 400 | names no art (particle emitters or nothing) |
 | Zap_EV1_SpawnAOE_medium | AREA_EFFECT | 36 | names no art (particle emitters or nothing) |
