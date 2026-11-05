@@ -95,8 +95,7 @@ NOT_FOLLOWED = {
 }
 # The clip tokens W-05's slot table names, and those W-06 found on this build.
 CLIP_TOKEN = re.compile(
-    r"^(idle\d|run\d|attack\d|attacking\d|deploy\d|dash\d|jump\d|ability\d|charge\d|idlebreak\d|bersek\d"
-    r"|idle_ability\d|summon\d|activation\d|warp\d)$"
+    r"^(idle\d|run\d|attack\d|attacking\d|deploy\d|dash\d|jump\d|ability\d|charge\d|bersek\d|idle_ability\d)$"
 )
 AEO_EFFECT_COLUMNS = ("ScaledEffect", "LoopingEffect", "OneShotEffect")
 OPERATORS = ("=", "+", "-", "*", "/", "%")
