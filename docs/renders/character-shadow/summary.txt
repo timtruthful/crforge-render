@@ -1,0 +1,7 @@
+shadows.png: left, a P.E.K.K.A's upside-down leaning silhouette; middle, a Baby Dragon's upright shadow on the ground, merging with the P.E.K.K.A's without darkening; right, a Hog Rider and a building. Crops of traces/roster-battle.json, ticks 400 and 639, at twice size, on the stand-in ground.
+Offscreen harness, llvmpipe. Battle with the plugin = battle alone, every tick of the duel, the battle and all 25 sweep replays.
+archer-duel scenes sha256 2338f1d394379d4a7b94cd940f880ea314f0fe5ace1125a37ba16d59ac0fd8f1
+roster-battle scenes sha256 5c11b671a9cefdbf45460b7504dbc37a579c1181b61957c4fcd19ffd27082758
+sweep scenes sha256 aee77d6653ab0aa0ccaf49238953de1dc2d5d482fbe6dbd47524e9e696b257c4
+Side 1's view of the duel was run and looked at: the shadows fall the same way on screen. Scene values of a run with that view are not held to a hash.
+The stills under w22-first-slice/ and w22-roster/, with their summaries, predate shadows.
