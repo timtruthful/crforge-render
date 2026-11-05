@@ -109,7 +109,11 @@ public final class RenderReplay extends ApplicationAdapter {
     Files.createDirectories(out.resolve("frames"));
     FixedClock clock = new FixedClock();
     List<String> scenes = new ArrayList<>();
-    IntPredicate written = writtenTicks();
+    IntPredicate written = ticks("crforgerender.ticks", true);
+    IntPredicate everyRefresh =
+        System.getProperty("crforgerender.ticks") == null
+            ? tick -> true
+            : ticks("crforgerender.everyRefresh", false);
     CrForgeRenderPlugin.offline(clock, scenes::add, written);
     MessageDigest scenesHash = MessageDigest.getInstance("SHA-256");
     MessageDigest pixels = MessageDigest.getInstance("SHA-256");
@@ -124,7 +128,7 @@ public final class RenderReplay extends ApplicationAdapter {
               REFRESHES_A_TICK,
               target,
               (tick, refresh) -> {
-                if (!written.test(tick)) {
+                if (!written.test(tick) || (refresh < REFRESHES_A_TICK && !everyRefresh.test(tick))) {
                   return;
                 }
                 Pixmap image = read();
@@ -170,13 +174,15 @@ public final class RenderReplay extends ApplicationAdapter {
   }
 
   /**
-   * Which ticks a run paints and writes: {@code -Dcrforgerender.ticks=100-120,400-440}, or all. The
-   * scenes and the gates cover every tick whichever are written.
+   * Ticks named by a property, such as {@code 100-120,400-440}. {@code crforgerender.ticks} says
+   * which a run paints and writes, a tick's last refresh only, and {@code
+   * crforgerender.everyRefresh} which of them write all their refreshes. The scenes and the gates
+   * cover every tick whichever are written; the pixel hash covers only what is written.
    */
-  private static IntPredicate writtenTicks() {
-    String ranges = System.getProperty("crforgerender.ticks");
+  private static IntPredicate ticks(String property, boolean whenUnset) {
+    String ranges = System.getProperty(property);
     if (ranges == null || ranges.isBlank()) {
-      return tick -> true;
+      return tick -> whenUnset;
     }
     IntPredicate written = tick -> false;
     for (String range : ranges.split(",")) {

@@ -3,7 +3,8 @@
 
 Usage: make_arena_artifacts.py <render dir> <output dir>
 
-Reads <render dir>/scenes.txt, which covers every tick, and the frames that were written. Writes:
+Reads <render dir>/scenes.txt, which covers every tick, and the frames that were written: a run with
+-Pcrforge.ticks writes few. Writes:
   tower-alignment.txt  for each arrow a princess tower fires, its troop's clip frame on that tick
   tower-moments.txt    the tick each tower fell and each King woke, as the scenes show them
   arena.png            the first written frame
