@@ -2,3 +2,6 @@
 # Install git-lfs before committing anything under assets/.
 # (Raw source under assets-src/ stays git-ignored; see .gitignore.)
 assets/** filter=lfs diff=lfs merge=lfs -text
+
+/run.sh text eol=lf
+/gradlew text eol=lf

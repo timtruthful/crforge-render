@@ -32,10 +32,23 @@ harness/             plays a replay through crforge's real host, offscreen, to P
 traces/              the fixed replay, and the hash its scenes must keep
 tools/bake/          bakes a unit's art from the raw package, against a lock
 tools/render/        makes the viewable artifacts from a harness run
+run.sh               one command to watch the build in a window
 assets-src/          local-only, git-ignored game assets
 ```
 
 ## Build and run
+
+To watch the current build in a window, one command from the root of this checkout:
+
+```
+./run.sh
+```
+
+It opens crforge's replay viewer (`:harness:runWindow`), drawn by the plugin, on a bundled replay. On Windows the window appears on the desktop through WSLg, with no X server: see [`docs/running-on-windows.md`](docs/running-on-windows.md), which also covers an older WSL. Do not run it alongside a heavy build.
+
+The script checks for JDK 21, the fork, the baked art (it bakes from `assets-src/` if there is none) and the game tables, in that order, and says how to get whatever is missing. It never installs a JDK. It does install the bake's pinned Python modules into `build/bake-venv` if no Python has them. If the tables are absent it builds them once you name a source (`-Pcrforge.assetSource=cdn`, or a `file:` URI). The defaults can be overridden with the same properties as below; `./run.sh --help` lists them, and `./run.sh --check` does everything except open the window.
+
+The rest of this section is the individual steps.
 
 Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
 
