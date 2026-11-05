@@ -187,12 +187,13 @@ public final class RosterSheet extends ApplicationAdapter {
   }
 
   private static TickFrame frame(int tick, String name, EntityKind kind, boolean air, Pose pose) {
-    int aim = kind == EntityKind.PROJECTILE ? 100 : 0;
+    boolean projectile = kind == EntityKind.PROJECTILE;
     boolean area = kind == EntityKind.AREA_EFFECT;
     EntityFrame entity =
         new EntityFrame(
             1, kind, pose.side, name, ARENA / 2, ARENA / 4, area ? 2000 : 500, 0, 0, 0, 0, air,
-            false, pose.state, false, false, false, 0, 0, pose.headingX, pose.headingY, aim, aim);
+            false, pose.state, false, false, false, 0, 0, pose.headingX, pose.headingY,
+            projectile ? ARENA / 2 + 100 : 0, projectile ? ARENA / 4 + 100 : 0);
     return new TickFrame(tick, tick * 50, false, -1, List.of(entity));
   }
 }

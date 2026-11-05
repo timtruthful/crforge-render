@@ -24,7 +24,7 @@ All on software GL (llvmpipe), on this machine, with Gradle `--no-daemon`, one a
 | `:plugin:test` with no bake needed | Passes | Known |
 | `:harness:rosterSheet` | All 302 rows draw their own art in each pose and for both sides: a sprite in the scene, and pixels against an empty arena | Known |
 | Every row's sheet, looked at by eye | Each looks like its unit, in the right team's art. No check against the game | Believed |
-| `:harness:renderBattle`, 16 cards, ticks 0 to 1400, 3 refreshes a tick | 4,203 frames at 720×1280 | Known |
+| `:harness:renderBattle`, 16-card decks, 10 played, ticks 0 to 1400, 3 refreshes a tick | 4,203 frames at 720×1280 | Known |
 | `:harness:rosterSweep`, 25 battles, 91,299 ticks | No failure or fallback. 300 of 302 rows seen across this and the battle | Known |
 | Battle with the plugin against the battle with none (W-20 gate 1) | Equal on every tick of all 27 traces | Known |
 | Scene hash across fresh JVMs (gate 2) | Same for the battle, the duel and the sweep, and matches the committed values | Known |

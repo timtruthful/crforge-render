@@ -314,7 +314,7 @@ final class Scene {
       boolean mirrored = false;
       boolean sync = false;
       if (row.kind().equals("PROJECTILE")) {
-        double degrees = flightAngle(entity, x, y, previous);
+        double degrees = flightAngle(entity, previous);
         if (row.use360Frames()) {
           frame = (int) (degrees / 360 * clip.frameCount()) % clip.frameCount();
         } else {
@@ -433,13 +433,14 @@ final class Scene {
     }
 
     /**
-     * The flight direction on screen, in degrees clockwise from the clip's +x: the aim the API
-     * tells, or else the way the entity moved. Exports point along +x (CRRL
-     * sprite-animation-projectile-heading, re-checked by eye on this build).
+     * The flight direction on screen, in degrees clockwise from the clip's +x: towards the point the
+     * API says the flight ends at, or, once there, the way the entity moved. Exports are taken to
+     * point along +x (CRRL sprite-animation-projectile-heading; docs/parity/README.md,
+     * projectile-pose, lists what does not).
      */
-    private double flightAngle(EntityFrame entity, float x, float y, float[] previous) {
-      double dx = entity.aimX();
-      double dy = entity.aimY();
+    private double flightAngle(EntityFrame entity, float[] previous) {
+      double dx = entity.aimX() - entity.x();
+      double dy = entity.aimY() - entity.y();
       if (dx == 0 && dy == 0 && previous != null) {
         dx = entity.x() - previous[0];
         dy = entity.y() - previous[1];

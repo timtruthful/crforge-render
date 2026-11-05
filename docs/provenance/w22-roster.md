@@ -78,11 +78,11 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - confidence: Believed. Approximated, see `timeline-turn`.
 
 ### roster-projectile-pose: how a projectile is turned
-- decision: its export turned to the aim the API tells, or else to its last move. `use360Frames` rows take a frame by angle instead of turning. No height.
+- decision: its export turned from where it is towards the aim, the point the API says the flight ends at, or, once there, to its last move. `use360Frames` rows take a frame by that angle instead of turning, but those clips have no in-plane turn: their frames hold the art upright and change only its height, so `SpearGoblinProjectile`, `SpearGoblinGiantProjectile`, `RocketSpell` and `GoblinMachineRocketProjectile` draw upright or foreshortened off the vertical. `Cannon_EV1_barrage_projectile`'s export has its length along y, not +x, so it leans off its flight. No height.
 - source:
-    - asset: exports point along +x (CRRL `sprite-animation-projectile-heading`, seen again on the sheet)
+    - asset: exports point along +x (CRRL `sprite-animation-projectile-heading`, seen again on the sheet), save `Cannon_EV1_barrage_projectile`, 77 wide by 342 tall. `projectile_spear_360`, `projectile_rocket` and `projectile_goblin_rocket` keep their long axis on y at the frames measured in the bake
     - table: `use360Frames`, 12 rows; `ExportName`, `RedExportName`
-    - crforge: presentation-api/src/main/java/org/crforge/presentation/EntityFrame.java, `aimX`, `aimY`
+    - crforge: presentation-api/src/main/java/org/crforge/presentation/EntityFrame.java, `aimX`, `aimY`; core/src/main/java/org/crforge/core/battle/projectile/ProjectileEntity.java, "Where the flight ends", and its facing, `aimX - x`
 - version: 16.635.3
 - method: chosen. CRRL's `sprite-animation-projectile-pose` is unknown, and the client's rule was not read.
 - confidence: Believed.

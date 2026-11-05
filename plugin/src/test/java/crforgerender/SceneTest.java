@@ -284,6 +284,33 @@ class SceneTest {
   }
 
   @Test
+  @DisplayName("a projectile's aim is a point: it turns from where it is, whichever side shot and whichever view")
+  void projectileAimIsAPoint() {
+    EntityFrame shot =
+        entity(9, EntityKind.PROJECTILE, "Arrow", 1, 4000, 20000, EntityState.NONE, 5000, 19000);
+    Scene.Units bottomZero = units();
+    TickFrame frame = tick(0, shot);
+    bottomZero.tick(frame, 0);
+    assertThat(Scene.of(null, frame, 1f, bottomZero, 0).items().get(0).sprite().angle()).isEqualTo(45f);
+    Scene.Units bottomOne = units();
+    bottomOne.tick(frame, 1);
+    assertThat(Scene.of(null, frame, 1f, bottomOne, 1).items().get(0).sprite().angle()).isEqualTo(225f);
+  }
+
+  @Test
+  @DisplayName("a projectile standing on its aim keeps the way it moved")
+  void projectileAtItsAim() {
+    Scene.Units units = units();
+    TickFrame before =
+        tick(0, entity(9, EntityKind.PROJECTILE, "Arrow", 1, 4000, 20000, EntityState.NONE, 5000, 19000));
+    units.tick(before, 0);
+    TickFrame there =
+        tick(1, entity(9, EntityKind.PROJECTILE, "Arrow", 1, 5000, 19000, EntityState.NONE, 5000, 19000));
+    units.tick(there, 0);
+    assertThat(first(before, there, 1f, units).angle()).isEqualTo(45f);
+  }
+
+  @Test
   @DisplayName("an effect's part starts at its time, and a one-shot ends with its clip")
   void effectPart() {
     Scene.Units units = units();
