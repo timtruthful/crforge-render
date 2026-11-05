@@ -7,10 +7,13 @@ there would inflate it again for every read) and never runs anything from it. Fr
   assets/csv_logic/**              the card, character, building, projectile and area effect rows
   assets/legacy_vfx/effects.json   the components of the effects an area effect row names
   assets/sc/<file>.sc, _<n>.sctx   clips, shapes and atlases (SC v5, SC2 flatbuffers)
+  assets/csv_logic/{arenas,locations,decos}.csv, assets/locations/<file>.csv   the arena's layout
+  assets/legacy_vfx/emitters.json  the towers' ruins
 
 Writes under <out>:
 
   roster.json         every row a 2D form reaches, with what the plugin needs to choose its clips
+  arena.json          one arena's ground and decos, and the towers' art (docs/parity/arena-towers.md)
   sc/<file>.json      a file's exports, clips, shapes, matrices and colours, only what the roster uses
   sc/<file>_<n>.png   its atlases
   manifest.json       versions, every source's hash, every output's hash, and what was not baked
@@ -98,6 +101,18 @@ CLIP_TOKEN = re.compile(
     r"^(idle\d|run\d|attack\d|attacking\d|deploy\d|dash\d|jump\d|ability\d|charge\d|bersek\d|idle_ability\d)$"
 )
 AEO_EFFECT_COLUMNS = ("ScaledEffect", "LoopingEffect", "OneShotEffect")
+# The one arena baked, by its arenas.csv row: the first with a PvP location. The API tells no arena
+# (docs/parity/arena-towers.md, arena-choice).
+ARENA_ROW = "Arena1"
+TOWER_ROWS = ("PrincessTower", "KingTower")
+# The King's art, which no row names: strings of libg's swap of the tower's king_dummy child (CRRL
+# arena-art-king-composition), with the exports found in the file.
+RULER_SC = "sc/chr_king.sc"
+RULER_EXPORTS = {"blue": "King_blue", "red": "King_red"}
+# Child names the plugin looks up in a clip. Others are dropped.
+NAMED_SLOTS = ("turret", "king_dummy")
+# A particle living this long is a tower's lasting ruin: 800,000 ms on both towers' rows.
+RUIN_LIFE_MS = 100000
 OPERATORS = ("=", "+", "-", "*", "/", "%")
 
 
@@ -682,6 +697,9 @@ class ScFile:
                 "blend": clip["blend"],
                 "frames": frames,
             }
+            named = {sc["strings"][n]: slot for slot, n in enumerate(clip["names"]) if sc["strings"][n] in NAMED_SLOTS}
+            if named:
+                clips[str(clip_id)]["named"] = named
         shapes, textures = {}, set()
         for shape_id in sorted(self.shape_ids):
             strips = []
@@ -832,6 +850,148 @@ def flatten_effect(rows, effect_name, delay, load_sc, row, gaps, seen):
     return parts
 
 
+def read_location(text):
+    """A location file's ground and its objects: (sc, export), [(name, x, y)] in the file's order.
+
+    The file holds sections named in its first column. A coordinate left blank is 0, as a blank
+    number is in the other tables (Believed: docs/parity/arena-towers.md, arena-layout).
+    """
+    section, name, ground, objects = None, None, None, []
+    for line in csv.reader(io.StringIO(text)):
+        cells = (line + [""] * 4)[:4]
+        if cells[0]:
+            section = cells[0]
+        elif section == "FileName" and cells[1].startswith("sc/"):
+            ground = (cells[1], cells[2])
+        elif section == "Objects" and cells[1]:
+            name = cells[1]
+        elif section == "Objects" and cells[2] not in ("x", "int") and (cells[2] or cells[3]):
+            objects.append((name, int(cells[2] or 0), int(cells[3] or 0)))
+    if ground is None:
+        raise Refused("a location with no ground")
+    return ground, objects
+
+
+def arena_art(rows, apk, load_sc, gaps):
+    """The one arena's value in arena.json: its ground and decos, and what it leaves out."""
+    arena = next(r for r in rows.csv_rows(apk, "assets/csv_logic/arenas.csv") if r["Name"] == ARENA_ROW)
+    locations = rows.csv_rows(apk, "assets/csv_logic/locations.csv")
+    location = next(r for r in locations if r["Name"] == arena["PvpLocation"])
+    decos = {r["Name"]: r for r in rows.csv_rows(apk, "assets/csv_logic/decos.csv")}
+    text = rows.read(apk, "assets/" + location["FileName"]).decode("utf-8", "replace")
+    (ground_sc, ground_export), objects = read_location(text)
+    why = load_sc(ground_sc).add_export(ground_export)
+    if why:
+        raise Refused("the ground %s: %s" % (ground_export, why))
+    placed = []
+    for name, x, y in objects:
+        row = decos.get(name)
+        if row is None:
+            gaps.append({"row": location["Name"], "clip": name, "why": "no decos.csv row"})
+            continue
+        if name.startswith("foldable"):
+            gaps.append({"row": location["Name"], "clip": name, "why": "a foldable display's frame, not baked"})
+            continue
+        sc_file = load_sc(row["FileName"])
+        why = sc_file.add_export(row["ExportName"])
+        if why:
+            gaps.append({"row": location["Name"], "clip": name, "why": why})
+            continue
+        for column in ("Effect", "Animate", "SpecialType", "ClassType"):
+            if row.get(column):
+                gaps.append({"row": location["Name"], "clip": name, "why": "%s is not played" % column})
+        if row.get("Visibility") not in ("", None, "Always"):
+            gaps.append({"row": location["Name"], "clip": name, "why": "shown at all times, not by Visibility"})
+        placed.append(
+            {"name": name, "sc": row["FileName"][3:-3], "export": row["ExportName"], "layer": row["Layer"], "x": x, "y": y}
+        )
+    for column in ("OverlaySC", "CloudFileName", "CrowdEffects", "WalkEffect", "LoopingEffect", "ChainedSWF"):
+        if location.get(column):
+            gaps.append({"row": location["Name"], "clip": column, "why": "the location's column is not drawn"})
+    for column in ("Water", "BgGlow", "Glow"):
+        if truthy(arena.get(column)):
+            gaps.append({"row": ARENA_ROW, "clip": column, "why": "the arena's column is not drawn"})
+    return {
+        "arena": ARENA_ROW,
+        "location": location["Name"],
+        "ground": {"sc": ground_sc[3:-3], "export": ground_export},
+        "decos": placed,
+    }
+
+
+def tower_art(rows, apk, load_sc, gaps):
+    """The towers' value in arena.json: each default tower's clips, its troop, ruler and ruin."""
+    emitters = json.loads(rows.read(apk, "assets/legacy_vfx/emitters.json"))
+    towers = {}
+    for name in TOWER_ROWS:
+        row = rows.merged(("BUILDING", name))
+        sc_file = load_sc(row["FileName"])
+        entry = {
+            "sc": row["FileName"][3:-3],
+            "blue": row["BlueExportName"],
+            "red": row["RedExportName"],
+            "hitSpeedMs": number(row, "HitSpeed"),
+            "loadTimeMs": number(row, "LoadTime"),
+        }
+        for export in (entry["blue"], entry["red"]):
+            why = sc_file.add_export(export)
+            if why:
+                raise Refused("%s: %s: %s" % (name, export, why))
+        for side, column in (("blueTop", "BlueTopExportName"), ("redTop", "RedTopExportName")):
+            if row.get(column):
+                why = sc_file.add_export(row[column])
+                if why:
+                    raise Refused("%s: %s: %s" % (name, row[column], why))
+                entry[side] = row[column]
+        troop = row.get("AttachedCharacter")
+        if troop:
+            character = rows.merged(("CHARACTER", troop))
+            troop_file = load_sc(character["FileName"])
+            entry["troop"] = {
+                "row": troop,
+                "sc": character["FileName"][3:-3],
+                "blue": character["BlueExportName"],
+                "red": character["RedExportName"],
+                "height": number(row, "AttachedCharacterHeight"),
+                "blueClips": clip_set(troop_file, character["BlueExportName"], troop, gaps),
+                "redClips": clip_set(troop_file, character["RedExportName"], troop, gaps),
+            }
+        if bool(row.get("IsSummoner")):
+            ruler_file = load_sc(RULER_SC)
+            for export in RULER_EXPORTS.values():
+                why = ruler_file.add_export(export)
+                if why:
+                    raise Refused("%s: %s: %s" % (name, export, why))
+            entry["ruler"] = dict(RULER_EXPORTS, sc=RULER_SC[3:-3])
+        ruin = tower_ruin(rows, emitters, row["DeathEffect"], load_sc)
+        if ruin is None:
+            gaps.append({"row": name, "why": "%s names no lasting particle" % row["DeathEffect"]})
+        else:
+            entry["ruin"] = ruin
+        towers[name] = entry
+    return towers
+
+
+def tower_ruin(rows, emitters, effect_name, load_sc):
+    """The lasting particle of a tower's death effect, which must be one export on both sides."""
+    found = []
+    effect = rows.effects[effect_name]
+    for name in (effect_name, effect.get("EnemyVersion") or effect_name):
+        for component in rows.effects[name].get("RenderableComponents") or []:
+            emitter = emitters.get(component.get("ParticleEmitterName"))
+            if emitter and emitter.get("ParticleMinLife", 0) >= RUIN_LIFE_MS and emitter.get("ParticleCount") == 1:
+                found.append((emitter["ParticleResource"][0], emitter["ParticleExportName"][0], component.get("Layer")))
+    if not found:
+        return None
+    if len(set(found)) != 1:
+        raise Refused("%s has several ruins: %s" % (effect_name, sorted(set(found))))
+    sc_name, export, layer = found[0]
+    why = load_sc(sc_name).add_export(export)
+    if why:
+        raise Refused("the ruin %s: %s" % (export, why))
+    return {"sc": sc_name[3:-3], "export": export, "layer": layer}
+
+
 def bake(args):
     os.makedirs(args.out, exist_ok=True)
     os.makedirs(args.work, exist_ok=True)
@@ -888,6 +1048,9 @@ def run_bake(args, apk):
                 else:
                     gaps.append({"row": name, "kind": section, "why": "names no art"})
 
+    stage = arena_art(rows, apk, load_sc, gaps)
+    stage["towers"] = tower_art(rows, apk, load_sc, gaps)
+
     sources.update(rows.read_files)
     # Every source is hashed and held to the lock before anything is written, so that a refused
     # package leaves no art of its own in the output.
@@ -940,6 +1103,10 @@ def run_bake(args, apk):
     write_json(roster_path, {"rows": roster, "forms": roster_forms}, compact=True)
     with open(roster_path, "rb") as written:
         outputs["roster.json"] = short_sha(written.read())
+    stage_path = os.path.join(args.out, "arena.json")
+    write_json(stage_path, stage, compact=True)
+    with open(stage_path, "rb") as written:
+        outputs["arena.json"] = short_sha(written.read())
     write_json(
         os.path.join(args.out, "manifest.json"),
         {
