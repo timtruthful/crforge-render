@@ -1,0 +1,146 @@
+package crforgerender;
+
+import com.badlogic.gdx.utils.JsonReader;
+import com.badlogic.gdx.utils.JsonValue;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** What the bake found for each row of the 2D roster (tools/bake/bake_roster.py, roster.json). */
+final class Roster {
+
+  /** What a side's clips are: one timeline, directional clips by token, or both. */
+  record ClipSet(String exact, Map<String, int[]> tokens) {
+
+    boolean has(String token) {
+      return tokens.containsKey(token);
+    }
+  }
+
+  /** One SWF component of an area effect's effect, flattened out of any nesting. */
+  record Component(String sc, String export, int timeMs, String layer, int scalePercent) {}
+
+  /** One effect column of an area effect row. */
+  record EffectParts(String column, boolean loop, List<Component> blue, List<Component> red) {}
+
+  /** A row's art. */
+  record Row(
+      String name,
+      String kind,
+      String sc,
+      String blue,
+      String red,
+      ClipSet blueClips,
+      ClipSet redClips,
+      String blueShield,
+      String redShield,
+      ClipSet blueShieldClips,
+      ClipSet redShieldClips,
+      String blueTop,
+      String redTop,
+      int scalePercent,
+      int hitSpeedMs,
+      int loadTimeMs,
+      int deployTimeMs,
+      int flyingHeight,
+      boolean rotationOnTimeline,
+      boolean use360Frames,
+      List<EffectParts> effects) {
+
+    boolean hasOwnArt() {
+      return sc != null;
+    }
+  }
+
+  final Map<String, Row> rows = new HashMap<>();
+
+  private Roster(JsonValue root) {
+    for (JsonValue row : root.get("rows")) {
+      rows.put(row.name(), row(row));
+    }
+  }
+
+  private static Row row(JsonValue value) {
+    List<EffectParts> effects = new ArrayList<>();
+    JsonValue components = value.get("components");
+    if (components != null) {
+      // In the order the bake's columns are told, which paints ground art first.
+      for (String column : new String[] {"ScaledEffect", "LoopingEffect", "OneShotEffect"}) {
+        JsonValue parts = components.get(column);
+        if (parts != null) {
+          effects.add(
+              new EffectParts(
+                  column,
+                  parts.getBoolean("loop"),
+                  parts(parts.get("blue")),
+                  parts(parts.get("red"))));
+        }
+      }
+    }
+    return new Row(
+        value.name(),
+        value.getString("kind"),
+        value.getString("sc", null),
+        value.getString("blue", null),
+        value.getString("red", null),
+        clips(value.get("blueClips")),
+        clips(value.get("redClips")),
+        value.getString("blueShield", null),
+        value.getString("redShield", null),
+        clips(value.get("blueShieldClips")),
+        clips(value.get("redShieldClips")),
+        value.getString("blueTop", null),
+        value.getString("redTop", null),
+        value.getInt("scalePercent", 100),
+        value.getInt("hitSpeedMs", 0),
+        value.getInt("loadTimeMs", 0),
+        value.getInt("deployTimeMs", 0),
+        value.getInt("flyingHeight", 0),
+        value.getBoolean("rotationOnTimeline", false),
+        value.getBoolean("use360Frames", false),
+        List.copyOf(effects));
+  }
+
+  private static List<Component> parts(JsonValue value) {
+    List<Component> parts = new ArrayList<>();
+    for (JsonValue part : value) {
+      parts.add(
+          new Component(
+              part.getString("sc"),
+              part.getString("export"),
+              part.getInt("timeMs"),
+              part.getString("layer"),
+              part.getInt("scalePercent")));
+    }
+    return List.copyOf(parts);
+  }
+
+  private static ClipSet clips(JsonValue value) {
+    if (value == null) {
+      return new ClipSet(null, Map.of());
+    }
+    Map<String, int[]> tokens = new HashMap<>();
+    JsonValue found = value.get("tokens");
+    if (found != null) {
+      for (JsonValue token : found) {
+        tokens.put(token.name(), token.asIntArray());
+      }
+    }
+    return new ClipSet(value.getString("exact", null), Map.copyOf(tokens));
+  }
+
+  /**
+   * Parses a bake's roster.json.
+   *
+   * @param json the file's text
+   * @return the roster
+   */
+  static Roster parse(String json) {
+    return new Roster(new JsonReader().parse(json));
+  }
+
+  Row row(String name) {
+    return rows.get(name);
+  }
+}

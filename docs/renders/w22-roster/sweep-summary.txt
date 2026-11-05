@@ -1,0 +1,29 @@
+sweep-01.json: ticks 0..3203
+sweep-02.json: ticks 0..3314
+sweep-03.json: ticks 0..3747
+sweep-04.json: ticks 0..3341
+sweep-05.json: ticks 0..2148
+sweep-06.json: ticks 0..3587
+sweep-07.json: ticks 0..4201
+sweep-08.json: ticks 0..4335
+sweep-09.json: ticks 0..4092
+sweep-10.json: ticks 0..3451
+sweep-11.json: ticks 0..3376
+sweep-12.json: ticks 0..4414
+sweep-13.json: ticks 0..3681
+sweep-14.json: ticks 0..3681
+sweep-15.json: ticks 0..1189
+sweep-16.json: ticks 0..3993
+sweep-17.json: ticks 0..2244
+sweep-18.json: ticks 0..3629
+sweep-19.json: ticks 0..6000
+sweep-20.json: ticks 0..4000
+sweep-21.json: ticks 0..5419
+sweep-22.json: ticks 0..4984
+sweep-23.json: ticks 0..3564
+sweep-24.json: ticks 0..3681
+sweep-25.json: ticks 0..2025
+battle with the plugin = battle alone, every tick of every replay
+scenes sha256 466f2e2f5eaa84611395cc655f4d05e72b6a0788c2b4ad7daef7fcde50ab926d
+pixels sha256 (one tick in 8) 634787169f74c596ac41e7159251860fe4c13d7a8ef08be8f01b01cb22cc9aef
+GL llvmpipe (LLVM 21.1.8, 256 bits)

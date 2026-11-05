@@ -30,8 +30,10 @@ def read_scenes(path):
     """Per tick, the last refresh's sprites and each arrow's first tick."""
     sprites, arrows, tick = {}, [], None
     seen = set()
-    sprite = re.compile(r"Sprite\[id=(\d+), clip=(\w+), frame=(\d+), mirrored=(\w+), x=([\d.]+), y=([\d.]+)")
-    arrow = re.compile(r"Placeholder\[id=(\d+), kind=PROJECTILE, name=ArcherArrow, side=(\d)")
+    sprite = re.compile(
+        r"Sprite\[id=(\d+), side=(\d), row=Archer, sc=\w+, clip=(\w+), frame=(\d+), mirrored=(\w+), x=([\d.]+), y=([\d.]+)"
+    )
+    arrow = re.compile(r"Sprite\[id=(\d+), side=(\d), row=ArcherArrow,")
     with open(path, encoding="utf-8") as scenes:
         for line in scenes:
             head = re.match(r"scene tick=(\d+)", line)
@@ -41,7 +43,7 @@ def read_scenes(path):
                 continue
             found = sprite.match(line)
             if found:
-                sprites[tick][int(found[1])] = (found[2], int(found[3]), float(found[5]), float(found[6]))
+                sprites[tick][int(found[1])] = (found[3], int(found[4]), float(found[6]), float(found[7]), int(found[2]))
                 continue
             found = arrow.match(line)
             if found and found[1] not in seen:
@@ -82,9 +84,7 @@ def main():
     lines = ["tick  side  shooters' clip and frame on that tick (action_frame of this clip is 14)"]
     aligned = shots = 0
     for tick, side in arrows:
-        on_side = {
-            i: s for i, s in sprites[tick].items() if ("enemy" in s[0]) == (side == 1) and "attack1" in s[0]
-        }
+        on_side = {i: s for i, s in sprites[tick].items() if s[4] == side and "attack1" in s[0]}
         shots += 1
         if any(s[1] == 14 for s in on_side.values()):
             aligned += 1
@@ -93,6 +93,8 @@ def main():
     with open(os.path.join(out, "alignment.txt"), "w", encoding="utf-8", newline="\n") as report:
         report.write("\n".join(lines) + "\n")
     print(lines[-1])
+    if aligned != shots:
+        sys.exit("the attack clip has drifted from the arrows: see alignment.txt")
 
     # The whole arena at moments: before any play, walking, the first shots, the duel, the end.
     first_shot = arrows[0][0]
@@ -102,7 +104,7 @@ def main():
     sheet(cells, 4, size).save(os.path.join(out, "overview.png"), optimize=True)
 
     # One Archer's first attack cycle, every tick, marking the arrow's tick.
-    shooter = next(i for i, s in sprites[first_shot].items() if "enemy" not in s[0] and "attack1" in s[0])
+    shooter = next(i for i, s in sprites[first_shot].items() if s[4] == 0 and "attack1" in s[0])
     x, y = sprites[first_shot][shooter][2:4]
     fired = {t for t, side in arrows if side == 0}
     cells = []

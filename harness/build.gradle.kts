@@ -19,7 +19,7 @@ val gameTables =
 
 val replay = rootProject.file("traces/archer-duel.json")
 
-// Writes traces/archer-duel.json anew: the fixed replay the renders are made from.
+// Writes traces/archer-duel.json anew: the Archer duel's fixed replay.
 tasks.register<JavaExec>("writeTrace") {
     group = "application"
     description = "Plays the scripted Archer battle on the battle core and writes it as a replay."
@@ -29,10 +29,19 @@ tasks.register<JavaExec>("writeTrace") {
     args(replay.path)
 }
 
-// Renders the replay through the real host and the plugin, offscreen, to -Pcrforge.renderOut.
-tasks.register<JavaExec>("renderSlice") {
+// Writes traces/roster-battle.json and traces/sweep/ anew, from the bake's roster.
+tasks.register<JavaExec>("writeRosterTraces") {
     group = "application"
-    description = "Renders traces/archer-duel.json to PNG frames (needs a GL context and `bake`)."
+    description = "Plays the scripted roster battles on the battle core and writes them as replays."
+    dependsOn(":plugin:bake")
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("crforgerender.harness.WriteRosterTraces")
+    systemProperty("crforge.gameTables", gameTables)
+    maxHeapSize = "512m"
+    args(rootProject.file("traces").path)
+}
+
+fun JavaExec.renders(trace: String, golden: String, defaultOut: String) {
     dependsOn(":plugin:bake")
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("crforgerender.harness.RenderReplay")
@@ -43,17 +52,51 @@ tasks.register<JavaExec>("renderSlice") {
     if (project.hasProperty("crforge.updateGolden")) systemProperty("crforgerender.updateGolden", "true")
     maxHeapSize = "768m"
     args(
-        replay.path,
-        (findProperty("crforge.renderOut") as String?) ?: layout.buildDirectory.dir("render").get().asFile.path,
-        rootProject.file("traces/archer-duel.scenes.sha256").path,
+        rootProject.file(trace).path,
+        (findProperty("crforge.renderOut") as String?) ?: layout.buildDirectory.dir(defaultOut).get().asFile.path,
+        rootProject.file(golden).path,
     )
+}
+
+// Renders the Archer duel to PNG frames.
+tasks.register<JavaExec>("renderSlice") {
+    group = "application"
+    description = "Renders traces/archer-duel.json to PNG frames (needs a GL context and `bake`)."
+    renders("traces/archer-duel.json", "traces/archer-duel.scenes.sha256", "render")
+}
+
+// Renders the multi-unit battle to PNG frames, with the same gates as renderSlice.
+tasks.register<JavaExec>("renderBattle") {
+    group = "application"
+    description = "Renders traces/roster-battle.json to PNG frames (needs a GL context and `bake`)."
+    renders("traces/roster-battle.json", "traces/roster-battle.scenes.sha256", "render-battle")
+}
+
+// Plays every sweep battle with the gates on, and reports what the scenes showed.
+tasks.register<JavaExec>("rosterSweep") {
+    group = "application"
+    description = "Checks traces/sweep/ and reports which rows showed art (needs a GL context and `bake`)."
+    renders("traces/sweep", "traces/sweep.scenes.sha256", "render-sweep")
+}
+
+// Draws every row alone, and says which drew nothing.
+tasks.register<JavaExec>("rosterSheet") {
+    group = "application"
+    description = "Draws each row of the roster alone to small images (needs a GL context and `bake`)."
+    dependsOn(":plugin:bake")
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("crforgerender.harness.RosterSheet")
+    environment("LIBGL_ALWAYS_SOFTWARE", "1")
+    systemProperty("java.awt.headless", "true")
+    maxHeapSize = "768m"
+    args((findProperty("crforge.renderOut") as String?) ?: layout.buildDirectory.dir("render-sheet").get().asFile.path)
 }
 
 // Opens crforge's own replay viewer with the plugin on the classpath, in a window: the wall clock's
 // path, with crforge's screen as the host.
 tasks.register<JavaExec>("runWindow") {
     group = "application"
-    description = "Plays traces/archer-duel.json in crforge's replay viewer, drawn by the plugin."
+    description = "Plays traces/roster-battle.json in crforge's replay viewer, drawn by the plugin."
     dependsOn(":plugin:bake")
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("org.crforge.desktop.DesktopLauncher")
@@ -62,5 +105,5 @@ tasks.register<JavaExec>("runWindow") {
     systemProperty("crforge.lockVersion", File(gameTables).name)
     environment("LIBGL_ALWAYS_SOFTWARE", "1")
     maxHeapSize = "768m"
-    args("--replay", replay.path)
+    args("--replay", rootProject.file("traces/roster-battle.json").path)
 }

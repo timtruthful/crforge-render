@@ -3,6 +3,7 @@ package crforgerender;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.SplittableRandom;
 import java.util.TreeMap;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
@@ -16,8 +17,51 @@ import org.crforge.presentation.TickFrame;
  */
 final class Scene {
 
-  /** A unit's art: a clip's frame at a point, in game units. */
-  record Sprite(int id, String clip, int frame, boolean mirrored, float x, float y) {}
+  /** Paint groups, lowest first. Effects' layers are W-16's table, in the same order. */
+  private static final int GROUND = 0;
+
+  private static final int OBJECT = 1;
+
+  private static final int ABOVE = 2;
+
+  private static final int BARS = 3;
+
+  /**
+   * A clip's frame at a point: a unit's body, a building, a projectile or an effect's part.
+   *
+   * @param id the entity's id
+   * @param side the battle's side of the entity
+   * @param row the row whose art it is
+   * @param sc the file of the art
+   * @param clip the export
+   * @param frame the export's frame
+   * @param mirrored whether its x is turned round
+   * @param x where its origin is along the arena's width, in game units
+   * @param y where it is along the arena's length
+   * @param lift how far above the ground it shows, in game units
+   * @param scale game units a clip unit covers
+   * @param angle its turn in degrees, clockwise on screen
+   * @param timeMs how long its clip has run, for its children's clocks
+   * @param alpha how opaque it is, 0 to 1
+   * @param syncChildren whether children as long as the clip and on for all of it show its frame,
+   *     not their own clock
+   */
+  record Sprite(
+      int id,
+      int side,
+      String row,
+      String sc,
+      String clip,
+      int frame,
+      boolean mirrored,
+      float x,
+      float y,
+      int lift,
+      float scale,
+      float angle,
+      int timeMs,
+      float alpha,
+      boolean syncChildren) {}
 
   /**
    * A visible stand-in for something with no art yet (docs/parity/README.md), in game units.
@@ -28,7 +72,7 @@ final class Scene {
       int id, EntityKind kind, String name, int side, float x, float y, int radius, float hp) {}
 
   /** The unit's health bar: stand-in art, its art is not decoded yet. */
-  record Bar(int id, int side, float x, float y, float hp) {}
+  record Bar(int id, int side, float x, float y, int lift, float hp) {}
 
   /** One item to paint: exactly one of the fields is set. */
   record Item(Sprite sprite, Placeholder placeholder, Bar bar) {}
@@ -68,50 +112,68 @@ final class Scene {
   }
 
   /**
-   * Keeps what a unit's clip needs from tick to tick. Its state is built from the ticks told: a step
-   * back starts it again (docs/parity/README.md, step-back history).
+   * Keeps what an entity's clips need from tick to tick. Its state is built from the ticks told: a
+   * step back starts it again (docs/parity/README.md, step-back history).
    */
   static final class Units {
 
     private static final class Unit {
       final Facing facing;
 
+      final int firstTick;
+
+      /** A per-entity shift of the walk, so that a group does not step in unison. */
+      final int runPhaseTicks;
+
       EntityState state;
 
       int stateTick;
 
-      Unit(int directions) {
+      Unit(int directions, int firstTick, SplittableRandom random) {
+        this.firstTick = firstTick;
         facing = new Facing(directions);
+        runPhaseTicks = random.nextInt(RUN_PHASE_TICKS);
       }
     }
 
-    private final UnitArt art;
+    private static final int RUN_PHASE_TICKS = 20;
 
-    private final String row;
+    private static final String IDLE = "idle1";
 
-    private final int directions;
+    /** Game units a clip's unit covers: docs/parity/README.md, placement-scale. */
+    static final float GAME_UNITS_PER_CLIP_UNIT = 40f;
+
+    private final Roster roster;
+
+    private final ArtLibrary library;
 
     private final Map<Integer, Unit> units = new TreeMap<>();
 
     private int bottomSide;
 
-    Units(UnitArt art, String row, int directions) {
-      this.art = art;
-      this.row = row;
-      this.directions = directions;
+    Units(Roster roster, ArtLibrary library) {
+      this.roster = roster;
+      this.library = library;
     }
 
-    /** Takes a tick: the states and facings of the units in it. */
+    /** Takes a tick: the states and facings of the entities in it. */
     void tick(TickFrame frame, int viewBottomSide) {
       bottomSide = viewBottomSide;
       Map<Integer, Unit> kept = new TreeMap<>();
       for (EntityFrame entity : frame.entities()) {
-        if (!isUnit(entity)) {
+        Roster.Row row = row(entity);
+        if (row == null) {
           continue;
         }
         Unit unit = units.get(entity.id());
         if (unit == null) {
-          unit = new Unit(directions);
+          int directions = directions(row, entity.side());
+          unit =
+              new Unit(
+                  directions,
+                  frame.tick(),
+                  VisualRandom.of(
+                      entity.id(), entity.name(), frame.tick(), entity.x(), entity.y()));
           // Before a first heading: facing the other side. Tracked, docs/parity/README.md.
           unit.facing.start(entity.side() == bottomSide ? 0 : directions - 1, frame.tick());
         }
@@ -126,33 +188,314 @@ final class Scene {
       units.putAll(kept);
     }
 
-    boolean isUnit(EntityFrame entity) {
-      return entity.kind() == EntityKind.TROOP && row.equals(entity.name());
+    /**
+     * Takes a change of view with no tick told. Each unit's facing turns half a turn from what it
+     * shows, not from its heading, so flipping back returns the same picture.
+     */
+    void flipView(int viewBottomSide) {
+      bottomSide = viewBottomSide;
+      units.values().forEach(unit -> unit.facing.halfTurn());
     }
 
-    /** The sprite an entity of the unit shows at a tick, at a point. */
-    Sprite sprite(EntityFrame entity, int tick, float x, float y) {
-      Unit unit = units.get(entity.id());
-      String export = entity.side() == bottomSide ? art.blueExport : art.redExport;
-      String action = action(entity.state());
-      String name = export + "_" + action + "_" + (unit.facing.clip() + 1);
-      UnitArt.Clip clip = art.clips.get(name);
-      if (clip == null) {
-        throw new IllegalStateException("no clip " + name);
+    /**
+     * How many directions a side's art has: its token with the most. A row with a timeline only has
+     * one, as its turn comes from its frames.
+     */
+    private int directions(Roster.Row row, int side) {
+      return clips(row, side == bottomSide).tokens().values().stream()
+          .mapToInt(digits -> digits.length)
+          .max()
+          .orElse(1);
+    }
+
+    private static Roster.ClipSet clips(Roster.Row row, boolean blue) {
+      return blue ? row.blueClips() : row.redClips();
+    }
+
+    /**
+     * The row an entity shows, or null. A name alone is not enough: {@code HealSpirit} is both a
+     * character, with art, and an area effect, with none.
+     */
+    private Roster.Row row(EntityFrame entity) {
+      Roster.Row row = roster.row(entity.name());
+      if (row == null) {
+        return null;
       }
-      int inState = tick - unit.stateTick;
-      int frame =
-          switch (action) {
-            case "attack1" ->
-                ClipClock.attackFrame(
-                    attackTimerMs(art.loadTimeMs, inState),
-                    art.hitSpeedMs,
-                    clip.durationMs(),
-                    clip.frames().size(),
-                    clip.label("action_frame"));
-            default -> ClipClock.loopFrame(inState, clip.fps(), clip.frames().size());
+      boolean same =
+          switch (entity.kind()) {
+            case TROOP, BUILDING -> row.kind().equals("CHARACTER") || row.kind().equals("BUILDING");
+            case PROJECTILE -> row.kind().equals("PROJECTILE");
+            case AREA_EFFECT -> row.kind().equals("AEO");
+            case TOWER -> false;
           };
-      return new Sprite(entity.id(), name, frame, unit.facing.mirrored(), x, y);
+      return same ? row : null;
+    }
+
+    /**
+     * Whether an entity's side has clips to show. A side without them is a visible stand-in, never
+     * nothing on screen.
+     */
+    boolean hasArt(EntityFrame entity) {
+      Roster.Row row = row(entity);
+      if (row == null) {
+        return false;
+      }
+      boolean blue = entity.side() == bottomSide;
+      Roster.ClipSet clips = clips(row, blue);
+      if (row.hasOwnArt() && (clips.exact() != null || clips.has(IDLE))) {
+        return true;
+      }
+      return row.effects().stream()
+          .anyMatch(parts -> !(blue ? parts.blue() : parts.red()).isEmpty());
+    }
+
+    /** How far above the ground an entity's art shows, in game units. */
+    int lift(EntityFrame entity) {
+      return entity.air() ? row(entity).flyingHeight() : 0;
+    }
+
+    /** An entity's sprites at a tick, at a point, each with its paint group. */
+    void sprites(EntityFrame entity, int tick, float x, float y, float[] previous, Paint paint) {
+      Roster.Row row = row(entity);
+      Unit unit = units.get(entity.id());
+      if (row.hasOwnArt()) {
+        Sprite body = body(row, unit, entity, tick, x, y, previous);
+        if (body != null) {
+          paint.add(row.kind().equals("AEO") ? GROUND : OBJECT, body);
+          Sprite top = top(row, entity, body);
+          if (top != null) {
+            paint.add(OBJECT, top);
+          }
+        }
+      }
+      for (Roster.EffectParts parts : row.effects()) {
+        effect(row, parts, unit, entity, tick, x, y, paint);
+      }
+    }
+
+    /** A part the row draws over the body: its first frame at the body's place, held. */
+    private Sprite top(Roster.Row row, EntityFrame entity, Sprite body) {
+      String export = entity.side() == bottomSide ? row.blueTop() : row.redTop();
+      if (export == null) {
+        return null;
+      }
+      return new Sprite(
+          entity.id(), entity.side(), row.name(), row.sc(), export, 0, body.mirrored(), body.x(), body.y(),
+          body.lift(), body.scale(), 0, body.timeMs(), body.alpha(), false);
+    }
+
+    private Sprite body(
+        Roster.Row row,
+        Unit unit,
+        EntityFrame entity,
+        int tick,
+        float x,
+        float y,
+        float[] previous) {
+      boolean blue = entity.side() == bottomSide;
+      Roster.ClipSet clips = clips(row, blue);
+      String export = blue ? row.blue() : row.red();
+      // The shield's art while the battle says one holds: docs/parity/README.md, shield-art.
+      Roster.ClipSet shield = blue ? row.blueShieldClips() : row.redShieldClips();
+      if (entity.shield() > 0 && !shield.tokens().isEmpty()) {
+        clips = shield;
+        export = blue ? row.blueShield() : row.redShield();
+      }
+      ScArt art = library.art(row.sc());
+      float scale = GAME_UNITS_PER_CLIP_UNIT * row.scalePercent() / 100f;
+      float alpha = entity.hidden() ? HIDDEN_ALPHA : 1f;
+      int lift = lift(entity);
+      String token = token(entity, clips);
+      if (token != null) {
+        return tokenSprite(row, unit, entity, tick, x, y, clips, export, token, art, scale, lift, alpha);
+      }
+      if (clips.exact() == null) {
+        return null;
+      }
+      ScArt.Clip clip = art.export(clips.exact());
+      int age = (tick - unit.firstTick) * ClipClock.TICK_MS;
+      float angle = 0;
+      int frame;
+      boolean mirrored = false;
+      boolean sync = false;
+      if (row.kind().equals("PROJECTILE")) {
+        double degrees = flightAngle(entity, previous);
+        if (row.use360Frames()) {
+          frame = (int) (degrees / 360 * clip.frameCount()) % clip.frameCount();
+        } else {
+          angle = (float) degrees;
+          frame = ClipClock.loopFrame(tick - unit.firstTick, clip.fps(), clip.frameCount());
+        }
+      } else if (row.rotationOnTimeline()) {
+        double on = Facing.angle(entity.headingX(), entity.headingY(), bottomSide);
+        int full = Facing.bucket(on, clip.frameCount());
+        mirrored = full >= clip.frameCount();
+        frame = mirrored ? 2 * clip.frameCount() - 1 - full : full;
+        sync = true;
+      } else {
+        frame = ClipClock.loopFrame(tick - unit.firstTick, clip.fps(), clip.frameCount());
+      }
+      return new Sprite(
+          entity.id(), entity.side(), row.name(), row.sc(), clips.exact(), frame, mirrored, x, y, lift, scale,
+          angle, age, alpha, sync);
+    }
+
+    private Sprite tokenSprite(
+        Roster.Row row,
+        Unit unit,
+        EntityFrame entity,
+        int tick,
+        float x,
+        float y,
+        Roster.ClipSet clips,
+        String export,
+        String token,
+        ScArt art,
+        float scale,
+        int lift,
+        float alpha) {
+      int[] digits = clips.tokens().get(token);
+      // A digit is a direction's number: a token with fewer stops at its last (docs/parity/README.md,
+      // facing).
+      int index = Math.min(unit.facing.clip(), digits.length - 1);
+      String name = export + "_" + token + "_" + digits[index];
+      ScArt.Clip clip = art.export(name);
+      int inState = tick - unit.stateTick;
+      int label = clip.label("action_frame");
+      label = label >= 0 ? label : clip.label("action_frame1");
+      int clock = token.startsWith("run") ? inState + unit.runPhaseTicks : inState;
+      int frame;
+      boolean scheduled = true;
+      if (token.startsWith("attack") && row.hitSpeedMs() > 0 && label > 0) {
+        frame =
+            ClipClock.attackFrame(
+                attackTimerMs(row.loadTimeMs(), inState),
+                row.hitSpeedMs(),
+                clip.durationMs(),
+                clip.frameCount(),
+                label);
+      } else if (token.startsWith("deploy") && row.deployTimeMs() > 0) {
+        frame =
+            Math.min(
+                clip.frameCount() - 1,
+                inState * ClipClock.TICK_MS * clip.frameCount() / row.deployTimeMs());
+      } else {
+        frame = ClipClock.loopFrame(clock, clip.fps(), clip.frameCount());
+        scheduled = false;
+      }
+      return new Sprite(
+          entity.id(), entity.side(), row.name(), row.sc(), name, frame, unit.facing.mirrored(), x, y, lift, scale,
+          0, clock * ClipClock.TICK_MS, alpha, scheduled);
+    }
+
+    private void effect(
+        Roster.Row row,
+        Roster.EffectParts parts,
+        Unit unit,
+        EntityFrame entity,
+        int tick,
+        float x,
+        float y,
+        Paint paint) {
+      List<Roster.Component> components =
+          entity.side() == bottomSide ? parts.blue() : parts.red();
+      int age = (tick - unit.firstTick) * ClipClock.TICK_MS;
+      for (Roster.Component part : components) {
+        int run = age - part.timeMs();
+        if (run < 0) {
+          continue;
+        }
+        ScArt art = library.art(part.sc());
+        ScArt.Clip clip = art.export(part.export());
+        int frames = clip.frameCount();
+        int duration = Math.max(clip.durationMs(), ClipClock.TICK_MS);
+        if (!parts.loop() && run >= duration && frames > 1) {
+          continue;
+        }
+        int clock = run / ClipClock.TICK_MS;
+        int frame = ClipClock.loopFrame(clock, clip.fps(), frames);
+        float scale = GAME_UNITS_PER_CLIP_UNIT * part.scalePercent() / 100f;
+        if (parts.column().equals("ScaledEffect") && entity.radius() > 0) {
+          float half = art.halfWidth(part.export());
+          if (half > 0) {
+            scale = entity.radius() / half;
+          }
+        }
+        Sprite sprite =
+            new Sprite(
+                entity.id(), entity.side(), row.name(), part.sc(), part.export(), frame, false, x, y, 0, scale, 0,
+                clock * ClipClock.TICK_MS, 1f, false);
+        paint.add(group(part.layer()), sprite);
+      }
+    }
+
+    private static int group(String layer) {
+      return switch (layer) {
+        case "Object" -> OBJECT;
+        case "Above", "HealthBars", "Overlay" -> ABOVE;
+        default -> GROUND;
+      };
+    }
+
+    /**
+     * The flight direction on screen, in degrees clockwise from the clip's +x: towards the point the
+     * API says the flight ends at, or, once there, the way the entity moved. Exports are taken to
+     * point along +x (CRRL sprite-animation-projectile-heading; docs/parity/README.md,
+     * projectile-pose, lists what does not).
+     */
+    private double flightAngle(EntityFrame entity, float[] previous) {
+      double dx = entity.aimX() - entity.x();
+      double dy = entity.aimY() - entity.y();
+      if (dx == 0 && dy == 0 && previous != null) {
+        dx = entity.x() - previous[0];
+        dy = entity.y() - previous[1];
+      }
+      if (dx == 0 && dy == 0) {
+        return 0;
+      }
+      // Screen y runs down, and the arena's y up in side 0's view.
+      double screenX = bottomSide == 0 ? dx : -dx;
+      double screenY = bottomSide == 0 ? -dy : dy;
+      double degrees = StrictMath.toDegrees(StrictMath.atan2(screenY, screenX));
+      return degrees < 0 ? degrees + 360 : degrees;
+    }
+
+    private static final float HIDDEN_ALPHA = 0.5f;
+
+    /**
+     * The token of a battle state (W-05, "Clip selection"), or null for a row with no clip for it.
+     * A state whose clip the row lacks falls back: to idle, as the client does for deploy,
+     * and for the others as a tracked choice (docs/parity/README.md, state-clips).
+     */
+    static String token(EntityFrame entity, Roster.ClipSet clips) {
+      if (clips.tokens().isEmpty()) {
+        return null;
+      }
+      String wanted = action(entity);
+      if (clips.has(wanted)) {
+        return wanted;
+      }
+      String moving = wanted.equals("dash1") || wanted.equals("jump1") ? "run1" : null;
+      if (moving != null && clips.has(moving)) {
+        return moving;
+      }
+      return clips.has(IDLE) ? IDLE : null;
+    }
+
+    /** The token a state asks for. */
+    static String action(EntityFrame entity) {
+      if (entity.deploying()) {
+        return "deploy1";
+      }
+      return switch (entity.state()) {
+        case MOVING, SPAWN_PATHFIND, INGAME_PATHFIND, ROUTE_FOLLOWING_ALTERNATE -> "run1";
+        case ATTACKING -> "attack1";
+        case DEPLOYING, WAITING_TO_DEPLOY -> "deploy1";
+        case DASHING -> "dash1";
+        case JUMPING -> "jump1";
+        case CASTING, ABILITY_FOLLOW_UP -> "ability1";
+        default -> IDLE;
+      };
     }
 
     /**
@@ -166,18 +509,14 @@ final class Scene {
     static int attackTimerMs(int loadTimeMs, int ticksInState) {
       return loadTimeMs + (ticksInState + 1) * ClipClock.TICK_MS;
     }
+  }
 
-    /**
-     * The clip of a battle state (W-05, "Clip selection"): moving runs, attacking attacks, and
-     * anything else idles. Deploying falls back to idle as the client's does for a unit with no
-     * deploy clip, which Archer is.
-     */
-    static String action(EntityState state) {
-      return switch (state) {
-        case MOVING, SPAWN_PATHFIND, INGAME_PATHFIND, ROUTE_FOLLOWING_ALTERNATE -> "run1";
-        case ATTACKING -> "attack1";
-        default -> "idle1";
-      };
+  /** Collects an entity's sprites by paint group. */
+  private static final class Paint {
+    final List<List<Item>> groups = List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+
+    void add(int group, Sprite sprite) {
+      groups.get(group).add(new Item(sprite, null, null));
     }
   }
 
@@ -187,7 +526,7 @@ final class Scene {
    * @param previous the tick before the latest, or null for none
    * @param latest the latest tick
    * @param alpha how far from the previous to the latest the refresh is, 0 to 1
-   * @param units the unit's clips
+   * @param units the entities' clips
    * @param bottomSide the side at the bottom of the view
    * @return the scene
    */
@@ -199,40 +538,50 @@ final class Scene {
       }
     }
     List<EntityFrame> ordered = new ArrayList<>(latest.entities());
-    // Further from the viewer first. A stand-in for the client's order: docs/parity/README.md.
+    // Further from the viewer first, and what flies over what walks. A stand-in for the client's
+    // order: docs/parity/README.md, z-order.
     ordered.sort(
         (p, q) -> {
+          if (p.air() != q.air()) {
+            return p.air() ? 1 : -1;
+          }
           int byDepth =
               bottomSide == 0 ? Integer.compare(q.y(), p.y()) : Integer.compare(p.y(), q.y());
           return byDepth != 0 ? byDepth : Integer.compare(p.id(), q.id());
         });
-    List<Item> items = new ArrayList<>();
-    List<Item> bars = new ArrayList<>();
+    Paint paint = new Paint();
     for (EntityFrame entity : ordered) {
       EntityFrame from = before.get(entity.id());
       float x = lerp(from == null ? entity.x() : from.x(), entity.x(), alpha);
       float y = lerp(from == null ? entity.y() : from.y(), entity.y(), alpha);
       float hp = entity.maxHitPoints() > 0 ? (float) entity.hitPoints() / entity.maxHitPoints() : -1;
-      if (units.isUnit(entity)) {
-        items.add(new Item(units.sprite(entity, latest.tick(), x, y), null, null));
-        bars.add(new Item(null, null, new Bar(entity.id(), entity.side(), x, y, hp)));
+      if (units.hasArt(entity)) {
+        float[] past = from == null ? null : new float[] {from.x(), from.y()};
+        units.sprites(entity, latest.tick(), x, y, past, paint);
+        if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {
+          int lift = units.lift(entity);
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.side(), x, y, lift, hp)));
+        }
       } else {
-        items.add(
-            new Item(
-                null,
-                new Placeholder(
-                    entity.id(),
-                    entity.kind(),
-                    entity.name(),
-                    entity.side(),
-                    x,
-                    y,
-                    entity.radius(),
-                    hp),
-                null));
+        paint.groups
+            .get(entity.kind() == EntityKind.AREA_EFFECT ? GROUND : OBJECT)
+            .add(
+                new Item(
+                    null,
+                    new Placeholder(
+                        entity.id(),
+                        entity.kind(),
+                        entity.name(),
+                        entity.side(),
+                        x,
+                        y,
+                        entity.radius(),
+                        hp),
+                    null));
       }
     }
-    items.addAll(bars);
+    List<Item> items = new ArrayList<>();
+    paint.groups.forEach(items::addAll);
     return new Scene(latest.tick(), bottomSide, items);
   }
 

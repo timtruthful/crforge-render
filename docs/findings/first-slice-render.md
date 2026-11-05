@@ -2,6 +2,8 @@
 
 Client 16.635.7, data 16.635.3, crforge fork `a6bf6f4f`. Sources are in [`../provenance/w22-first-slice.md`](../provenance/w22-first-slice.md), and gaps in [`../parity/README.md`](../parity/README.md).
 
+This records the first slice as it stood. The roster has since replaced its bake and its art limits: see [`roster-2d.md`](roster-2d.md). Its overview, GIF, attack, tween, alignment and summary files were re-rendered with the roster's renderer, so the arrows there now show art. The two single frames and the results below are the slice's own.
+
 ## Answer
 
 **The whole path works: sim, plugin API, libGDX, pixels.** A replay plays on the battle core, crforge's real `PresentationHost` finds the plugin with ServiceLoader and tells it every tick, and the plugin draws the real Archer art through libGDX into a framebuffer, read back to PNG. **Known.**

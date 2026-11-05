@@ -13,7 +13,7 @@ import org.crforge.core.battle.unit.Standard1v1Battle;
 import org.crforge.desktop.battle.BattleSession;
 
 /**
- * Writes the fixed replay the renders are made from: a short Ladder battle the battle core plays
+ * Writes the Archer duel's fixed replay: a short Ladder battle the battle core plays
  * with a fixed script, so it holds no recorded battle. Side 0 plays Archers in the left lane, and
  * later side 1 plays Archers to meet them, so both art variants walk, shoot and die.
  *
