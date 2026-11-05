@@ -3,8 +3,11 @@ package crforgerender;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.ServiceLoader;
+import java.util.StringJoiner;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
@@ -53,20 +56,25 @@ class SceneTest {
           "red":[]}}}}}
       """;
 
-  private static final ArtLibrary LIBRARY =
-      new ArtLibrary() {
-        private final ScArt art = ScArt.parse(SC);
+  private static final ArtLibrary LIBRARY = library(List.of());
 
-        @Override
-        public ScArt art(String sc) {
-          return art;
-        }
+  /** The test file, with more exports of its one-frame clip. */
+  private static ArtLibrary library(List<String> exports) {
+    StringBuilder extra = new StringBuilder();
+    exports.forEach(export -> extra.append('"').append(export).append("\":1,"));
+    ScArt art = ScArt.parse(SC.replace("{\"exports\":{", "{\"exports\":{" + extra));
+    return new ArtLibrary() {
+      @Override
+      public ScArt art(String sc) {
+        return art;
+      }
 
-        @Override
-        public byte[] atlas(String file) {
-          throw new UnsupportedOperationException();
-        }
-      };
+      @Override
+      public byte[] atlas(String file) {
+        throw new UnsupportedOperationException();
+      }
+    };
+  }
 
   private static EntityFrame entity(
       int id, EntityKind kind, String name, int side, int x, int y, EntityState state, int aimX, int aimY) {
@@ -95,6 +103,43 @@ class SceneTest {
 
   private static Scene.Sprite first(TickFrame before, TickFrame after, float alpha, Scene.Units units) {
     return Scene.of(before, after, alpha, units, 0).items().get(0).sprite();
+  }
+
+  /** A row whose art is {@code d} for side 0 and {@code e} for side 1, with each token's digit count. */
+  private static Scene.Units directional(Map<String, Integer> blue, Map<String, Integer> red) {
+    List<String> exports = new ArrayList<>();
+    String roster =
+        "{\"rows\":{\"Archer\":{\"kind\":\"CHARACTER\",\"sc\":\"s\",\"blue\":\"d\",\"red\":\"e\","
+            + "\"blueClips\":" + clips("d", blue, exports) + ",\"redClips\":" + clips("e", red, exports)
+            + "}}}";
+    return new Scene.Units(Roster.parse(roster), library(exports));
+  }
+
+  private static String clips(String export, Map<String, Integer> tokens, List<String> exports) {
+    StringJoiner out = new StringJoiner(",", "{\"tokens\":{", "}}");
+    tokens.forEach(
+        (token, count) -> {
+          StringJoiner digits = new StringJoiner(",", "[", "]");
+          for (int digit = 1; digit <= count; digit++) {
+            digits.add(Integer.toString(digit));
+            exports.add(export + "_" + token + "_" + digit);
+          }
+          out.add("\"" + token + "\":" + digits);
+        });
+    return out.toString();
+  }
+
+  /** The clip a new unit of a side shows, in side 0's view. */
+  private static String clipOf(Scene.Units units, int side, EntityState state, int headingX, int headingY) {
+    TickFrame frame =
+        tick(
+            0,
+            new EntityFrame(
+                7, EntityKind.TROOP, side, "Archer", 0, 0, 500, 50, 100, 0, 0, false, false, state,
+                false, false, false, 0, 0, headingX, headingY, 0, 0));
+    units.tick(tick(0), 0);
+    units.tick(frame, 0);
+    return first(null, frame, 1f, units).clip();
   }
 
   @Test
@@ -336,6 +381,54 @@ class SceneTest {
     List<Scene.Item> items = Scene.of(null, frame, 1f, units, 0).items();
     assertThat(items.get(0).sprite().clip()).isEqualTo("u_enemy_idle1_1");
     assertThat(items.get(1).sprite().clip()).isEqualTo("b");
+  }
+
+  @Test
+  @DisplayName("a flying row's art and bar lift while the battle says it flies, and not once it holds it down")
+  void liftFollowsTheBattlesAir() {
+    String roster =
+        ROSTER.replace(
+            "\"scalePercent\":87,", "\"scalePercent\":87,\"flyingHeight\":3000,\"blueTop\":\"b\",");
+    Scene.Units units = new Scene.Units(Roster.parse(roster), LIBRARY);
+    for (boolean air : new boolean[] {true, false}) {
+      TickFrame frame =
+          tick(
+              0,
+              new EntityFrame(
+                  7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 0, 0, air, false,
+                  EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0));
+      units.tick(frame, 0);
+      List<Scene.Item> items = Scene.of(null, frame, 1f, units, 0).items();
+      int lift = air ? 3000 : 0;
+      assertThat(items.get(0).sprite().lift()).isEqualTo(lift);
+      assertThat(items.get(1).sprite().lift()).isEqualTo(lift);
+      assertThat(items.get(2).bar().lift()).isEqualTo(lift);
+    }
+  }
+
+  @Test
+  @DisplayName("a side's directions come from its fullest token: a shorter idle does not halve its walk")
+  void directionsFromTheFullestToken() {
+    Map<String, Integer> full = Map.of("idle1", 18, "run1", 18);
+    Map<String, Integer> shortIdle = Map.of("idle1", 9, "run1", 18);
+    Scene.Units units = directional(full, shortIdle);
+    assertThat(clipOf(units, 0, EntityState.MOVING, 100, 0)).isEqualTo("d_run1_10");
+    assertThat(clipOf(units, 1, EntityState.MOVING, 100, 0)).isEqualTo("e_run1_10");
+    assertThat(clipOf(units, 1, EntityState.MOVING, 0, -100)).isEqualTo("e_run1_18");
+  }
+
+  @Test
+  @DisplayName("a token with fewer digits stops at its last, and never shows another direction's digit")
+  void shorterTokenStopsAtItsLast() {
+    Map<String, Integer> shortIdle = Map.of("idle1", 9, "run1", 18);
+    Scene.Units dart = directional(Map.of("idle1", 18), shortIdle);
+    assertThat(clipOf(dart, 1, EntityState.STANDING, 100, 0)).isEqualTo("e_idle1_9");
+    Map<String, Integer> buffer = Map.of("idle1", 9, "ability1", 8, "attack1", 1);
+    Scene.Units units = directional(buffer, Map.of("idle1", 9));
+    assertThat(clipOf(units, 0, EntityState.CASTING, 100, 0)).isEqualTo("d_ability1_5");
+    assertThat(clipOf(units, 0, EntityState.STANDING, 100, 0)).isEqualTo("d_idle1_5");
+    assertThat(clipOf(units, 0, EntityState.CASTING, 0, -100)).isEqualTo("d_ability1_8");
+    assertThat(clipOf(units, 0, EntityState.ATTACKING, 100, 0)).isEqualTo("d_attack1_1");
   }
 
   @Test

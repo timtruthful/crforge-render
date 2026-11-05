@@ -40,10 +40,10 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - confidence: Known for moving, attacking and idle; Believed for the others. Only `deploy1` falling back to idle is from the client; the other fallbacks are this renderer's choice, tracked as `state-clips`.
 
 ### roster-direction-counts: directions come from the art
-- decision: `Facing` takes the row's own count of `idle1` clips: 9 for most, and 18, 5, 2 or 1 for the rest. A token with another count takes the nearest. W-05's rule is written in terms of N, and is used with these N.
+- decision: `Facing` takes as N the digit count of the side's fullest token: 9 for most, and 18, 5, 2 or 1 for the rest. A clip's digit is the direction's number, as `flying_machine_red_idle1_k` holds the same shapes as `flying_machine_red_run1_k`, and a token with fewer digits stops at its last. W-05's rule is written in terms of N, and is used with these N.
 - source:
     - libg: W-05's direction selection
-    - asset: `roster.json`: 148 rows with 9, 5 with 18, 2 with 5, 1 with 2, 4 with 1
+    - asset: `roster.json`: 148 rows with 9, 5 with 18, 2 with 5, 1 with 2, 4 with 1, on each side. `DartBarrell`'s red `idle1` has 9 of 18 and `GiantBuffer`'s blue `ability1` 8 of 9
 - version: 16.635.3; `libg` 16.402.20
 - method: counted. W-05 read N as "normally 9" and did not read other values.
 - confidence: Known for the counts; Believed that the rule holds at other N.
@@ -106,9 +106,11 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - confidence: Believed. See `shield-art`, `top-parts`.
 
 ### roster-flying: lift
-- decision: a row's `FlyingHeight` lifts its art that many game units up the screen, health bar with it.
+- decision: a row's `FlyingHeight` lifts its art that many game units up the screen, health bar with it, while the API's `air` holds. So `RoyalHog_EV1_Grounded`, whose row inherits 4000, sits on the ground once the battle lands it.
 - source:
     - table: `FlyingHeight`, 25 rows, 1500 to 4000
+    - crforge: presentation-api/src/main/java/org/crforge/presentation/EntityFrame.java, `air`
+    - crforge: core/src/main/java/org/crforge/core/battle/unit/WorldEntity.java, `layerAir`
     - libg: CRRL `sprite-animation-placement-scale`: placement lifts by height z (older client; re-derive)
 - version: 16.635.3
 - method: chosen. The unit relation to the client's projection is not derived.

@@ -120,8 +120,6 @@ final class Scene {
     private static final class Unit {
       final Facing facing;
 
-      final int directions;
-
       final int firstTick;
 
       /** A per-entity shift of the walk, so that a group does not step in unison. */
@@ -132,7 +130,6 @@ final class Scene {
       int stateTick;
 
       Unit(int directions, int firstTick, SplittableRandom random) {
-        this.directions = directions;
         this.firstTick = firstTick;
         facing = new Facing(directions);
         runPhaseTicks = random.nextInt(RUN_PHASE_TICKS);
@@ -191,14 +188,15 @@ final class Scene {
       units.putAll(kept);
     }
 
+    /**
+     * How many directions a side's art has: its token with the most. A row with a timeline only has
+     * one, as its turn comes from its frames.
+     */
     private int directions(Roster.Row row, int side) {
-      Roster.ClipSet clips = clips(row, side == bottomSide);
-      int[] idle = clips.tokens().get(IDLE);
-      if (idle != null) {
-        return idle.length;
-      }
-      // A row with a timeline only: its turn comes from its frames, not from directional clips.
-      return 1;
+      return clips(row, side == bottomSide).tokens().values().stream()
+          .mapToInt(digits -> digits.length)
+          .max()
+          .orElse(1);
     }
 
     private static Roster.ClipSet clips(Roster.Row row, boolean blue) {
@@ -244,8 +242,7 @@ final class Scene {
 
     /** How far above the ground an entity's art shows, in game units. */
     int lift(EntityFrame entity) {
-      Roster.Row row = row(entity);
-      return row == null ? 0 : row.flyingHeight();
+      return entity.air() ? row(entity).flyingHeight() : 0;
     }
 
     /** An entity's sprites at a tick, at a point, each with its paint group. */
@@ -298,7 +295,7 @@ final class Scene {
       ScArt art = library.art(row.sc());
       float scale = GAME_UNITS_PER_CLIP_UNIT * row.scalePercent() / 100f;
       float alpha = entity.hidden() ? HIDDEN_ALPHA : 1f;
-      int lift = row.flyingHeight();
+      int lift = lift(entity);
       if (entity.state() == EntityState.FOLLOWING_REMOVED
           || entity.state() == EntityState.FOLLOWING_REMOVED_BUILDING) {
         return null;
@@ -353,11 +350,9 @@ final class Scene {
         int lift,
         float alpha) {
       int[] digits = clips.tokens().get(token);
-      // A token with fewer directions than the idle clips takes the nearest of its own.
-      int index =
-          unit.directions <= 1
-              ? 0
-              : unit.facing.clip() * (digits.length - 1) / (unit.directions - 1);
+      // A digit is a direction's number: a token with fewer stops at its last (docs/parity/README.md,
+      // facing).
+      int index = Math.min(unit.facing.clip(), digits.length - 1);
       String name = export + "_" + token + "_" + digits[index];
       ScArt.Clip clip = art.export(name);
       int inState = tick - unit.stateTick;

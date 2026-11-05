@@ -121,6 +121,7 @@ public final class RosterSheet extends ApplicationAdapter {
             default -> EntityKind.AREA_EFFECT;
           };
       boolean unit = entityKind == EntityKind.TROOP || entityKind == EntityKind.BUILDING;
+      boolean air = rows.get(name).path("flyingHeight").asInt() > 0;
       for (Pose pose : unit ? UNIT_POSES : OTHER_POSES) {
         // A one-shot effect may have ended by a late tick, or not yet begun by an early one.
         boolean drew = false;
@@ -133,7 +134,7 @@ public final class RosterSheet extends ApplicationAdapter {
           target.begin();
           plugin.present(context);
           for (int tick = 0; tick < ticks; tick++) {
-            plugin.tick(frame(tick, name, entityKind, pose));
+            plugin.tick(frame(tick, name, entityKind, air, pose));
           }
           Gdx.gl.glClearColor(0, 0, 0, 1);
           Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
@@ -185,12 +186,12 @@ public final class RosterSheet extends ApplicationAdapter {
     return true;
   }
 
-  private static TickFrame frame(int tick, String name, EntityKind kind, Pose pose) {
+  private static TickFrame frame(int tick, String name, EntityKind kind, boolean air, Pose pose) {
     int aim = kind == EntityKind.PROJECTILE ? 100 : 0;
     boolean area = kind == EntityKind.AREA_EFFECT;
     EntityFrame entity =
         new EntityFrame(
-            1, kind, pose.side, name, ARENA / 2, ARENA / 4, area ? 2000 : 500, 0, 0, 0, 0, false,
+            1, kind, pose.side, name, ARENA / 2, ARENA / 4, area ? 2000 : 500, 0, 0, 0, 0, air,
             false, pose.state, false, false, false, 0, 0, pose.headingX, pose.headingY, aim, aim);
     return new TickFrame(tick, tick * 50, false, -1, List.of(entity));
   }
