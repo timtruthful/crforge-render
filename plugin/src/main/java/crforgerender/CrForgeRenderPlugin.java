@@ -104,18 +104,21 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
 
   @Override
   public void present(PresentContext context) {
+    if (latest != null && context.bottomSide() != viewBottomSide) {
+      units.tick(latest, context.bottomSide());
+    }
     viewBottomSide = context.bottomSide();
     if (latest == null) {
       return;
-    }
-    if (renderer == null) {
-      renderer = new SceneRenderer(library);
     }
     Scene scene = Scene.of(previous, latest, clock.alpha(), units, context.bottomSide());
     if (sceneListener != null) {
       sceneListener.accept(scene.text());
     }
     if (paintTick == null || paintTick.test(scene.tick())) {
+      if (renderer == null) {
+        renderer = new SceneRenderer(library);
+      }
       renderer.paint(scene, battle.arenaWidthUnits(), battle.arenaHeightUnits());
     }
   }

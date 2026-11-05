@@ -8,9 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.StringJoiner;
+import org.crforge.presentation.BattleStart;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.PresentContext;
 import org.crforge.presentation.PresentationPlugin;
 import org.crforge.presentation.TickFrame;
 import org.junit.jupiter.api.DisplayName;
@@ -104,6 +106,14 @@ class SceneTest {
 
   private static Scene.Sprite first(TickFrame before, TickFrame after, float alpha, Scene.Units units) {
     return Scene.of(before, after, alpha, units, 0).items().get(0).sprite();
+  }
+
+  private static Scene.Sprite spriteOf(Scene scene, String row) {
+    return scene.items().stream()
+        .map(Scene.Item::sprite)
+        .filter(sprite -> sprite != null && sprite.row().equals(row))
+        .findFirst()
+        .orElseThrow();
   }
 
   /** A row whose art is {@code d} for side 0 and {@code e} for side 1, with each token's digit count. */
@@ -316,6 +326,76 @@ class SceneTest {
     Scene.Units bottomOne = units();
     bottomOne.tick(frame, 1);
     assertThat(Scene.of(null, frame, 1f, bottomOne, 1).items().get(0).sprite().angle()).isEqualTo(225f);
+  }
+
+  @Test
+  @DisplayName("the same tick told in the other view: the other side's art, turned, on the same clocks")
+  void sameTickInTheOtherView() {
+    Scene.Units units = units();
+    TickFrame earlier = tick(2, unit(7, 0, 1000, 2000, EntityState.STANDING));
+    TickFrame frame =
+        tick(
+            4,
+            unit(7, 0, 1000, 2000, EntityState.STANDING),
+            entity(9, EntityKind.PROJECTILE, "Arrow", 1, 4000, 20000, EntityState.NONE, 5000, 19000));
+    units.tick(earlier, 0);
+    units.tick(frame, 0);
+    Scene before = Scene.of(earlier, frame, 1f, units, 0);
+    assertThat(spriteOf(before, "Archer").clip()).isEqualTo("u_idle1_1");
+    assertThat(spriteOf(before, "Arrow").angle()).isEqualTo(45f);
+
+    units.tick(frame, 1);
+    Scene after = Scene.of(earlier, frame, 1f, units, 1);
+    assertThat(spriteOf(after, "Archer").clip()).isEqualTo("u_enemy_idle1_1");
+    assertThat(spriteOf(after, "Arrow").angle()).isEqualTo(225f);
+    assertThat(spriteOf(after, "Archer").timeMs()).isEqualTo(spriteOf(before, "Archer").timeMs());
+    assertThat(spriteOf(after, "Arrow").timeMs()).isEqualTo(spriteOf(before, "Arrow").timeMs());
+
+    Scene.Units turning = directional(Map.of("idle1", 18), Map.of("idle1", 18));
+    EntityFrame right =
+        new EntityFrame(
+            7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 0, 0, false, false,
+            EntityState.STANDING, false, false, false, 0, 0, 100, 0, 0, 0, 0);
+    TickFrame later = tick(Facing.CHANGE_LIMIT_TICKS, right);
+    turning.tick(tick(0, right), 0);
+    turning.tick(later, 0);
+    Scene.Sprite ownView = Scene.of(null, later, 1f, turning, 0).items().get(0).sprite();
+    assertThat(ownView.clip()).isEqualTo("d_idle1_10");
+    assertThat(ownView.mirrored()).isFalse();
+    turning.tick(later, 1);
+    Scene.Sprite otherView = Scene.of(null, later, 1f, turning, 1).items().get(0).sprite();
+    assertThat(otherView.clip()).isEqualTo("e_idle1_9");
+    assertThat(otherView.mirrored()).isTrue();
+  }
+
+  @Test
+  @DisplayName("flipping the view with no tick told shows the latest tick for the new view")
+  void flipWhilePaused() {
+    // The test classpath holds the plugin's resources only when a bake ran; skip the claim otherwise.
+    org.junit.jupiter.api.Assumptions.assumeTrue(
+        CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "roster.json") != null);
+    List<String> scenes = new ArrayList<>();
+    CrForgeRenderPlugin.offline(null, scenes::add, tick -> false);
+    try {
+      CrForgeRenderPlugin plugin = new CrForgeRenderPlugin();
+      plugin.battleStarted(new BattleStart(18000, 32000, 0));
+      PresentContext sideZero = new PresentContext(0, 0, 720, 1280, 0);
+      plugin.present(sideZero);
+      plugin.tick(
+          tick(
+              0,
+              unit(7, 0, 3000, 5000, EntityState.STANDING),
+              entity(
+                  9, EntityKind.PROJECTILE, "ArcherArrow", 1, 4000, 20000, EntityState.NONE, 5000,
+                  19000)));
+      plugin.present(sideZero);
+      plugin.present(new PresentContext(0, 0, 720, 1280, 1));
+      assertThat(scenes).hasSize(2);
+      assertThat(scenes.get(0)).contains("clip=archer1_idle1_").contains("angle=45.0");
+      assertThat(scenes.get(1)).contains("clip=archer1_enemy_idle1_").contains("angle=225.0");
+    } finally {
+      CrForgeRenderPlugin.offline(null, null);
+    }
   }
 
   @Test
