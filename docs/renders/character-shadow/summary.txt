@@ -1,4 +1,4 @@
-shadows.png: left, a P.E.K.K.A's upside-down leaning silhouette; middle, a Baby Dragon's upright shadow on the ground, merging with the P.E.K.K.A's without darkening; right, a Hog Rider and a building. Crops of traces/roster-battle.json, ticks 400 and 639, at twice size, on the stand-in ground.
+shadows.png: left, a P.E.K.K.A's upside-down leaning silhouette; middle, a Baby Dragon's upright shadow on the ground, merging with the P.E.K.K.A's without darkening; right, a Wizard and a Tesla. Crops of traces/roster-battle.json, ticks 400 and 639, at twice size, on the stand-in ground.
 Offscreen harness, llvmpipe. Battle with the plugin = battle alone, every tick of the duel, the battle and all 25 sweep replays.
 archer-duel scenes sha256 2338f1d394379d4a7b94cd940f880ea314f0fe5ace1125a37ba16d59ac0fd8f1
 roster-battle scenes sha256 5c11b671a9cefdbf45460b7504dbc37a579c1181b61957c4fcd19ffd27082758
