@@ -537,11 +537,9 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | IceGolemiteDeathArea | AREA_EFFECT | 15 | names no art (particle emitters or nothing) |
 | IceSpiritsAOE_EV1 | AREA_EFFECT | 122 | names no art (particle emitters or nothing) |
 | KingProjectile | PROJECTILE | 6509 | not reached by a 2D form: a 3D form, or a tower's |
-| KingTower | TOWER | 182648 | towers are not in this increment |
 | MegaKnightAppear | PROJECTILE | 24 | names no art |
 | MegaKnight_EV1_appear | PROJECTILE | 24 | names no art |
 | MightyMinerExplosion | AREA_EFFECT | 8 | names no art (particle emitters or nothing) |
-| PrincessTower | TOWER | 292129 | towers are not in this increment |
 | RageBarbarianDummyForSpawn | AREA_EFFECT | 36 | names no art (particle emitters or nothing) |
 | RageBarbarianEvoDummyForSpawn | AREA_EFFECT | 12 | names no art (particle emitters or nothing) |
 | RageDamage | AREA_EFFECT | 23 | names no art (particle emitters or nothing) |
