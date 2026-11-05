@@ -921,9 +921,9 @@ def arena_art(rows, apk, load_sc, gaps):
                 gaps.append({"row": location["Name"], "clip": name, "why": "%s is not played" % column})
         if row.get("Visibility") not in ("", None, "Always"):
             gaps.append({"row": location["Name"], "clip": name, "why": "shown at all times, not by Visibility"})
-        placed.append(
-            {"name": name, "sc": row["FileName"][3:-3], "export": row["ExportName"], "layer": row["Layer"], "x": x, "y": y}
-        )
+        if row["Layer"] != "Object":
+            raise Refused("%s: a deco on the %s layer, which the renderer does not paint" % (name, row["Layer"]))
+        placed.append({"name": name, "sc": row["FileName"][3:-3], "export": row["ExportName"], "x": x, "y": y})
     for column in ("OverlaySC", "CloudFileName", "CrowdEffects", "WalkEffect", "LoopingEffect", "ChainedSWF"):
         if location.get(column):
             gaps.append({"row": location["Name"], "clip": column, "why": "the location's column is not drawn"})

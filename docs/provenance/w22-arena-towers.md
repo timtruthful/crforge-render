@@ -17,10 +17,11 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
 - notes: tracked as `arena-choice`. The other 32 Ladder arenas are tracked as `arena-themes`.
 
 ### arena-layout: where the location's art goes
-- decision: `locations.csv` `FileName` names a location file, whose `FileName` section is the ground's file and export and whose `Objects` section lists decos with their points. Each deco is a `decos.csv` row. Points are game units with y down from the arena's far edge. In a view, the location does not turn: `(x, y)` is `(x, 32000 - y)` of the arena with side 0 at the bottom, and `(18000 - x, y)` with side 1. A blank coordinate is 0.
+- decision: `locations.csv` `FileName` names a location file, whose `FileName` section is the ground's file and export and whose `Objects` section lists decos with their points. Each deco is a `decos.csv` row. Points are game units with y down from the arena's far edge. In a view, the location does not turn: `(x, y)` is `(x, 32000 - y)` of the arena with side 0 at the bottom, and `(18000 - x, y)` with side 1. A blank coordinate is 0. Each export holds its one frame, and its children run on the tick clock, `tick * 50` ms, so that the river moves the same way in any run of a trace.
 - source:
     - table: `csv_logic/locations.csv`:`FileName`; `locations/goblin_arena.csv`; `csv_logic/decos.csv`:`FileName`, `ExportName`, `Layer`
     - findings: CRRL `arena-art-location-layers`, `arena-art-location-y-down`, confirmed on this package by `Grassland_bush1`'s four points at the river's ends
+    - asset: `sc/level_goblin_arena.sc` `goblin_bgr`: one frame, with looping children on slots 84 to 93, read from the bake
 - version: 16.635.3
 - method: parsed in `read_location`; composed and looked at on the fitted grid.
 - confidence: Known for the tables. Believed for a blank coordinate (`goblin_tree4`, once) and for the location staying upright in side 1's view, which follows from its blue and red stands being tied to the screen rather than a side (no client read).
@@ -38,13 +39,13 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
 - notes: tracked as `camera`. The two factors differ, so a game unit is longer across than along. Sprites hold their shape: only positions take the difference, and with them lifts, bars and stand-ins, as all go through the one projection. So a part fitted to a radius (`roster-area-effects`) reaches 0.839 of it across and 1.036 along, and an angle worked out in game units (`w22-facing`, `roster-projectile-pose`, `king-tower`) can be up to about 6 degrees off its path on screen. Both are recorded, not corrected, as the client's camera was not read.
 
 ### arena-layers: paint order
-- decision: ground, then the `Base` and `Ground` decos, then the ruins, then the ground effects; then the `Object` decos among what walks, by depth, ties to the deco; then what flies; then `Above` parts and decos; then bars.
+- decision: ground, then the ruins, then the ground effects; then the decos among what walks, by depth, ties to the deco; then what flies; then `Above` parts; then bars. All 278 decos of this location are on the `Object` layer, and `arena_art` refuses any other, so a later arena cannot be mis-ordered silently: of `decos.csv`'s rows, 186 are on `Above`, `Ground` or `Base`, and none is placed here.
 - source:
     - table: `csv_logic/decos.csv`:`Layer`
     - findings: W-16's layer table (`docs/findings/effects-composition.md`, "Layers")
 - version: 16.635.3; `libg` 16.402.20
 - method: W-16's order, with the depth sort the renderer already holds for entities.
-- confidence: Known for the layers' order; Believed for depth within `Object`, W-16's G1. `SortValue` is not read: no deco of this location sets one.
+- confidence: Known for the groups' order; Believed for depth among decos, W-16's G1. `SortValue` is not read: no deco of this location sets one.
 - notes: tracked as `z-order`.
 
 ### tower-art: the towers' clips

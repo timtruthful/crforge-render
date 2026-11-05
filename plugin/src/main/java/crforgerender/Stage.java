@@ -11,7 +11,7 @@ import org.crforge.presentation.EntityState;
 import org.crforge.presentation.TickFrame;
 
 /**
- * The arena a battle stands in: the location's art, which never moves, and the towers, kept from
+ * The arena a battle stands in: the location's art, which stays in its place, and the towers, kept from
  * tick to tick from what the ticks tell. Everything here is a pure function of the ticks told and
  * the view: docs/parity/README.md says what each part rests on.
  */
@@ -208,8 +208,9 @@ final class Stage {
     return null;
   }
 
-  private Scene.Sprite still(int id, int side, String row, String sc, String export, float x, float y, int lift) {
-    return new Scene.Sprite(id, side, row, sc, export, 0, false, x, y, lift, SCALE, 0, 0, 1f, false);
+  /** Art that holds its one frame: only its children move, on the battle's clock. */
+  private Scene.Sprite still(int id, int side, String row, String sc, String export, float x, float y, int tick) {
+    return new Scene.Sprite(id, side, row, sc, export, 0, false, x, y, 0, SCALE, 0, tick * ClipClock.TICK_MS, 1f, false);
   }
 
   /** The arena's x of a point of the location, as this view has it. */
@@ -222,46 +223,31 @@ final class Stage {
     return view == 0 ? Arena.LENGTH - y : y;
   }
 
-  private Scene.Sprite deco(Arena.Deco deco, int index, int view) {
-    return still(decoId(index), view, deco.layer(), deco.sc(), deco.export(), arenaX(deco.x(), view), arenaY(deco.y(), view), 0);
+  private Scene.Sprite deco(Arena.Deco deco, int index, int view, int tick) {
+    return still(decoId(index), view, arena.location, deco.sc(), deco.export(), arenaX(deco.x(), view), arenaY(deco.y(), view), tick);
   }
 
-  /** What lies under everything: the ground, the Base and Ground layers, then the ruins. */
-  List<Scene.Sprite> under(int view) {
+  /** What lies under everything: the ground, then the ruins. */
+  List<Scene.Sprite> under(int view, int tick) {
     List<Scene.Sprite> sprites = new ArrayList<>();
-    sprites.add(deco(arena.ground, arena.decos.size(), view));
-    addLayer(sprites, "Base", view);
-    addLayer(sprites, "Ground", view);
+    sprites.add(deco(arena.ground, arena.decos.size(), view, tick));
     for (Known ruin : ruins) {
       Arena.Ruin art = arena.towers.get(ruin.name).ruin();
       if (art != null) {
-        sprites.add(still(ruin.id, ruin.side, ruin.name, art.sc(), art.export(), ruin.x, ruin.y, 0));
+        sprites.add(still(ruin.id, ruin.side, ruin.name, art.sc(), art.export(), ruin.x, ruin.y, tick));
       }
     }
     return sprites;
   }
 
-  private void addLayer(List<Scene.Sprite> sprites, String layer, int view) {
-    for (int i = 0; i < arena.decos.size(); i++) {
-      if (arena.decos.get(i).layer().equals(layer)) {
-        sprites.add(deco(arena.decos.get(i), i, view));
-      }
-    }
-  }
-
-  /** The Object layer, further from the viewer first, with ties in the location's order. */
-  List<Scene.Sprite> objects(int view) {
+  /** The decos, further from the viewer first, with ties in the location's order. */
+  List<Scene.Sprite> decos(int view, int tick) {
     List<Scene.Sprite> sprites = new ArrayList<>();
-    addLayer(sprites, "Object", view);
+    for (int i = 0; i < arena.decos.size(); i++) {
+      sprites.add(deco(arena.decos.get(i), i, view, tick));
+    }
     sprites.sort(
         Comparator.comparingDouble(sprite -> view == 0 ? -sprite.y() : sprite.y()));
-    return sprites;
-  }
-
-  /** The Above layer. */
-  List<Scene.Sprite> above(int view) {
-    List<Scene.Sprite> sprites = new ArrayList<>();
-    addLayer(sprites, "Above", view);
     return sprites;
   }
 
@@ -276,13 +262,13 @@ final class Stage {
             ? new Scene.Sprite(
                 entity.id(), entity.side(), entity.name(), row.sc(), export, kingFrame(entity, row, tick), false, x, y,
                 0, SCALE, 0, kingTimeMs(entity, tick), 1f, true)
-            : still(entity.id(), entity.side(), entity.name(), row.sc(), export, x, y, 0));
+            : still(entity.id(), entity.side(), entity.name(), row.sc(), export, x, y, tick));
     if (row.troop() != null) {
       sprites.add(troopSprite(entity, row, tick, x, y, blue));
     }
     String top = blue ? row.blueTop() : row.redTop();
     if (top != null) {
-      sprites.add(still(entity.id(), entity.side(), entity.name(), row.sc(), top, x, y, 0));
+      sprites.add(still(entity.id(), entity.side(), entity.name(), row.sc(), top, x, y, tick));
     }
     return sprites;
   }

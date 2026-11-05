@@ -16,7 +16,7 @@ class StageTest {
   /** A tower with its named children, a troop's idle and attack, and still art. */
   private static final String SC =
       """
-      {"exports":{"base":1,"top":1,"ruin":1,"ground":1,"rock":1,"stand":1,
+      {"exports":{"base":1,"top":1,"ruin":1,"ground":8,"rock":8,
         "king_b":2,"king_r":2,"ruler_b":1,"ruler_r":1,
         "t_idle1_1":1,"t_idle1_2":1,"t_attack1_1":3,"t_attack1_2":3},
        "matrices":[1,0,0,1,0,0],"colors":[255,255,255,255,0,0,0],
@@ -34,17 +34,17 @@ class StageTest {
           "frames":[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]},
         "5":{"fps":30,"labels":{},"children":[],"blend":[],"frames":[[]]},
         "6":{"fps":30,"labels":{},"children":[],"blend":[],"frames":[[],[],[],[],[],[],[],[]]},
-        "7":{"fps":24,"labels":{},"children":[],"blend":[],"frames":[[],[],[],[],[],[]]}}}
+        "7":{"fps":24,"labels":{},"children":[],"blend":[],"frames":[[],[],[],[],[],[]]},
+        "8":{"fps":24,"labels":{},"children":[9],"blend":[0],"frames":[[0,0,0]]},
+        "9":{"fps":20,"labels":{},"children":[],"blend":[],"frames":[[],[],[],[]]}}}
       """;
 
   private static final String ARENA =
       """
       {"arena":"A","location":"L","ground":{"sc":"s","export":"ground"},
        "decos":[
-        {"name":"r","sc":"s","export":"rock","layer":"Object","x":100,"y":1000},
-        {"name":"r","sc":"s","export":"rock","layer":"Object","x":200,"y":31000},
-        {"name":"g","sc":"s","export":"stand","layer":"Ground","x":300,"y":5},
-        {"name":"a","sc":"s","export":"stand","layer":"Above","x":400,"y":6}],
+        {"name":"r","sc":"s","export":"rock","x":100,"y":1000},
+        {"name":"r","sc":"s","export":"rock","x":200,"y":31000}],
        "towers":{
         "PrincessTower":{"sc":"s","blue":"base","red":"base","blueTop":"top","redTop":"top",
           "hitSpeedMs":800,"loadTimeMs":0,
@@ -119,17 +119,39 @@ class StageTest {
   }
 
   @Test
-  @DisplayName("the ground paints first, then the Ground layer; the Above layer is over all that walks")
-  void layers() {
-    Scene scene = scene(frame(0, princess(1, 0), princess(2, 0), king(100, false, 0, 0)), 0);
-    List<Scene.Sprite> sprites = sprites(scene);
-    assertThat(sprites.get(0).clip()).isEqualTo("ground");
-    assertThat(sprites.get(1).id()).isEqualTo(Stage.decoId(2));
-    assertThat(sprites.get(sprites.size() - 1).id()).isEqualTo(Stage.decoId(3));
+  @DisplayName("the ground paints first, then a ruin, then the decos")
+  void paintOrder() {
+    scene(frame(0, princess(1, 0)), 0);
+    List<Scene.Sprite> sprites = sprites(scene(frame(1), 0));
+    assertThat(sprites).extracting(Scene.Sprite::clip).containsExactly("ground", "ruin", "rock", "rock");
   }
 
   @Test
-  @DisplayName("the Object layer goes among the towers by depth, and a view turned round turns it")
+  @DisplayName("what holds one frame runs its children on the tick clock, in either view, and its text says so")
+  void locationChildrenRun() {
+    Scene at3 = scene(frame(3, princess(1, 0)), 0);
+    List<Scene.Sprite> location = sprites(at3).stream().filter(sprite -> sprite.id() < 0).toList();
+    assertThat(location).hasSize(3).allMatch(sprite -> sprite.frame() == 0 && sprite.timeMs() == 150);
+    // 150 ms at 20 fps over 4 frames.
+    assertThat(location).allMatch(sprite -> childFrame(sprite, 0) == 3);
+    assertThat(at3.text()).contains("\nd0 150\n", "\nd1 150\n", "\nd2 150\n");
+
+    Scene at5 = scene(frame(5, princess(1, 0)), 1);
+    assertThat(sprites(at5).stream().filter(sprite -> sprite.id() < 0)).allMatch(sprite -> childFrame(sprite, 0) == 1);
+    assertThat(at5.text()).contains("\nd0 250\n");
+
+    // A tower's parts and a ruin hold their frame on the same clock.
+    assertThat(sprites(at3).stream().filter(sprite -> sprite.clip().equals("base") || sprite.clip().equals("top")))
+        .hasSize(2)
+        .allMatch(sprite -> sprite.timeMs() == 150);
+    Scene gone = scene(frame(6), 0);
+    assertThat(sprites(gone).stream().filter(sprite -> sprite.clip().equals("ruin")))
+        .hasSize(1)
+        .allMatch(sprite -> sprite.timeMs() == 300);
+  }
+
+  @Test
+  @DisplayName("the decos go among the towers by depth, and a view turned round turns them")
   void depth() {
     TickFrame frame = frame(0, princess(1, 0), princess(2, 1));
     List<Integer> ids = sprites(scene(frame, 0)).stream().map(Scene.Sprite::id).toList();
@@ -355,7 +377,7 @@ class StageTest {
   void text() {
     String text = scene(frame(0, princess(1, 0)), 0).text();
     assertThat(text).startsWith("scene tick=0 bottom=0 location=L\n");
-    assertThat(text).contains("\nd4\n", "\nd2\n").doesNotContain("id=-");
+    assertThat(text).contains("\nd2 0\n", "\nd0 0\n").doesNotContain("id=-");
   }
 
   @Test
