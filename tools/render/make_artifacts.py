@@ -70,7 +70,10 @@ def sheet(cells, columns, cell_size):
 
 def crop_around(image, x, y, half=90):
     """A square of the 720x1280 frame around a point in game units, with side 0 at the bottom."""
-    px, py = x * 720 / 18000, 1280 - y * 1280 / 32000 - 25
+    # The renderer's camera at this size: SceneRenderer's art units, with the arena in the middle.
+    pixels_per_art = 720 / (20000 * 0.0298)
+    px = 360 + (x - 9000) * 0.0298 * pixels_per_art
+    py = 640 - (y - 16000) * 0.024125 * pixels_per_art - 20
     box = (int(px - half), int(py - half), int(px + half), int(py + half))
     return image.crop(box)
 

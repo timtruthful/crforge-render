@@ -72,6 +72,16 @@ tasks.register<JavaExec>("renderBattle") {
     renders("traces/roster-battle.json", "traces/roster-battle.scenes.sha256", "render-battle")
 }
 
+// Renders any replay with the gates on, writing only some ticks' frames, and takes its scene hash as
+// given: -Pcrforge.trace=<replay>, -Pcrforge.ticks=100-120,400-440. For looking, not a golden.
+tasks.register<JavaExec>("renderTrace") {
+    group = "application"
+    description = "Renders one replay's chosen ticks to PNG frames (needs a GL context and `bake`)."
+    renders((findProperty("crforge.trace") as String?) ?: "traces/roster-battle.json", "build/render-trace.scenes.sha256", "render-trace")
+    systemProperty("crforgerender.updateGolden", "true")
+    (findProperty("crforge.ticks") as String?)?.let { systemProperty("crforgerender.ticks", it) }
+}
+
 // Plays every sweep battle with the gates on, and reports what the scenes showed.
 tasks.register<JavaExec>("rosterSweep") {
     group = "application"

@@ -13,7 +13,7 @@ there would inflate it again for every read) and never runs anything from it. Fr
 Writes under <out>:
 
   roster.json         every row a 2D form reaches, with what the plugin needs to choose its clips
-  arena.json          one arena's ground and decos, and the towers' art (docs/parity/arena-towers.md)
+  arena.json          one arena's ground and decos, and the towers' art (docs/parity/README.md)
   sc/<file>.json      a file's exports, clips, shapes, matrices and colours, only what the roster uses
   sc/<file>_<n>.png   its atlases
   manifest.json       versions, every source's hash, every output's hash, and what was not baked
@@ -103,7 +103,7 @@ CLIP_TOKEN = re.compile(
 )
 AEO_EFFECT_COLUMNS = ("ScaledEffect", "LoopingEffect", "OneShotEffect")
 # The one arena baked, by its arenas.csv row: the first with a PvP location. The API tells no arena
-# (docs/parity/arena-towers.md, arena-choice).
+# (docs/parity/README.md, arena-choice).
 ARENA_ROW = "Arena1"
 TOWER_ROWS = ("PrincessTower", "KingTower")
 # The King's art, which no row names: strings of libg's swap of the tower's king_dummy child (CRRL
@@ -873,7 +873,7 @@ def read_location(text):
     """A location file's ground and its objects: (sc, export), [(name, x, y)] in the file's order.
 
     The file holds sections named in its first column. A coordinate left blank is 0, as a blank
-    number is in the other tables (Believed: docs/parity/arena-towers.md, arena-layout).
+    number is in the other tables (Believed: docs/parity/README.md, arena-layout).
     """
     section, name, ground, objects = None, None, None, []
     for line in csv.reader(io.StringIO(text)):
