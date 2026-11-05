@@ -1,6 +1,6 @@
 # W-22 step 4, part 1: the 2D Ladder roster
 
-Client 16.635.7, data 16.635.3, crforge fork `a6bf6f4f`. Sources are in [`../provenance/w22-roster.md`](../provenance/w22-roster.md), gaps in [`../parity/README.md`](../parity/README.md), and every form and row in [`../parity/roster-2d.md`](../parity/roster-2d.md).
+Client 16.635.7, data 16.635.3, crforge fork `b2c663a9`. Sources are in [`../provenance/w22-roster.md`](../provenance/w22-roster.md), gaps in [`../parity/README.md`](../parity/README.md), and every form and row in [`../parity/roster-2d.md`](../parity/roster-2d.md).
 
 ## Answer
 
@@ -52,11 +52,11 @@ Not run: a GPU driver, any speed but 1x in a window, step back, restart.
 
 ## What the API needs next
 
-Adding to [the first slice's list](first-slice-render.md#what-the-api-needs-next). The fork was not changed.
+Adding to [the first slice's list](first-slice-render.md#what-the-api-needs-next). This increment did not change the fork.
 
 | Need | Why | Today's workaround |
 |---|---|---|
-| A projectile's height, already deferred | An arc shows flat on the ground: Fireball, Rocket, Goblin Barrel | Drawn at ground position |
+| Nothing more for a projectile's height: the fork now exposes it (`EntityFrame.height`), and this renderer does not read it yet | An arc shows flat on the ground: Fireball, Rocket, Goblin Barrel | Drawn at ground position |
 | The attack sequence index and period | 14 rows have a second attack clip | `attack1` always |
 | Effect moments: death, hit, projectile | Effects can't be fired without them (W-16 G2, W-05 G6) | Not played |
 | A character's height in a jump | `JUMPING` shows no rise | None |

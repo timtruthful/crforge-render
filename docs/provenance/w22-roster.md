@@ -1,6 +1,6 @@
 # Provenance: W-22 step 4 part 1, the 2D roster
 
-Findings: [`../findings/roster-2d.md`](../findings/roster-2d.md). Gaps: [`../parity/README.md`](../parity/README.md), and per form and row [`../parity/roster-2d.md`](../parity/roster-2d.md). Asset hashes are in [`tools/bake/roster.lock.json`](../../tools/bake/roster.lock.json), the first 16 hex digits of each file's sha256 inside `split_3.apk`. crforge paths are at fork commit `a6bf6f4f4a54212dc10ed70ee4b3fa0b00c8085c`. `libg` entries inherit W-05's limit: read on client 16.402.20 only.
+Findings: [`../findings/roster-2d.md`](../findings/roster-2d.md). Gaps: [`../parity/README.md`](../parity/README.md), and per form and row [`../parity/roster-2d.md`](../parity/roster-2d.md). Asset hashes are in [`tools/bake/roster.lock.json`](../../tools/bake/roster.lock.json), the first 16 hex digits of each file's sha256 inside `split_3.apk`. crforge paths are at fork commit `b2c663a9e9022a6b6c16caee068d367bcb6e784b`. `libg` entries inherit W-05's limit: read on client 16.402.20 only.
 
 Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). Its `w22-bake` is replaced by `roster-bake`: `bake_unit.py` and `archer.lock.json` are gone.
 
@@ -29,12 +29,12 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - notes: `.sctx` names come from the `.sc`'s own texture table, not from W-11's file name match. Colour order is the schema's `ColorTransform`: multiply red, green, blue, alpha, then add red, green, blue.
 
 ### roster-clips: which clip a row shows
-- decision: `<export>_<token>_<direction>` by state: moving `run1`, attacking `attack1`, deploying `deploy1`, dashing `dash1`, jumping `jump1`, casting or following up an ability `ability1`, else `idle1`. A row lacking a token falls back: dash and jump to `run1`, the rest to `idle1`. A row with no directional clips shows its one timeline.
+- decision: `<export>_<token>_<direction>` by state: moving `run1`, attacking `attack1`, deploying `deploy1`, dashing `dash1`, jumping `jump1`, casting or following up an ability `ability1`, else `idle1`, which is also what a unit shows while a hook pulls it. A row lacking a token falls back: dash and jump to `run1`, the rest to `idle1`. A row with no directional clips shows its one timeline.
 - source:
     - libg: W-05's clip selection and slot table
     - findings: W-06's clip tokens on this build: `dash`, `jump`, `reborn`
     - asset: the exports of each row's `.sc`, counted in `roster.json`
-    - crforge: presentation-api/src/main/java/org/crforge/presentation/EntityState.java
+    - crforge: presentation-api/src/main/java/org/crforge/presentation/EntityState.java; core/src/main/java/org/crforge/core/battle/projectile/ProjectileFlight.java, the only setter of `FOLLOWING_REMOVED` and its building form
 - version: 16.635.3; `libg` 16.402.20
 - method: mapped by each state's meaning; the sweep records the clips reached.
 - confidence: Known for moving, attacking and idle; Believed for the others. Only `deploy1` falling back to idle is from the client; the other fallbacks are this renderer's choice, tracked as `state-clips`.
@@ -78,11 +78,11 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - confidence: Believed. Approximated, see `timeline-turn`.
 
 ### roster-projectile-pose: how a projectile is turned
-- decision: its export turned from where it is towards the aim, the point the API says the flight ends at, or, once there, to its last move. `use360Frames` rows take a frame by that angle instead of turning, but those clips have no in-plane turn: their frames hold the art upright and change only its height, so `SpearGoblinProjectile`, `SpearGoblinGiantProjectile`, `RocketSpell` and `GoblinMachineRocketProjectile` draw upright or foreshortened off the vertical. `Cannon_EV1_barrage_projectile`'s export has its length along y, not +x, so it leans off its flight. No height.
+- decision: its export turned from where it is towards the aim, the point the API says the flight ends at, or, once there, to its last move. `use360Frames` rows take a frame by that angle instead of turning, but those clips have no in-plane turn: their frames hold the art upright and change only its height, so `SpearGoblinProjectile`, `SpearGoblinGiantProjectile`, `RocketSpell` and `GoblinMachineRocketProjectile` draw upright or foreshortened off the vertical. `Cannon_EV1_barrage_projectile`'s export has its length along y, not +x; in a battle it falls straight down onto one point, so it draws upright, and it leans only on the sheet's made-up aim. No height: the fork's API exposes a projectile's `height` since `b2c663a9`, and this renderer does not read it yet.
 - source:
-    - asset: exports point along +x (CRRL `sprite-animation-projectile-heading`, seen again on the sheet), save `Cannon_EV1_barrage_projectile`, 77 wide by 342 tall. `projectile_spear_360`, `projectile_rocket` and `projectile_goblin_rocket` keep their long axis on y at the frames measured in the bake
+    - asset: exports point along +x (CRRL `sprite-animation-projectile-heading`, seen again on the sheet), save `Cannon_EV1_barrage_projectile`, 77 wide by 342 tall, which only the sheet's made-up aim turns. `projectile_spear_360`, `projectile_rocket` and `projectile_goblin_rocket` keep their long axis on y at the frames measured in the bake
     - table: `use360Frames`, 12 rows; `ExportName`, `RedExportName`
-    - crforge: presentation-api/src/main/java/org/crforge/presentation/EntityFrame.java, `aimX`, `aimY`; core/src/main/java/org/crforge/core/battle/projectile/ProjectileEntity.java, "Where the flight ends", and its facing, `aimX - x`
+    - crforge: presentation-api/src/main/java/org/crforge/presentation/EntityFrame.java, `aimX`, `aimY`; core/src/main/java/org/crforge/core/battle/projectile/ProjectileEntity.java, "Where the flight ends", and its facing, `aimX - x`; core/src/main/java/org/crforge/core/battle/unit/BattleWorld.java, `cannonBomb`, the barrage shell's only launch, through `dropOnto`
 - version: 16.635.3
 - method: chosen. CRRL's `sprite-animation-projectile-pose` is unknown, and the client's rule was not read.
 - confidence: Believed.

@@ -296,10 +296,6 @@ final class Scene {
       float scale = GAME_UNITS_PER_CLIP_UNIT * row.scalePercent() / 100f;
       float alpha = entity.hidden() ? HIDDEN_ALPHA : 1f;
       int lift = lift(entity);
-      if (entity.state() == EntityState.FOLLOWING_REMOVED
-          || entity.state() == EntityState.FOLLOWING_REMOVED_BUILDING) {
-        return null;
-      }
       String token = token(entity, clips);
       if (token != null) {
         return tokenSprite(row, unit, entity, tick, x, y, clips, export, token, art, scale, lift, alpha);

@@ -163,7 +163,7 @@ public final class RosterSheet extends ApplicationAdapter {
     plugin.battleStarted(new BattleStart(ARENA, ARENA, 0));
     target.begin();
     plugin.present(context);
-    plugin.tick(new TickFrame(0, 0, false, -1, List.of()));
+    plugin.tick(tickFrame(0, List.of()));
     Gdx.gl.glClearColor(0, 0, 0, 1);
     Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
     plugin.present(context);
@@ -193,7 +193,11 @@ public final class RosterSheet extends ApplicationAdapter {
         new EntityFrame(
             1, kind, pose.side, name, ARENA / 2, ARENA / 4, area ? 2000 : 500, 0, 0, 0, 0, air,
             false, pose.state, false, false, false, 0, 0, pose.headingX, pose.headingY,
-            projectile ? ARENA / 2 + 100 : 0, projectile ? ARENA / 4 + 100 : 0);
-    return new TickFrame(tick, tick * 50, false, -1, List.of(entity));
+            projectile ? ARENA / 2 + 100 : 0, projectile ? ARENA / 4 + 100 : 0, 0);
+    return tickFrame(tick, List.of(entity));
+  }
+
+  private static TickFrame tickFrame(int tick, List<EntityFrame> entities) {
+    return new TickFrame(tick, tick * 50, false, -1, entities, false, 0, List.of(), 0, 0, 0, 0, 0);
   }
 }

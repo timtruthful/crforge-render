@@ -80,7 +80,7 @@ class SceneTest {
       int id, EntityKind kind, String name, int side, int x, int y, EntityState state, int aimX, int aimY) {
     return new EntityFrame(
         id, kind, side, name, x, y, 500, 50, 100, 0, 0, false, false, state, false, false, false, 0,
-        0, 0, 100, aimX, aimY);
+        0, 0, 100, aimX, aimY, 0);
   }
 
   private static EntityFrame unit(int id, int side, int x, int y, EntityState state) {
@@ -90,11 +90,12 @@ class SceneTest {
   private static EntityFrame tower(int id) {
     return new EntityFrame(
         id, EntityKind.TOWER, 0, "PrincessTower", 3500, 6500, 1000, 100, 100, 0, 0, false, false,
-        EntityState.NONE, false, false, false, 0, 0, 0, 0, 0, 0);
+        EntityState.NONE, false, false, false, 0, 0, 0, 0, 0, 0, 0);
   }
 
   private static TickFrame tick(int tick, EntityFrame... entities) {
-    return new TickFrame(tick, tick * 50, false, -1, List.of(entities));
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0);
   }
 
   private static Scene.Units units() {
@@ -136,7 +137,7 @@ class SceneTest {
             0,
             new EntityFrame(
                 7, EntityKind.TROOP, side, "Archer", 0, 0, 500, 50, 100, 0, 0, false, false, state,
-                false, false, false, 0, 0, headingX, headingY, 0, 0));
+                false, false, false, 0, 0, headingX, headingY, 0, 0, 0));
     units.tick(tick(0), 0);
     units.tick(frame, 0);
     return first(null, frame, 1f, units).clip();
@@ -258,6 +259,26 @@ class SceneTest {
       frames[run] = first(null, frame, 1f, units).frame();
     }
     assertThat(frames[0]).isEqualTo(frames[1]);
+  }
+
+  @Test
+  @DisplayName("a unit a hook pulls stays on screen: its idle art, at its live place and heading")
+  void pulledUnitDraws() {
+    for (EntityState pulled :
+        List.of(EntityState.FOLLOWING_REMOVED, EntityState.FOLLOWING_REMOVED_BUILDING)) {
+      Scene.Units units = units();
+      TickFrame before = tick(1, unit(7, 0, 1000, 2000, pulled));
+      TickFrame after = tick(2, unit(7, 0, 1100, 2200, pulled));
+      units.tick(before, 0);
+      units.tick(after, 0);
+      Scene.Sprite sprite = first(before, after, 0.5f, units);
+      assertThat(sprite.clip()).isEqualTo("u_idle1_1");
+      assertThat(sprite.x()).isEqualTo(1050f);
+      assertThat(sprite.y()).isEqualTo(2100f);
+      Scene.Units turning = directional(Map.of("idle1", 18), Map.of("idle1", 18));
+      assertThat(clipOf(turning, 0, pulled, 100, 0)).isEqualTo("d_idle1_10");
+      assertThat(clipOf(turning, 0, pulled, 0, -100)).isEqualTo("d_idle1_18");
+    }
   }
 
   @Test
@@ -402,7 +423,7 @@ class SceneTest {
     EntityFrame shielded =
         new EntityFrame(
             7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 10, 10, false, false,
-            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0);
+            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0);
     TickFrame frame = tick(0, shielded);
     units.tick(frame, 0);
     List<Scene.Item> items = Scene.of(null, frame, 1f, units, 0).items();
@@ -423,7 +444,7 @@ class SceneTest {
               0,
               new EntityFrame(
                   7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 0, 0, air, false,
-                  EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0));
+                  EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0));
       units.tick(frame, 0);
       List<Scene.Item> items = Scene.of(null, frame, 1f, units, 0).items();
       int lift = air ? 3000 : 0;
