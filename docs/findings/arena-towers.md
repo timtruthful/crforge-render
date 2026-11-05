@@ -19,7 +19,7 @@ All on software GL (llvmpipe), against the battle itself. `tools/render/make_are
 | A tower's arrow against its troop's clip, committed battle | 44 of 44 are told on a tick a troop on their side shows `action_frame` ([`tower-alignment.txt`](../renders/w22-arena-towers/tower-alignment.txt)) | Known |
 | The same, Archer duel | 6 of 6 | Known |
 | A tower's fall, committed battle | The ruin is down on tick 1212, the tick the battle's frame stops telling the tower ([`tower-moments.txt`](../renders/w22-arena-towers/tower-moments.txt)) | Known |
-| The King's derived wake against the battle | The King wakes on tick 1212, and its first shot is told on tick 1292. The turret's aim is held for the 70 ticks the battle's own code gives from the condition to the King's first visit, then turns on tick 1283, as the target told changes on that tick | Known for these ticks; one battle |
+| The King's derived wake against the battle | The King wakes on tick 1212, and its first shot is told on tick 1292. The target told changes on tick 1283: the battle's own code gives 70 ticks from seeing the condition to the King's first visit, and it sees a lost tower a tick after the frame tells it. The turret's aim waits those 71 ticks. The damage case's offset was not measured | Known for these ticks; one battle |
 | What the sweep showed | `PrincessTower`, `KingTower` and `TowerPrincess` in all their clips, and both ruins. `Cannoneer` and its kin are not in the sweep | Known |
 
 ## What was found
@@ -30,7 +30,7 @@ All on software GL (llvmpipe), against the battle itself. `tools/render/make_are
 
 **The King is three parts.** `KingTower_blue` holds a child named `turret`, 36 frames sweeping a half turn from up through right to down, and a child named `king_dummy`, empty, that the client replaces with `King_blue` from `sc/chr_king.sc`. `KingTower_red` holds them in the other order, so the cannon is drawn over the red King and under the blue one. `idle`, `start` and `stop` are shared by the tower and the King: 97 frames at 30 fps, against the row's 3300 ms of activating.
 
-**A sleeping King still tells a target.** On its first two ticks the King is visited and takes one, and the frame goes on telling it through its sleep and wake. On the committed battle, that is the far princess tower. So a target told is not yet a target looked at.
+**A sleeping King still tells a target.** On its first two ticks the King is visited and takes one, and the frame goes on telling it through its sleep and wake. On the committed battle its angle is that of the far princess tower (Believed: the scene holds the turret's frame, not the target). So a target told is not yet a target looked at.
 
 **The battle keeps a dead king tower in its list,** so a tower with no hit points counts as fallen, whether it is told or not.
 
