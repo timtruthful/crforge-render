@@ -1,0 +1,251 @@
+package crforgerender.effects;
+
+import crforgerender.effects.EffectTable.Clip;
+import crforgerender.effects.EffectTable.Emitter;
+import java.util.SplittableRandom;
+
+/**
+ * One particle, stepped by the client's rule (16.402.20 libg, docs/findings/effects.md, "Particles").
+ * Its position is in the client's scene units, 500 game units each, relative to where its emitter
+ * stood when it spawned, with y running down the screen.
+ */
+final class Particle {
+
+  /** Game units a scene unit covers: the client's placement scales logic by 0.002. */
+  static final float GAME_UNITS = 500f;
+
+  private static final int INERTIA_STEP_MS = 16;
+
+  /** Below this the client has no floor: only NoBounce rows land, as read (the name misleads). */
+  private static final float NO_FLOOR = -1_000_000f;
+
+  private static final float BOUNCE = 0.65f;
+
+  /** The client's pixels a scene unit covers, in which ParticleStartXYAreaRadius is scaled. */
+  private static final float AREA_X = 15f;
+
+  private static final float AREA_Y = 12f;
+
+  private final Emitter emitter;
+
+  final Clip clip;
+
+  private final int life;
+
+  private final float baseScale;
+
+  private final float rotateSpeed;
+
+  private final float gravity;
+
+  private final float floor;
+
+  private final float turn;
+
+  private float dirX;
+
+  private float dirY;
+
+  private float speed;
+
+  private float velocityZ;
+
+  float x;
+
+  float y;
+
+  float z;
+
+  private float startZ;
+
+  float lastX;
+
+  float lastY;
+
+  float lastZ;
+
+  private int flightMs;
+
+  private int age;
+
+  private int carry;
+
+  private float rotated;
+
+  /** Where its emitter stood at its spawn, in game units. */
+  final float baseX;
+
+  final float baseY;
+
+  Particle(
+      Emitter emitter,
+      SplittableRandom random,
+      int index,
+      float scale,
+      float parentAngle,
+      float baseX,
+      float baseY) {
+    this.emitter = emitter;
+    this.baseX = baseX;
+    this.baseY = baseY;
+    clip = emitter.clips().get(draw(random, emitter.clips().size()));
+    float angle = angle(emitter, random, index) + parentAngle;
+    turn = emitter.is("RotateToDirection") ? angle : 0;
+    double radians = StrictMath.toRadians(angle);
+    float cos = (float) StrictMath.cos(radians);
+    float sin = (float) StrictMath.sin(radians);
+    int minSpeed = emitter.get("ParticleMinSpeed");
+    speed = (int) (minSpeed + draw(random, emitter.get("ParticleMaxSpeed") - minSpeed) * scale);
+    int minZ = emitter.get("ParticleMinVelocityZ");
+    velocityZ = (minZ + draw(random, emitter.get("ParticleMaxVelocityZ") - minZ)) * 0.1f;
+    gravity = emitter.get("ParticleGravity") * 0.0001f;
+    int minRadius = emitter.get("ParticleMinRadius");
+    float radius = (minRadius + draw(random, emitter.get("ParticleMaxRadius") - minRadius)) / 2f;
+    float startX = emitter.get("ParticleStartX") * 0.1f;
+    float startY = 0;
+    int area = emitter.get("ParticleStartXYAreaRadius");
+    if (area > 0 && emitter.get("AngularSpeed") < 1) {
+      double around = StrictMath.toRadians(draw(random, 360));
+      float reach = draw(random, area) * 0.002f;
+      startX += (float) StrictMath.sin(around) * AREA_X * reach;
+      startY -= (float) StrictMath.cos(around) * AREA_Y * reach;
+    }
+    x = startX + radius * cos;
+    y = startY + radius * sin;
+    z = emitter.get("ParticleStartZ") * 0.1f;
+    startZ = z;
+    dirX = emitter.is("InverseSpeed") ? -cos : cos;
+    dirY = emitter.is("InverseSpeed") ? -sin : sin;
+    floor = emitter.is("NoBounce") ? 0 : NO_FLOOR;
+    int random_scale = emitter.get("RandomScale");
+    baseScale = 1f + (random_scale > 0 ? (draw(random, 2 * random_scale) - random_scale) * 0.01f : 0);
+    int rotateMin = emitter.get("RotateMinSpeed");
+    rotateSpeed = (rotateMin + (emitter.get("RotateMaxSpeed") - rotateMin) * draw(random, 100) / 100) * 0.01f;
+    int minLife = emitter.get("ParticleMinLife");
+    life = minLife + draw(random, emitter.get("ParticleMaxLife") - minLife);
+    lastX = x;
+    lastY = y;
+    lastZ = z;
+  }
+
+  private static float angle(Emitter emitter, SplittableRandom random, int index) {
+    int min = emitter.get("ParticleMinAngle");
+    int range = emitter.get("ParticleMaxAngle") - min;
+    if (emitter.is("ParticleRandomAngle")) {
+      return min + draw(random, range);
+    }
+    int count = Math.max(1, emitter.get("ParticleCount"));
+    int even = Math.max(1, range);
+    return min + (index * even / count) % even;
+  }
+
+  /** The client's draw from a range: 0 for an empty one. */
+  static int draw(SplittableRandom random, int range) {
+    return range > 0 ? random.nextInt(range) : 0;
+  }
+
+  /** Advances by a tick's time. @return whether it has lived out its life */
+  boolean step(int ms) {
+    lastX = x;
+    lastY = y;
+    lastZ = z;
+    if (emitter.get("Inertia") == 0) {
+      return fixedStep(ms);
+    }
+    // The client's fixed steps for an Inertia row, with the remainder carried.
+    carry += ms;
+    while (carry >= INERTIA_STEP_MS) {
+      if (fixedStep(INERTIA_STEP_MS)) {
+        return true;
+      }
+      carry -= INERTIA_STEP_MS;
+    }
+    return false;
+  }
+
+  private boolean fixedStep(int ms) {
+    flightMs += ms;
+    float t = Math.max(flightMs, 0);
+    speed -= emitter.get("Inertia") * ms * 0.001f;
+    if (speed >= 0) {
+      x += speed * dirX * ms * 0.0001f;
+      y += speed * dirY * ms * 0.0001f;
+    } else {
+      speed = 0;
+    }
+    float before = z;
+    z = startZ + (velocityZ + gravity * (t / 2f)) * t * 0.001f;
+    if (z < floor) {
+      z = floor;
+    }
+    if (z <= floor && floor < before) {
+      startZ = floor;
+      flightMs = 0;
+      if (emitter.is("StopOnBounce")) {
+        dirX = 0;
+        dirY = 0;
+        velocityZ = 0;
+        speed = 0;
+      } else {
+        dirX *= BOUNCE;
+        dirY *= BOUNCE;
+        velocityZ *= BOUNCE;
+      }
+    }
+    if (Math.abs(rotateSpeed) > 0.05f) {
+      rotated += rotateSpeed;
+    }
+    age += ms;
+    return life <= age;
+  }
+
+  /** Its size at this age, as a share of the art's: emitterScale is the effect's and component's. */
+  float scale(float emitterScale) {
+    int start = emitter.get("StartScale");
+    int end = emitter.get("EndScale");
+    if (start == 0 && end == 0) {
+      return baseScale;
+    }
+    float share = life == 0 ? 0 : (float) age * (end - start) / life;
+    return baseScale * 0.01f * emitterScale * (share + start);
+  }
+
+  /** How opaque it is at this age. */
+  float alpha() {
+    int fadeIn = emitter.get("FadeInDuration");
+    float alpha = age < fadeIn ? (float) age / fadeIn : 1f;
+    int fadeOut = emitter.get("FadeOutDuration");
+    if (fadeOut > 0) {
+      int from = life - fadeOut;
+      int into = age - from;
+      if (into != 0 && from <= age) {
+        alpha *= 1f - (float) into / fadeOut;
+      }
+    }
+    return Math.clamp(alpha, 0f, 1f);
+  }
+
+  float angle() {
+    return turn + rotated;
+  }
+
+  int ageMs() {
+    return age;
+  }
+
+  /**
+   * Its clip's frame: a playing clip at its own rate, and any other spread over the particle's life,
+   * so that its last frame comes as it dies.
+   */
+  int frame(ClipFacts clips) {
+    int frames = clips.frames(clip.sc(), clip.export());
+    int fps = clips.fps(clip.sc(), clip.export());
+    if (emitter.is("LoopParticleClip")) {
+      return (int) ((long) age * fps / 1000 % frames);
+    }
+    if (emitter.is("PlayParticleClipOnce")) {
+      return (int) Math.min(frames - 1L, (long) age * fps / 1000);
+    }
+    return life == 0 ? 0 : (int) Math.min(frames - 1L, (long) age * frames / life);
+  }
+}
