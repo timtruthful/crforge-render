@@ -92,7 +92,7 @@ class StageTest {
   }
 
   private static TickFrame frame(int tick, EntityFrame... entities) {
-    return new TickFrame(tick, tick * 50, false, -1, List.of(entities));
+    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0);
   }
 
   private Scene scene(TickFrame frame, int view) {
@@ -259,6 +259,17 @@ class StageTest {
     // With nothing to look at, it holds.
     assertThat(scene(frame(74, king(99, false, 0, 0), a, b), 0).pose(9)).isEqualTo(left);
     assertThat(scene(frame(75, king(99, false, 0, 0), a, b), 0).text()).contains("9 KingPose[");
+  }
+
+  @Test
+  @DisplayName("a view turned round with no tick told turns the troop's facing, and back again")
+  void flip() {
+    TickFrame frame = frame(0, princess(1, 0));
+    assertThat(clips(scene(frame, 0), 1)).contains("t_idle1_1");
+    stage.flipView(1);
+    assertThat(clips(Scene.of(null, frame, 1f, units, stage, 1), 1)).contains("t_idle1_2");
+    stage.flipView(0);
+    assertThat(clips(Scene.of(null, frame, 1f, units, stage, 0), 1)).contains("t_idle1_1");
   }
 
   @Test

@@ -165,6 +165,15 @@ final class Stage {
     }
   }
 
+  /**
+   * Takes a change of view with no tick told. Each troop's facing turns half a turn from what it
+   * shows, as a unit's does. A turret's aim is kept in the arena's terms, so it needs nothing.
+   */
+  void flipView(int viewBottomSide) {
+    bottomSide = viewBottomSide;
+    troops.values().forEach(state -> state.facing.halfTurn());
+  }
+
   private void troop(EntityFrame entity, Arena.Troop troop, int tick) {
     TroopState state = troops.get(entity.id());
     boolean blue = entity.side() == bottomSide;
