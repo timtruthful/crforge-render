@@ -43,6 +43,10 @@ interface ArtLibrary {
       return HudData.parse(new String(resource(ROOT + "hud.json"), StandardCharsets.UTF_8));
     }
 
+    static Arena arena() {
+      return Arena.parse(new String(resource(ROOT + "arena.json"), StandardCharsets.UTF_8));
+    }
+
     @Override
     public ScArt art(String sc) {
       ScArt art = held.get(sc);

@@ -31,11 +31,15 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
 
   private Roster roster;
 
+  private Arena arena;
+
   private final ArtLibrary library = new ArtLibrary.Baked();
 
   private SceneRenderer renderer;
 
   private Scene.Units units;
+
+  private Stage stage;
 
   private HudData hudData;
 
@@ -97,6 +101,15 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     }
     this.battle = battle;
     units = new Scene.Units(roster, library);
+    // The location's art is laid out for the standard arena; any other shows the stand-in ground.
+    if (battle.arenaWidthUnits() == Arena.WIDTH && battle.arenaHeightUnits() == Arena.LENGTH) {
+      if (arena == null) {
+        arena = ArtLibrary.Baked.arena();
+      }
+      stage = new Stage(arena, library);
+    } else {
+      stage = null;
+    }
     huds = new Hud.Tracker();
     hud = null;
     previous = null;
@@ -108,6 +121,9 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     previous = latest;
     latest = frame;
     units.tick(frame, viewBottomSide);
+    if (stage != null) {
+      stage.tick(frame, viewBottomSide);
+    }
     hud = huds.of(frame, viewBottomSide);
     clock.ticked();
   }
@@ -116,13 +132,16 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   public void present(PresentContext context) {
     if (latest != null && context.bottomSide() != viewBottomSide) {
       units.flipView(context.bottomSide());
+      if (stage != null) {
+        stage.flipView();
+      }
       hud = huds.of(latest, context.bottomSide());
     }
     viewBottomSide = context.bottomSide();
     if (latest == null) {
       return;
     }
-    Scene scene = Scene.of(previous, latest, clock.alpha(), units, context.bottomSide());
+    Scene scene = Scene.of(previous, latest, clock.alpha(), units, stage, context.bottomSide());
     if (sceneListener != null) {
       sceneListener.accept(hud == null ? scene.text() : scene.text() + hud.text());
     }
