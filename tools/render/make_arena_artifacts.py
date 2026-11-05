@@ -100,7 +100,7 @@ def main():
         report.write("\n".join(moments) + "\n")
     print("\n".join(moments))
 
-    frame(root, min(towers)).save(os.path.join(out, "arena.png"), optimize=True)
+    frame(root, min(towers)).quantize(128, dither=Image.NONE).save(os.path.join(out, "arena.png"), optimize=True)
     if fall is not None:
         ticks = [t for t in range(fall - 6, fall + 18, 2) if t in towers]
         sheet([(frame(root, t), "tick %d" % t) for t in ticks], 6, (180, 320)).save(
