@@ -17,6 +17,9 @@ final class Facing {
 
   private boolean mirrored;
 
+  /** Whether the rule has chosen the mirror yet: only a direction off straight up and down does. */
+  private boolean mirrorChosen;
+
   private int lastChangeTick;
 
   Facing(int directions) {
@@ -54,14 +57,29 @@ final class Facing {
     } else if (bucket < directions) {
       wanted = bucket;
       wantedMirror = false;
+      mirrorChosen = true;
     } else {
       wanted = directions - 1 - bucket % directions;
       wantedMirror = true;
+      mirrorChosen = true;
     }
     if (wanted != clip || wantedMirror != mirrored) {
       clip = wanted;
       mirrored = wantedMirror;
       lastChangeTick = tick;
+    }
+  }
+
+  /**
+   * Shows what is shown from the view half a turn round, which is what the rule reaches there: bucket
+   * {@code i} becomes {@code i + N}, so clip {@code k} becomes {@code N - 1 - k} and a chosen mirror
+   * inverts. A view is not a change of direction, so the limit neither holds this nor restarts for
+   * it, and twice is no change at all.
+   */
+  void halfTurn() {
+    clip = directions - 1 - clip;
+    if (mirrorChosen) {
+      mirrored = !mirrored;
     }
   }
 

@@ -189,6 +189,15 @@ final class Scene {
     }
 
     /**
+     * Takes a change of view with no tick told. Each unit's facing turns half a turn from what it
+     * shows, not from its heading, so flipping back returns the same picture.
+     */
+    void flipView(int viewBottomSide) {
+      bottomSide = viewBottomSide;
+      units.values().forEach(unit -> unit.facing.halfTurn());
+    }
+
+    /**
      * How many directions a side's art has: its token with the most. A row with a timeline only has
      * one, as its turn comes from its frames.
      */

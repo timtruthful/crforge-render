@@ -153,6 +153,35 @@ class SceneTest {
     return first(null, frame, 1f, units).clip();
   }
 
+  /** A unit of side 0 standing with a heading. */
+  private static EntityFrame heading(int id, int headingX, int headingY) {
+    return new EntityFrame(
+        id, EntityKind.TROOP, 0, "Archer", 1000 * id, 5000, 500, 50, 100, 0, 0, false, false,
+        EntityState.STANDING, false, false, false, 0, 0, headingX, headingY, 0, 0, 0);
+  }
+
+  /**
+   * Ticks to the right on tick 20: unit 7 settled there since tick 0, unit 8 changed there on tick
+   * 20, and unit 9 changed there on tick 15 and held there by the limit, as it now heads left.
+   */
+  private static List<TickFrame> limitTicks() {
+    return List.of(
+        tick(0, heading(7, 100, 0), heading(8, 0, 100), heading(9, 0, 100)),
+        tick(15, heading(7, 100, 0), heading(8, 0, 100), heading(9, 100, 0)),
+        tick(20, heading(7, 100, 0), heading(8, 100, 0), heading(9, -100, 0)));
+  }
+
+  private static void assertShows(Scene scene, int id, String clip, boolean mirrored) {
+    Scene.Sprite sprite =
+        scene.items().stream()
+            .map(Scene.Item::sprite)
+            .filter(item -> item != null && item.id() == id)
+            .findFirst()
+            .orElseThrow();
+    assertThat(sprite.clip()).as("unit %d's clip", id).isEqualTo(clip);
+    assertThat(sprite.mirrored()).as("unit %d's mirror", id).isEqualTo(mirrored);
+  }
+
   @Test
   @DisplayName("a refresh tweens between the two ticks, and ends exactly on the latest")
   void tween() {
@@ -329,7 +358,7 @@ class SceneTest {
   }
 
   @Test
-  @DisplayName("the same tick told in the other view: the other side's art, turned, on the same clocks")
+  @DisplayName("the view flipped on a tick: the other side's art, turned, on the same clocks")
   void sameTickInTheOtherView() {
     Scene.Units units = units();
     TickFrame earlier = tick(2, unit(7, 0, 1000, 2000, EntityState.STANDING));
@@ -344,9 +373,10 @@ class SceneTest {
     assertThat(spriteOf(before, "Archer").clip()).isEqualTo("u_idle1_1");
     assertThat(spriteOf(before, "Arrow").angle()).isEqualTo(45f);
 
-    units.tick(frame, 1);
+    units.flipView(1);
     Scene after = Scene.of(earlier, frame, 1f, units, 1);
     assertThat(spriteOf(after, "Archer").clip()).isEqualTo("u_enemy_idle1_1");
+    assertThat(spriteOf(after, "Archer").mirrored()).isFalse();
     assertThat(spriteOf(after, "Arrow").angle()).isEqualTo(225f);
     assertThat(spriteOf(after, "Archer").timeMs()).isEqualTo(spriteOf(before, "Archer").timeMs());
     assertThat(spriteOf(after, "Arrow").timeMs()).isEqualTo(spriteOf(before, "Arrow").timeMs());
@@ -362,7 +392,7 @@ class SceneTest {
     Scene.Sprite ownView = Scene.of(null, later, 1f, turning, 0).items().get(0).sprite();
     assertThat(ownView.clip()).isEqualTo("d_idle1_10");
     assertThat(ownView.mirrored()).isFalse();
-    turning.tick(later, 1);
+    turning.flipView(1);
     Scene.Sprite otherView = Scene.of(null, later, 1f, turning, 1).items().get(0).sprite();
     assertThat(otherView.clip()).isEqualTo("e_idle1_9");
     assertThat(otherView.mirrored()).isTrue();
@@ -393,6 +423,90 @@ class SceneTest {
       assertThat(scenes).hasSize(2);
       assertThat(scenes.get(0)).contains("clip=archer1_idle1_").contains("angle=45.0");
       assertThat(scenes.get(1)).contains("clip=archer1_enemy_idle1_").contains("angle=225.0");
+    } finally {
+      CrForgeRenderPlugin.offline(null, null);
+    }
+  }
+
+  @Test
+  @DisplayName("one flip turns what each unit shows, whatever its limit is doing, and two return the same text")
+  void flipThereAndBack() {
+    Scene.Units units = directional(Map.of("idle1", 18), Map.of("idle1", 18));
+    limitTicks().forEach(frame -> units.tick(frame, 0));
+    TickFrame latest = limitTicks().get(2);
+    Scene before = Scene.of(null, latest, 1f, units, 0);
+    for (int id : new int[] {7, 8, 9}) {
+      assertShows(before, id, "d_idle1_10", false);
+    }
+
+    units.flipView(1);
+    Scene flipped = Scene.of(null, latest, 1f, units, 1);
+    for (int id : new int[] {7, 8, 9}) {
+      assertShows(flipped, id, "e_idle1_9", true);
+    }
+
+    units.flipView(0);
+    assertThat(Scene.of(null, latest, 1f, units, 0).text()).isEqualTo(before.text());
+  }
+
+  @Test
+  @DisplayName("a flip leaves the limit alone: later ticks change when they would have with no flip")
+  void flipLeavesTheLimit() {
+    Scene.Units units = directional(Map.of("idle1", 18), Map.of("idle1", 18));
+    limitTicks().forEach(frame -> units.tick(frame, 0));
+    units.flipView(1);
+
+    TickFrame next = tick(21, heading(7, -100, 0), heading(8, -100, 0), heading(9, -100, 0));
+    units.tick(next, 1);
+    Scene scene = Scene.of(null, next, 1f, units, 1);
+    assertShows(scene, 7, "e_idle1_10", false);
+    assertShows(scene, 8, "e_idle1_9", true);
+    assertShows(scene, 9, "e_idle1_9", true);
+
+    TickFrame fifteenPlusLimit =
+        tick(25, heading(7, -100, 0), heading(8, -100, 0), heading(9, -100, 0));
+    units.tick(fifteenPlusLimit, 1);
+    scene = Scene.of(null, fifteenPlusLimit, 1f, units, 1);
+    assertShows(scene, 8, "e_idle1_9", true);
+    assertShows(scene, 9, "e_idle1_10", false);
+
+    TickFrame twentyPlusLimit =
+        tick(30, heading(7, -100, 0), heading(8, -100, 0), heading(9, -100, 0));
+    units.tick(twentyPlusLimit, 1);
+    assertShows(Scene.of(null, twentyPlusLimit, 1f, units, 1), 8, "e_idle1_10", false);
+  }
+
+  @Test
+  @DisplayName("flipping the view there and back with no tick told returns the same scene")
+  void flipTwiceWhilePaused() {
+    // The test classpath holds the plugin's resources only when a bake ran; skip the claim otherwise.
+    org.junit.jupiter.api.Assumptions.assumeTrue(
+        CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "roster.json") != null);
+    List<String> scenes = new ArrayList<>();
+    SubTickClock still =
+        new SubTickClock() {
+          @Override
+          public void ticked() {}
+
+          @Override
+          public float alpha() {
+            return 1f;
+          }
+        };
+    CrForgeRenderPlugin.offline(still, scenes::add, tick -> false);
+    try {
+      CrForgeRenderPlugin plugin = new CrForgeRenderPlugin();
+      plugin.battleStarted(new BattleStart(18000, 32000, 0));
+      PresentContext sideZero = new PresentContext(0, 0, 720, 1280, 0);
+      PresentContext sideOne = new PresentContext(0, 0, 720, 1280, 1);
+      plugin.present(sideZero);
+      limitTicks().forEach(plugin::tick);
+      plugin.present(sideZero);
+      plugin.present(sideOne);
+      plugin.present(sideZero);
+      assertThat(scenes).hasSize(3);
+      assertThat(scenes.get(1)).isNotEqualTo(scenes.get(0));
+      assertThat(scenes.get(2)).isEqualTo(scenes.get(0));
     } finally {
       CrForgeRenderPlugin.offline(null, null);
     }

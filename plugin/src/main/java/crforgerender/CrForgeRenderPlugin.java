@@ -105,7 +105,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   @Override
   public void present(PresentContext context) {
     if (latest != null && context.bottomSide() != viewBottomSide) {
-      units.tick(latest, context.bottomSide());
+      units.flipView(context.bottomSide());
     }
     viewBottomSide = context.bottomSide();
     if (latest == null) {
