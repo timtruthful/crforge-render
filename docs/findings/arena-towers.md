@@ -45,7 +45,7 @@ Fork main `b2c663a9`, on software GL (llvmpipe), with Gradle `--no-daemon`. Ever
 | `StageTest`, `SceneTest` and the bake's row rules | Pass | Known |
 | Bake | Lock gains 12 sources; none of the roster's hashes changed. It refuses a deco on any layer but `Object`, and all 278 placed here are | Known |
 | `:harness:renderSlice`, `renderBattle`, `rosterSweep` (W-20 gate 1) | Battle with the plugin equals the battle alone, every tick of all 27 traces | Known |
-| The same in a fresh JVM (gate 2) | Not yet run on these hashes | Known |
+| The same in a fresh JVM (gate 2) | Scene hashes match the committed values for the duel, the battle and the sweep. The duel's and the battle's full-run pixel hashes matched the committed summaries too | Known; one driver |
 | `:harness:rosterSheet` | 302 rows drew alone, on the stand-in ground as before: the arena shows only at the standard size | Known |
 | The Archer's `action_frame` under the new camera | 8 of 8, unchanged | Known |
 | The river on the duel's frames | 6,448 to 11,466 pixels of its band differ between ticks 0, 195, 260, 330, 355 and 640. By eye, lily pads shift and the banks ripple | Known that it moves; not compared with the client |
