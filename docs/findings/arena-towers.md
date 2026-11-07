@@ -6,7 +6,7 @@ Client 16.635.7, data 16.635.3, crforge fork `b2c663a9`. Sources are in [`../pro
 
 **On a standard arena, the placeholder ground and the default towers' squares are gone.** It now shows `PvP_goblin`'s ground and 278 decos, the default towers in each side's colours, the Princess on her tower and the King on his, all from the package's files. The Princess's attacks, the King's waking and a tower's fall to its ruin follow the ticks.
 
-**Not every placeholder is gone.** A tower's shots are still white dots, and the other tower kinds still squares: [What remains](#what-remains) lists these and the other gaps.
+**Not every placeholder is gone.** The other tower kinds are still squares: [What remains](#what-remains) lists them and the other gaps.
 
 **That is not parity.** Nothing has been compared with the real game, since no reference recording exists.
 
@@ -18,7 +18,7 @@ Each has its entry in the parity list. All of it was read from the package or th
 
 | Remains | What shows now | What is known | What is missing | Goes to | Parity entry |
 |---|---|---|---|---|---|
-| A tower's shots | White dots, at the battle's positions | `TowerPrincessProjectile` names `projectile_arrow_basic_enemy` and `KingProjectile` names `projectile_cannonball_small`, both in `sc/effects.sc`. No 2D form's walk reaches either row, and `tower_art` does not bake them | That art, here | The projectiles branch, where they are real | `tower-shots` |
+| A tower's shots | Their art, posed as any projectile | `TowerPrincessProjectile` names `projectile_arrow_basic_enemy` and `KingProjectile` names `projectile_cannonball_small`, both in `sc/effects.sc`. No 2D form's walk reaches either row; the projectile bake follows what the crown towers fire ([`projectile-pose.md`](projectile-pose.md)) | Their `HitEffect`s, `ArrowHit` and `cannon_hit` | The effects work | `tower-shots` |
 | A tower's fall | Only its ruin | `TowerExplode`, `King_player_die` and `King_enemy_die` are particle emitters and sounds, and `TowerExplode` sets `ShakeScreen`. No part of this renderer runs emitters yet | Rocks, planks, fire, smoke and the shake | The effects work | `tower-destruction` |
 | The King's attack | The King holds `stop` while the tower attacks | `KingTower`'s `ProjectileEffect` is `King_attack`: a sound and four emitters on `Above`. The `KingTower_*` and `King_*` clips label only `idle`, `start` and `stop`, so they name no attack to play | What the client does to these clips on a shot was not read | A follow-up task | `king-attack` |
 | The other tower kinds | Coloured squares with the HUD's bars, and no ruin | `Cannoneer`, `DaggerDuchess`, `ChefTower` and their kin have `BUILDING` rows, and their art is on the map by `support_cards` | Only the default pair is baked, and no committed trace holds them | A follow-up task | `tower-troops` |

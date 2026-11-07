@@ -23,7 +23,6 @@ BG = (24, 26, 30)
 FG = (235, 235, 235)
 BAD = (255, 90, 90)
 LABEL_H = 14
-TOWER_SHOTS = ("KingProjectile", "TowerPrincessProjectile")
 
 
 def frame(root, tick, refresh=3):
@@ -180,8 +179,6 @@ def summary(clips):
 def why_stand_in(name, kind, no_art, rows):
     if kind == "TOWER":
         return "a tower troop whose art is not baked (docs/parity/README.md, tower-troops)"
-    if name in TOWER_SHOTS:
-        return "a tower's shot, whose art is not baked (docs/parity/README.md, tower-shots)"
     if name in no_art:
         return no_art[name] + (" (particle emitters or nothing)" if kind == "AREA_EFFECT" else "")
     if name in rows:
