@@ -21,6 +21,7 @@ Part of the [parity list](README.md), whose states this uses. Assets and data 16
 | `footsteps` | approximated | `MoveEffect` as the run clip passes either label | On the derived phase (`run-clip-phase`). `LoopMoveEffect` rows (4) fire nothing | `effects-bake` |
 | `continuous-effect` | approximated | Runs from a unit's first tick out of deploying until it leaves. **Believed** (W-05) | Its lifetime in the client was not traced | `effects-bake` |
 | `tower-explosion` | approximated | A tower's `DeathEffect` as it leaves, without its ruin particle | The ruin is the arena's (`fm/crv-arena`, `tower-destruction`), and is absent until that lands. W-05's G8 effect on tower fall behind a flag is unknown | `effects-death` |
+| `effect-lift` | approximated | An effect shows as high as its owner's body: a projectile's height through the projection, a flyer's `FlyingHeight` the same way, at the tick | The body tweens its height between ticks and the effects hold the tick's. The Bowler's bounce above its height is not followed | `effects-hook` |
 | `effect-order` | approximated | Effects paint after entities in their group, by W-16's layer order, then firing order. `Base` to `GroundAbility` share the ground group | W-16's G1: the client's sort inside `Object`. `SortingOffset` is unread. A particle's order among others and the attached-child rule are not applied | `effects-hook` |
 
 ## From the battle's events and statuses

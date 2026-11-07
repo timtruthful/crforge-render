@@ -49,10 +49,15 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
   }
 
   /**
-   * How far above the ground an entity's body shows: a stand-in is on the ground, as the scene draws
-   * it.
+   * How far above the ground an entity's body shows, as the scene draws it: a projectile, with art or
+   * as a stand-in, at its height through the projection (main's projectile pose), at the tick, since
+   * effects step on the tick clock; a flyer by its row; a stand-in otherwise on the ground. The
+   * Bowler's bounce above its height is not followed (docs/parity/effects.md, effect-lift).
    */
   private int lift(EntityFrame entity) {
+    if (entity.kind() == EntityKind.PROJECTILE) {
+      return Projection.lift(entity.height());
+    }
     return units.hasArt(entity) ? units.lift(entity) : 0;
   }
 
