@@ -45,6 +45,9 @@ final class Particle {
 
   private final float turn;
 
+  /** Whether its direction is one on the field, so that it keeps to the field over a flip of the view. */
+  final boolean field;
+
   private float dirX;
 
   private float dirY;
@@ -86,9 +89,11 @@ final class Particle {
       int index,
       float scale,
       float parentAngle,
+      boolean field,
       float baseX,
       float baseY) {
     this.emitter = emitter;
+    this.field = field;
     this.baseX = baseX;
     this.baseY = baseY;
     clipIndex = draw(random, emitter.clips().size());

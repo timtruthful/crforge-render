@@ -111,7 +111,7 @@ public final class Effects {
     }
     if (!first) {
       for (EffectRun run : runs) {
-        EntityFrame at = now.get(run.followId);
+        EntityFrame at = now.get(run.followId());
         run.follow(at, at == null ? 0 : lifts.applyAsInt(at));
         run.step(TICK_MS);
       }
@@ -251,8 +251,7 @@ public final class Effects {
     Row row = entityRow(entity);
     String effect = row == null ? null : row.columns().get("ContinuousEffect");
     if (effect != null) {
-      EffectRun run =
-          start(effect, entity, entity, entity.x(), entity.y(), entity.headingX(), entity.headingY(), Options.NONE);
+      EffectRun run = start(effect, entity, entity, entity.x(), entity.y(), 0, 0, Options.NONE);
       if (run != null) {
         lasting.computeIfAbsent(entity.id(), key -> new ArrayList<>()).add(run);
       }
@@ -277,7 +276,7 @@ public final class Effects {
 
   /**
    * A death the battle told: the dying row's effect, or a buff's override of it, at where it died
-   * (W-05's G6: the object's death routine). A tower's lasting ruin is the arena's.
+   * and at no angle (W-05's G6: the object's death routine). A tower's lasting ruin is the arena's.
    */
   private void died(DeathFrame death, Map<Integer, EntityFrame> now) {
     EntityFrame entity = now.containsKey(death.id()) ? now.get(death.id()) : known.get(death.id());
@@ -299,13 +298,14 @@ public final class Effects {
     }
     if (effect != null) {
       Options options = tower ? new Options(false, true, false, false, 0) : Options.NONE;
-      start(effect, entity, entity, death.x(), death.y(), entity.headingX(), entity.headingY(), options);
+      start(effect, entity, entity, death.x(), death.y(), 0, 0, options);
     }
   }
 
   /**
    * A strike the battle told: the attacker's damage effect, or its special one for a special hit
-   * where the row has one, at the victim and kept to it (W-05's G6: the damage packet).
+   * where the row has one, at the victim and kept to it, along the hit (W-05's G6: the damage
+   * packet).
    */
   private void struck(StrikeFrame strike, Map<Integer, EntityFrame> now) {
     EntityFrame attacker = now.containsKey(strike.attackerId()) ? now.get(strike.attackerId()) : known.get(strike.attackerId());
@@ -322,7 +322,9 @@ public final class Effects {
       effect = row.columns().get("DamageEffect");
     }
     if (effect != null) {
-      start(effect, attacker, victim, victim.x(), victim.y(), attacker.headingX(), attacker.headingY(), Options.NONE);
+      start(
+          effect, attacker, victim, victim.x(), victim.y(), victim.x() - attacker.x(), victim.y() - attacker.y(),
+          Options.NONE);
     }
   }
 
@@ -439,7 +441,8 @@ public final class Effects {
   }
 
   /**
-   * Fires a column of an entity's row at the entity.
+   * Fires a column of an entity's row at the entity, at no angle: a graphics-side spawn, whose angle
+   * was not read (docs/parity/effects.md, spawn-angle).
    *
    * @param column the effect's column
    * @param entity the entity
@@ -448,7 +451,7 @@ public final class Effects {
     Row row = entityRow(entity);
     String effect = row == null ? null : row.columns().get(column);
     if (effect != null) {
-      start(effect, entity, entity, entity.x(), entity.y(), entity.headingX(), entity.headingY(), Options.NONE);
+      start(effect, entity, entity, entity.x(), entity.y(), 0, 0, Options.NONE);
     }
   }
 
@@ -472,16 +475,6 @@ public final class Effects {
     return row != null ? row : table.row(entity.name(), "BUILDING");
   }
 
-  /** A direction on screen, in degrees clockwise from +x: scene units have y down the screen. */
-  private float screenAngle(float dx, float dy) {
-    if (dx == 0 && dy == 0) {
-      return 0;
-    }
-    double screenX = bottomSide == 0 ? dx : -dx;
-    double screenY = bottomSide == 0 ? -dy : dy;
-    return (float) StrictMath.toDegrees(StrictMath.atan2(screenY, screenX));
-  }
-
   private EffectRun start(
       String name, EntityFrame owner, EntityFrame at, float x, float y, float dx, float dy, Options options) {
     return start(name, owner, at, x, y, dx, dy, 1f, options);
@@ -489,7 +482,7 @@ public final class Effects {
 
   /**
    * Starts an effect: its side's version is its owner's, and it is placed at, and kept to, another
-   * entity. Its angle is the field direction given, on this view's screen.
+   * entity. Its spawn's angle is the field direction given, (0, 0) for none, on this view's screen.
    */
   private EffectRun start(
       String name,
@@ -506,11 +499,10 @@ public final class Effects {
       return null;
     }
     boolean blue = owner.side() == bottomSide;
-    int angleView = dx == 0 && dy == 0 ? -1 : bottomSide;
     EffectRun run =
         new EffectRun(
-            table, clips, seed(name, owner, x, y), row, blue, scale, screenAngle(dx, dy), angleView, options,
-            owner.id(), owner.side(), at.id(), x, y, lifts.applyAsInt(at));
+            table, clips, seed(name, owner, x, y), row, blue, scale, dx, dy, bottomSide, options, owner.id(),
+            owner.side(), at, x, y, lifts.applyAsInt(at));
     runs.add(run);
     firedThisTick++;
     return run;

@@ -18,8 +18,6 @@ final class EmitterRun {
 
   private final float scale;
 
-  private final float parentAngle;
-
   private final int life;
 
   private final int limit;
@@ -34,11 +32,10 @@ final class EmitterRun {
 
   final List<Particle> particles = new ArrayList<>();
 
-  EmitterRun(Emitter emitter, SplittableRandom random, float scale, float parentAngle) {
+  EmitterRun(Emitter emitter, SplittableRandom random, float scale) {
     this.emitter = emitter;
     this.random = random;
     this.scale = scale;
-    this.parentAngle = parentAngle;
     int minLife = Math.max(emitter.get("MinLife"), 1);
     life = minLife + Particle.draw(random, emitter.get("MaxLife") - minLife);
     limit = Math.min(emitter.get("ParticleCount"), MOST_LIVE);
@@ -53,26 +50,31 @@ final class EmitterRun {
     stopped = true;
   }
 
-  /** Advances by a tick's time, spawning at the position it now has, in game units. */
-  void step(int ms, float x, float y) {
+  /**
+   * Advances by a tick's time, spawning at the position it now has, in game units.
+   *
+   * @param parentAngle the angle on screen added to each new particle's own
+   * @param field whether that angle is a direction on the field
+   */
+  void step(int ms, float x, float y, float parentAngle, boolean field) {
     for (Iterator<Particle> each = particles.iterator(); each.hasNext(); ) {
       if (each.next().step(ms)) {
         each.remove();
       }
     }
-    spawn(x, y);
+    spawn(x, y, parentAngle, field);
     age += ms;
     waitMs -= ms;
   }
 
-  private void spawn(float x, float y) {
+  private void spawn(float x, float y, float parentAngle, boolean field) {
     if (stopped || age >= life || emitter.clips().isEmpty()) {
       return;
     }
     int minInterval = emitter.get("ParticleMinInterval");
     int range = emitter.get("ParticleMaxInterval") - minInterval;
     while (waitMs <= 0 && particles.size() < limit) {
-      particles.add(new Particle(emitter, random, spawned, scale, parentAngle, x, y));
+      particles.add(new Particle(emitter, random, spawned, scale, parentAngle, field, x, y));
       spawned++;
       waitMs += minInterval + Particle.draw(random, range);
     }

@@ -33,7 +33,9 @@ class EffectsTest {
         "Musketeer":{"CHARACTER":{"columns":{"ProjectileEffect":"cling"},"projectile":"Bullet"}},
         "Bomber":{"CHARACTER":{"columns":{"DeathEffect":"blast"}}},
         "Haste":{"BUFF":{"columns":{"ContinuousEffect":"pulse"},"numbers":{"LoopContinuousEffect":1}}},
-        "Heal":{"AEO":{"columns":{"OneShotEffect":"glow"}}}},
+        "Heal":{"AEO":{"columns":{"OneShotEffect":"glow"}}},
+        "Nester":{"CHARACTER":{"columns":{"DeathEffect":"nest"}}},
+        "Golem":{"CHARACTER":{"columns":{"DeathEffect":"crumble","DamageEffect":"shatter"}}}},
        "effects":{
         "die":{"parts":[{"sc":"fx","export":"die","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false,"enemy":"dieRed"},
         "dieRed":{"parts":[{"sc":"fx","export":"dieRed","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
@@ -47,13 +49,21 @@ class EffectsTest {
         "blast":{"parts":[{"sc":"fx","export":"blast","timeMs":0,"layer":"Object","scale":100},{"emitter":"spark","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false,"enemy":"blastRed"},
         "blastRed":{"parts":[{"sc":"fx","export":"blastRed","timeMs":0,"layer":"Object","scale":100},{"emitter":"spark","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "pulse":{"parts":[{"effect":"hit","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":600,"follow":false},
-        "glow":{"parts":[{"emitter":"still","timeMs":0,"layer":"Ground","scale":100}],"scale":200,"loop":false,"forcedMs":0,"follow":false}},
+        "glow":{"parts":[{"emitter":"still","timeMs":0,"layer":"Ground","scale":100}],"scale":200,"loop":false,"forcedMs":0,"follow":false},
+        "nest":{"parts":[{"effect":"inA","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false,"enemy":"nestRed"},
+        "nestRed":{"parts":[{"effect":"inB","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "inA":{"parts":[{"sc":"fx","export":"a","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "inB":{"parts":[{"sc":"fx","export":"b","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "crumble":{"parts":[{"emitter":"dust","timeMs":0,"layer":"Above","scale":100},{"emitter":"shards","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "shatter":{"parts":[{"emitter":"dust","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false}},
        "emitters":{
         "puff":{"clips":[["fx","p"]],"ParticleCount":4,"ParticleMinLife":200,"ParticleMaxLife":400,"ParticleMaxAngle":360,"ParticleRandomAngle":true,"ParticleMinSpeed":40,"ParticleMaxSpeed":70,"Inertia":100,"StartScale":100,"EndScale":200,"MinLife":1,"MaxLife":1},
         "ruin":{"clips":[["fx","ruin"]],"ParticleCount":1,"ParticleMinLife":800000,"ParticleMaxLife":800000},
-        "spark":{"clips":[["fx","spark"]],"enemy":"sparkRed","ParticleCount":3,"ParticleMinLife":2000,"ParticleMaxLife":2000,"ParticleMaxAngle":90,"ParticleRandomAngle":true,"ParticleMinSpeed":100,"ParticleMaxSpeed":100,"ParticleMinInterval":100,"ParticleMaxInterval":100,"RotateToDirection":true,"MinLife":1000,"MaxLife":1000},
-        "sparkRed":{"clips":[["fx","sparkRed"]],"ParticleCount":3,"ParticleMinLife":2000,"ParticleMaxLife":2000,"ParticleMaxAngle":90,"ParticleRandomAngle":true,"ParticleMinSpeed":100,"ParticleMaxSpeed":100,"ParticleMinInterval":100,"ParticleMaxInterval":100,"RotateToDirection":true,"MinLife":1000,"MaxLife":1000},
-        "still":{"clips":[["fx","still"]],"ParticleCount":1,"ParticleMinLife":1000,"ParticleMaxLife":1000,"MinLife":1,"MaxLife":1}}}
+        "spark":{"clips":[["fx","spark"]],"enemy":"sparkRed","ParticleCount":3,"ParticleMinLife":2000,"ParticleMaxLife":2000,"ParticleMaxAngle":90,"ParticleRandomAngle":true,"ParticleMinSpeed":100,"ParticleMaxSpeed":100,"ParticleMinInterval":100,"ParticleMaxInterval":100,"RotateToDirection":true,"ParticleAngleRelativeToParent":true,"MinLife":1000,"MaxLife":1000},
+        "sparkRed":{"clips":[["fx","sparkRed"]],"ParticleCount":3,"ParticleMinLife":2000,"ParticleMaxLife":2000,"ParticleMaxAngle":90,"ParticleRandomAngle":true,"ParticleMinSpeed":100,"ParticleMaxSpeed":100,"ParticleMinInterval":100,"ParticleMaxInterval":100,"RotateToDirection":true,"ParticleAngleRelativeToParent":true,"MinLife":1000,"MaxLife":1000},
+        "still":{"clips":[["fx","still"]],"ParticleCount":1,"ParticleMinLife":1000,"ParticleMaxLife":1000,"MinLife":1,"MaxLife":1},
+        "dust":{"clips":[["fx","dust"]],"ParticleCount":4,"ParticleMinAngle":250,"ParticleMaxAngle":290,"RotateToDirection":true,"ParticleMinLife":1000,"ParticleMaxLife":1000,"MinLife":1,"MaxLife":1},
+        "shards":{"clips":[["fx","shards"]],"ParticleCount":4,"ParticleMinAngle":250,"ParticleMaxAngle":290,"RotateToDirection":true,"ParticleAngleRelativeToParent":true,"ParticleMinLife":1000,"ParticleMaxLife":1000,"MinLife":1,"MaxLife":1}}}
       """;
 
   /** How high the tests' flying bodies show. */
@@ -328,7 +338,7 @@ class EffectsTest {
     return entity(4, EntityKind.TROOP, 0, "Bomber", 5000, 5000, EntityState.MOVING);
   }
 
-  /** A Bomber's death in side 0's view, its blast and sparks sent along its heading, to tick 3. */
+  /** A Bomber's death in side 0's view, its blast and sparks sent along its facing, to tick 3. */
   private static Effects blasted() {
     Effects effects = effects();
     effects.tick(tick(0, bomber()), 0);
@@ -364,6 +374,46 @@ class EffectsTest {
           .containsExactly(was.x(), was.y(), was.lift(), was.frame(), was.timeMs(), was.scale(), was.alpha());
       assertThat(now.angle()).isEqualTo(was.clip().equals("spark") ? was.angle() + 180 : was.angle());
     }
+  }
+
+  @Test
+  void a_flip_switches_a_nested_effect_to_the_one_the_other_version_nests_there() {
+    Effects effects = effects();
+    EntityFrame nester = entity(5, EntityKind.TROOP, 0, "Nester", 6000, 6000, EntityState.MOVING);
+    effects.tick(tick(0, nester), 0);
+    effects.tick(events(1, death(5, "Nester", 6000, 6000), List.of(), nester), 0);
+    effects.tick(tick(2, nester), 0);
+    List<Part> blue = effects.parts(0.5f, 0);
+    assertThat(blue).extracting(Part::source, Part::clip).containsExactly(tuple("inA", "a"));
+    effects.flipView(1);
+    List<Part> red = effects.parts(0.5f, 1);
+    assertThat(red).extracting(Part::source, Part::clip).containsExactly(tuple("inB", "b"));
+    assertThat(red.get(0))
+        .extracting(Part::x, Part::y, Part::frame, Part::timeMs)
+        .containsExactly(blue.get(0).x(), blue.get(0).y(), blue.get(0).frame(), blue.get(0).timeMs());
+    effects.flipView(0);
+    assertThat(effects.parts(0.5f, 0)).isEqualTo(blue);
+  }
+
+  private static List<Float> angles(Effects effects, String clip) {
+    return effects.parts(0, 0).stream().filter(part -> part.clip().equals(clip)).map(Part::angle).toList();
+  }
+
+  @Test
+  void a_particle_goes_at_its_own_angle_plus_its_spawn_s_and_its_owner_s_facing_only_where_its_row_asks() {
+    // The Golem faces (0, 1), up the field: -90 degrees on side 0's screen.
+    EntityFrame golem = entity(1, EntityKind.TROOP, 0, "Golem", 5000, 1000, EntityState.ATTACKING);
+    Effects died = effects();
+    died.tick(tick(0, golem), 0);
+    died.tick(events(1, death(1, "Golem", 5000, 1000), List.of(), golem), 0);
+    assertThat(angles(died, "dust")).containsExactly(250f, 260f, 270f, 280f);
+    assertThat(angles(died, "shards")).containsExactly(160f, 170f, 180f, 190f);
+    // A hit goes along the hit, from the Golem to its victim on its left: -180 degrees.
+    Effects hit = effects();
+    EntityFrame victim = knightOf(2, 1000, 1000);
+    hit.tick(tick(0, golem, victim), 0);
+    hit.tick(events(1, List.of(), List.of(new StrikeFrame(1, 2, false)), golem, victim), 0);
+    assertThat(angles(hit, "dust")).containsExactly(70f, 80f, 90f, 100f);
   }
 
   @Test
@@ -437,7 +487,7 @@ class EffectsTest {
              "StartScale":100,"EndScale":200,"FadeInDuration":100,"FadeOutDuration":200}}}
             """);
     Particle particle =
-        new Particle(table.emitter("e"), new java.util.SplittableRandom(1), 0, 1f, 0f, 0f, 0f);
+        new Particle(table.emitter("e"), new java.util.SplittableRandom(1), 0, 1f, 0f, false, 0f, 0f);
     assertThat(particle.step(50)).isFalse();
     // Three 16 ms steps, 2 ms carried: speed falls 1.6 a step, and x moves speed x 16 x 0.0001.
     float expected = (98.4f + 96.8f + 95.2f) * 16 * 0.0001f;

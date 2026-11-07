@@ -82,9 +82,10 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - confidence: Known for start and switch; Believed that they stop with the buff, since the destructor was not read; Believed for the top lift's scale. `MarkEffect`'s only getter caller is the preload, so its moment is open.
 
 ### effects-particles: particle motion, size, opacity and frame
-- decision: the rules in the findings' table.
+- decision: the rules in the findings' table. A particle's direction is its own angle draw plus the emitter's base angle, always, and plus its owner's facing only when the row sets `ParticleAngleRelativeToParent`: a projectile owner's own angle, else the unit's facing. The base angle is the spawn call's angle argument: 0 for a unit's death, the hit's direction for `DamageEffect`, the flight's delta for a projectile's `HitEffect` or `DeathEffect`, the attacker's heading for `ProjectileEffect`. Graphics-side spawns take 0 (`spawn-angle`).
 - source:
     - libg: emitter fields by their own accessors, anchored by the strings `ParticleMaxSpeed`, `ParticleStartZ`, `LoopParticleClip`, `PlayParticleClipOnce`, `RotateToDirection`, `FadeOutDuration`, `Inertia`, `NoBounce`, `InverseSpeed`, `RandomScale`, each named by decompiling its accessor; emitter constructor [`FUN_00930b90`], spawn [`FUN_009311e8`], particle constructor [`FUN_0092f2c0`], step [`FUN_0092fcc4`, `FUN_009306a4`], fixed steps [`FUN_0093094c`], landing [`FUN_00931d08`], world to screen [`FUN_00957ffc`]
+    - libg, the direction: the emitter constructor keeps its spawn's angle argument as the base angle at emitter `+0xd8` [`FUN_00930b90`]; the particle spawn adds the owner's facing only `if (owner != 0 && FUN_00f56d5c(row))` [`FUN_009311e8`], `FUN_00f56d5c` being the `ParticleAngleRelativeToParent` accessor; the listener's angle argument is 0 in the death routine [`FUN_0108d5c4`] and the attacker's heading at the launch [`FUN_01085244`]. Graphics-side spawns go through [`FUN_0092dcb0`], whose angle argument was not traced
     - table: `legacy_vfx/emitters.json`
 - version: 16.402.20; data 16.635.3
 - method: decompile read; `EffectsTest` holds the motion to hand-worked numbers.
