@@ -93,13 +93,14 @@ All on software GL (llvmpipe), on this machine, with Gradle `--no-daemon`, one a
 | Check | Result | Tag |
 |---|---|---|
 | Battle with the plugin against the battle alone | Equal on every tick of `roster-battle`, `archer-duel` and all 25 sweep replays, for both views where run | Known |
+| What the hashes changed for | With every effect sprite taken out, the scene text of `archer-duel` and `roster-battle` hashes to `main`'s values exactly: nothing but effects changed | Known |
 | Scene hashes | Set, then held in fresh JVMs: `archer-duel`, `roster-battle`, and the sweep | Known |
 | Bake | A second bake gave all 91 outputs identical. A changed lock was refused with nothing written | Known |
-| Bake reach | 338 rows, 634 effects, 875 emitters, 45 `.sc` files, 265 MB, no reference unresolved | Known |
-| Effects on screen in the sweep | 409 of 634, by effect name | Known |
-| Rows with a column whose effect showed, by column | `SpawnEffect` 107 of 107 characters and 11 of 11 buildings. `DeathEffect` 153 of 155 and 22 of 24. `TrailEffect` 71 of 71. `HitEffect` 78 of 86. Projectile `DeathEffect` 4 of 4. `MoveEffect` 26 of 26. `ContinuousEffect` 18 of 18. `ProjectileEffect` 19 of 22 and 4 of 4. `AttackStartEffect` 2 of 2 and 0 of 2. Area `OneShot` 16 of 18, `Looping` 9 of 11, `Scaled` 15 of 22 | Known, and loose: effects shared between rows count for each. `DamageEffect` is left out, as ranged rows share theirs with impacts, so this does not show the melee inference working for a given row |
-| Stand-ins | `Zap`, `LighningSpell`, `DarkMagicAOE` and `Vines_AeO` are not among the sweep's. 31 area effect and 6 projectile rows still are; `coverage.tsv` from `rosterSweep` lists them | Known for this sweep; why each of the four went was not checked row by row |
-| Looked at by eye | Ten ticks of `roster-battle`: `moments.png`. Nothing compared with the game | Known |
+| Bake reach | 338 rows, 637 effects, 882 emitters, 45 `.sc` files, 265 MB, no reference unresolved | Known |
+| Effects on screen in the sweep | 429 of 637, by effect name | Known |
+| Rows with a column whose effect showed, by column | `SpawnEffect` 107 of 107 characters and 11 of 11 buildings. `DeathEffect` 153 of 155 and 23 of 24. `DamageEffect` 41 of 53 and 3 of 3, `DamageEffectSpecial` 2 of 3. `TrailEffect` 71 of 71. `HitEffect` 78 of 86. Projectile `DeathEffect` 4 of 4. `MoveEffect` 26 of 26. `ContinuousEffect` 18 of 18. `ProjectileEffect` 19 of 22 and 4 of 4. `AttackStartEffect` 2 of 2 and 0 of 2. Area `OneShot` 16 of 18, `Looping` 9 of 11, `Scaled` 15 of 22. Buffs: `Effect` 7 of 7, `ContinuousEffect` 5 of 10, `TopEffect` 1 of 1, `DeathEffectOverride` 1 of 1, and `PreContinuousEffect` 0 of 5, since no replay snares | Known, and loose: effects shared between rows count for each. Of the 48 effects used only as a hit's, 38 showed |
+| Stand-ins | `Zap`, `LighningSpell`, `DarkMagicAOE` and `Vines_AeO` are not among the sweep's. 31 area effect and 7 projectile rows still are; `coverage.tsv` from `rosterSweep` lists them | Known for this sweep; why each of the four went was not checked row by row |
+| Looked at by eye | Ten ticks of `roster-battle`, with the HUD: `moments.png`. Nothing compared with the game | Known |
 
 The pixel hash is reported, not held, as W-20's gate 3 says.
 
