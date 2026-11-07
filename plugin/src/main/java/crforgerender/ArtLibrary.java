@@ -38,6 +38,11 @@ interface ArtLibrary {
       return Roster.parse(new String(resource(ROOT + "roster.json"), StandardCharsets.UTF_8));
     }
 
+    /** The HUD bake's tables. */
+    static HudData hud() {
+      return HudData.parse(new String(resource(ROOT + "hud.json"), StandardCharsets.UTF_8));
+    }
+
     @Override
     public ScArt art(String sc) {
       ScArt art = held.get(sc);

@@ -38,10 +38,16 @@ final class SceneRenderer implements AutoCloseable {
 
   private static final Color RED = new Color(0.85f, 0.25f, 0.25f, 1);
 
-  /** RGBA bytes of atlases held on the graphics side; the least recently drawn go first. */
-  private static final long ATLAS_BYTES_HELD = 400L * 1024 * 1024;
+  /**
+   * RGBA bytes of atlases held on the graphics side, the HUD's own among them on every paint; the
+   * least recently drawn go first.
+   */
+  static final long ATLAS_BYTES_HELD = 720L * 1024 * 1024;
 
   private static final int MAX_NESTING = 16;
+
+  /** How far above its entity a bar sits, in game units, before the art's lift and the row's offset. */
+  private static final int BAR_ABOVE = 1500;
 
   private final ArtLibrary library;
 
@@ -57,43 +63,59 @@ final class SceneRenderer implements AutoCloseable {
 
   private float[] strip = new float[1024 * 6];
 
-  SceneRenderer(ArtLibrary library) {
+  private final HudPainter hudPainter;
+
+  private final HudData hudData;
+
+  SceneRenderer(ArtLibrary library, HudData hud) {
     this.library = library;
+    hudData = hud;
+    hudPainter = new HudPainter(library, batch, this::texture, hud);
   }
 
-  void paint(Scene scene, int arenaWidth, int arenaHeight) {
+  /**
+   * Paints a scene, and the HUD over it when a match has one. The arena keeps the host's whole
+   * rectangle, which the host's clicks and hovers map back across, so the panels cover its ends
+   * (docs/parity/README.md, hud-layout).
+   */
+  void paint(Scene scene, Hud hud, int arenaWidth, int arenaHeight, int viewportWidth, int viewportHeight) {
     // The two sides' views are half a turn apart.
     if (scene.bottomSide() == 0) {
       projection.setToOrtho(0, arenaWidth, 0, arenaHeight, -1, 1);
     } else {
       projection.setToOrtho(arenaWidth, 0, arenaHeight, 0, -1, 1);
     }
+    float unitsPerClipUnit = (float) arenaWidth / HudPainter.STAGE_WIDTH;
     ground(arenaWidth, arenaHeight);
     Gdx.gl.glEnable(GL20.GL_BLEND);
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     boolean drawing = false;
+    int time = scene.tick() * ClipClock.TICK_MS;
     for (Scene.Item item : scene.items()) {
-      if (item.sprite() != null) {
+      if (item.sprite() != null || item.bar() != null) {
         if (!drawing) {
           batch.begin(projection);
           drawing = true;
         }
-        sprite(item.sprite(), scene.bottomSide());
+        if (item.sprite() != null) {
+          sprite(item.sprite(), scene.bottomSide());
+        } else {
+          bar(item.bar(), scene.bottomSide(), time, unitsPerClipUnit);
+        }
       } else {
         if (drawing) {
           batch.flush();
           drawing = false;
         }
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        if (item.placeholder() != null) {
-          placeholder(item.placeholder(), scene.bottomSide());
-        } else {
-          bar(item.bar(), scene.bottomSide());
-        }
+        placeholder(item.placeholder(), scene.bottomSide());
       }
     }
     if (drawing) {
       batch.flush();
+    }
+    if (hud != null) {
+      hudPainter.paint(hud, viewportWidth, viewportHeight);
     }
     Gdx.gl.glDisable(GL20.GL_BLEND);
     release();
@@ -173,7 +195,7 @@ final class SceneRenderer implements AutoCloseable {
     }
   }
 
-  private static float[] compose(float[] p, float[] matrices, int at) {
+  static float[] compose(float[] p, float[] matrices, int at) {
     float a = matrices[at];
     float b = matrices[at + 1];
     float c = matrices[at + 2];
@@ -190,7 +212,7 @@ final class SceneRenderer implements AutoCloseable {
     };
   }
 
-  private static int[] compose(int[] parent, int[] colors, int at) {
+  static int[] compose(int[] parent, int[] colors, int at) {
     int[] out = new int[7];
     for (int i = 0; i < 4; i++) {
       out[i] = parent[i] * colors[at + i] / 255;
@@ -265,30 +287,16 @@ final class SceneRenderer implements AutoCloseable {
       float half = Math.max(placeholder.radius(), 400);
       shapes.setColor(color);
       shapes.rect(x - half, y - half, 2 * half, 2 * half);
-      if (placeholder.hp() >= 0) {
-        float above = bottomSide == 0 ? 1 : -1;
-        float barY = y + above * (half + 60);
-        shapes.setColor(Color.BLACK);
-        shapes.rect(x - half, barY, 2 * half, above * 180);
-        shapes.setColor(Color.LIME);
-        shapes.rect(x - half, barY, 2 * half * placeholder.hp(), above * 180);
-      }
     }
     shapes.end();
   }
 
-  private void bar(Scene.Bar bar, int bottomSide) {
-    // Above the unit as the viewer sees it: half a turn of the view turns the arena's y round.
+  /** A bar's clip above its entity, as the viewer sees it: clips run down the screen either way. */
+  private void bar(Scene.Bar bar, int bottomSide, int time, float k) {
     float above = bottomSide == 0 ? 1 : -1;
-    float x = bar.x() - 500;
-    float y = bar.y() + above * (1500 + bar.lift());
-    shapes.setProjectionMatrix(projection);
-    shapes.begin(ShapeRenderer.ShapeType.Filled);
-    shapes.setColor(Color.BLACK);
-    shapes.rect(x, y, 1000, 150 * above);
-    shapes.setColor(bar.side() == bottomSide ? BLUE : RED);
-    shapes.rect(x, y, 1000 * bar.hp(), 150 * above);
-    shapes.end();
+    float lift = BAR_ABOVE + bar.lift() - hudData.offsetY(bar.name()) * k;
+    float[] matrix = {above * k, 0, 0, -above * k, bar.x(), bar.y() + above * lift};
+    hudPainter.bar(bar, bar.side() == bottomSide, matrix, time);
   }
 
   @Override

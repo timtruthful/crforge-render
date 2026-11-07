@@ -30,7 +30,7 @@ docs/renders/        rendered output of a run, for looking at
 plugin/              the renderer plugin (ServiceLoader, libGDX)
 harness/             plays a replay through crforge's real host, offscreen, to PNG
 traces/              the fixed replays, and the hashes their scenes must keep
-tools/bake/          bakes the 2D roster's art from the raw package, against a lock
+tools/bake/          bakes the 2D roster's art and the HUD from the raw package, against locks
 tools/render/        makes the viewable artifacts from harness runs
 run.sh               one command to watch the build in a window
 assets-src/          local-only, git-ignored game assets
@@ -62,12 +62,13 @@ Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `b2c663a9` or la
 python3 -I tools/render/make_artifacts.py <dir> <artifacts dir>
 python3 -I tools/render/make_roster_artifacts.py ...        # see its usage line
 python3 -I tools/bake/test_bake_roster.py                   # the bake's row rules; no Gradle task runs it
+python3 -I tools/bake/test_bake_hud.py                      # the HUD bake's font and bar rules; no Gradle task runs it
 ```
 
 All but the first need more:
 
 - **The raw package** in `assets-src/`, or `-Pcrforge.xapk=<file>`.
-- **Python with `tools/bake/requirements.txt`,** as `-Pcrforge.python=<python>`. The bake is not run by `:plugin:test`. It takes about 2 minutes and 750 MB of memory, and its output, about 700 MB, stays under `plugin/build/`, with about 2.9 GB there in all: no baked art is committed, so a clone cannot draw until it bakes (`docs/parity/README.md`, `committed-assets`).
+- **Python with `tools/bake/requirements.txt`,** as `-Pcrforge.python=<python>`. The bake is not run by `:plugin:test`. It takes about 2 minutes and 750 MB of memory, and its output, about 700 MB, stays under `plugin/build/`, with about 2.9 GB there in all. The HUD's bake (`:plugin:bakeHud`, which `:plugin:bake` also runs) adds about 50 seconds, peaks at about 440 MB of memory, and writes about 73 MB to `plugin/build/baked-hud/`. No baked art is committed, so a clone cannot draw until it bakes (`docs/parity/README.md`, `committed-assets`).
 - **crforge's built tables,** `~/.crforge/tables/16.635.3` by default, or `-Pcrforge.gameTables=<dir>`.
 - **An OpenGL context** for the harness. It uses a hidden window and asks for software GL.
 

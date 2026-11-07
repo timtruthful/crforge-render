@@ -14,6 +14,7 @@ XAPK_NAME="Clash Royale_160635007.xapk"
 # Modest on purpose: WSL's memory is shared with whatever else is building.
 GRADLE_JVM_ARGS="-Xmx1g -XX:MaxMetaspaceSize=384m -Dfile.encoding=UTF-8"
 BAKED_DIR="$ROOT/plugin/build/baked"
+BAKED_HUD_DIR="$ROOT/plugin/build/baked-hud"
 BAKE_VENV="$ROOT/build/bake-venv"
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -202,6 +203,12 @@ gradle_common=(
 
 # --- 3. The baked art -------------------------------------------------------------------------
 
+# Both bakes are done: the plugin refuses to start without either.
+is_baked() {
+  [[ -n "$(find "$BAKED_DIR" -name manifest.json -print -quit 2>/dev/null)" ]] &&
+    [[ -n "$(find "$BAKED_HUD_DIR" -name hud-manifest.json -print -quit 2>/dev/null)" ]]
+}
+
 has_bake_modules() { "$1" -I -c 'import PIL, texture2ddecoder, zstandard' >/dev/null 2>&1; }
 
 # Sets PYTHON to an existing Python with the bake's modules; fails when there is none.
@@ -240,10 +247,10 @@ make_bake_venv() {
 step "3/5 unit art"
 # Named even when already baked: the path is one of the bake's inputs, so Gradle must see the same one.
 XAPK="${XAPK:-$ROOT/assets-src/$XAPK_NAME}"
-if [[ -n "$(find "$BAKED_DIR" -name manifest.json -print -quit 2>/dev/null)" ]]; then
+if is_baked; then
   # Gradle re-bakes on the launch below if the bake's inputs have changed since; give it the Python.
   find_bake_python || true
-  note "already baked under plugin/build/baked; skipping the bake"
+  note "already baked under plugin/build; skipping the bake"
   if [[ ! -f "$XAPK" ]]; then
     # Nothing to bake from, and the path is a bake input: without this, Gradle would try and fail.
     note "the raw game package is not here, so the baked art is used as it is"
@@ -321,7 +328,7 @@ gradle_args+=(${PASS_THROUGH[@]+"${PASS_THROUGH[@]}"})
 
 cd "$ROOT"
 
-if [[ -z "$(find "$BAKED_DIR" -name manifest.json -print -quit 2>/dev/null)" ]]; then
+if ! is_baked; then
   note ""
   note "baking the unit art from the game package; this runs once"
   ./gradlew "${gradle_args[@]}" :plugin:bake || die "the bake failed; see the output above."

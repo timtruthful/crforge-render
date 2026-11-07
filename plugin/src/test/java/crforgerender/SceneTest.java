@@ -232,7 +232,7 @@ class SceneTest {
     units.tick(frame, 0);
     List<Scene.Item> items = Scene.of(null, frame, 1f, units, 0).items();
     assertThat(items).allSatisfy(item -> assertThat(item.sprite()).isNull());
-    assertThat(items).extracting(item -> item.placeholder().name())
+    assertThat(items).filteredOn(item -> item.placeholder() != null).extracting(item -> item.placeholder().name())
         .containsExactlyInAnyOrder("PrincessTower", "Unknown");
   }
 
@@ -398,12 +398,16 @@ class SceneTest {
     assertThat(otherView.mirrored()).isTrue();
   }
 
+  /** Whether all the plugin starts on is on the test classpath, which holds it only after a bake. */
+  private static boolean artIsBaked() {
+    return CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "roster.json") != null
+        && CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "hud.json") != null;
+  }
+
   @Test
   @DisplayName("flipping the view with no tick told shows the latest tick for the new view")
   void flipWhilePaused() {
-    // The test classpath holds the plugin's resources only when a bake ran; skip the claim otherwise.
-    org.junit.jupiter.api.Assumptions.assumeTrue(
-        CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "roster.json") != null);
+    org.junit.jupiter.api.Assumptions.assumeTrue(artIsBaked());
     List<String> scenes = new ArrayList<>();
     CrForgeRenderPlugin.offline(null, scenes::add, tick -> false);
     try {
@@ -479,9 +483,7 @@ class SceneTest {
   @Test
   @DisplayName("flipping the view there and back with no tick told returns the same scene")
   void flipTwiceWhilePaused() {
-    // The test classpath holds the plugin's resources only when a bake ran; skip the claim otherwise.
-    org.junit.jupiter.api.Assumptions.assumeTrue(
-        CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "roster.json") != null);
+    org.junit.jupiter.api.Assumptions.assumeTrue(artIsBaked());
     List<String> scenes = new ArrayList<>();
     SubTickClock still =
         new SubTickClock() {

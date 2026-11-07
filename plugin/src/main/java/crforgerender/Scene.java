@@ -71,8 +71,9 @@ final class Scene {
   record Placeholder(
       int id, EntityKind kind, String name, int side, float x, float y, int radius, float hp) {}
 
-  /** The unit's health bar: stand-in art, its art is not decoded yet. */
-  record Bar(int id, int side, float x, float y, int lift, float hp) {}
+  /** An entity's health bar, in game units. */
+  record Bar(
+      int id, String name, EntityKind kind, int side, float x, float y, int lift, int hitPoints, int maxHitPoints) {}
 
   /** One item to paint: exactly one of the fields is set. */
   record Item(Sprite sprite, Placeholder placeholder, Bar bar) {}
@@ -560,9 +561,12 @@ final class Scene {
         units.sprites(entity, latest.tick(), x, y, past, paint);
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {
           int lift = units.lift(entity);
-          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.side(), x, y, lift, hp)));
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, entity.hitPoints(), entity.maxHitPoints())));
         }
       } else {
+        if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE && entity.kind() != EntityKind.AREA_EFFECT) {
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, entity.hitPoints(), entity.maxHitPoints())));
+        }
         paint.groups
             .get(entity.kind() == EntityKind.AREA_EFFECT ? GROUND : OBJECT)
             .add(

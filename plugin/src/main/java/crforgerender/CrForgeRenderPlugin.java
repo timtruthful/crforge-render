@@ -37,6 +37,12 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
 
   private Scene.Units units;
 
+  private HudData hudData;
+
+  private Hud.Tracker huds;
+
+  private Hud hud;
+
   private BattleStart battle;
 
   private TickFrame previous;
@@ -87,9 +93,12 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     if (roster == null) {
       // No art, no plugin: this throws to the host, which goes back to the built-in visualizer.
       roster = ArtLibrary.Baked.roster();
+      hudData = ArtLibrary.Baked.hud();
     }
     this.battle = battle;
     units = new Scene.Units(roster, library);
+    huds = new Hud.Tracker();
+    hud = null;
     previous = null;
     latest = null;
   }
@@ -99,6 +108,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     previous = latest;
     latest = frame;
     units.tick(frame, viewBottomSide);
+    hud = huds.of(frame, viewBottomSide);
     clock.ticked();
   }
 
@@ -106,6 +116,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   public void present(PresentContext context) {
     if (latest != null && context.bottomSide() != viewBottomSide) {
       units.flipView(context.bottomSide());
+      hud = huds.of(latest, context.bottomSide());
     }
     viewBottomSide = context.bottomSide();
     if (latest == null) {
@@ -113,13 +124,19 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     }
     Scene scene = Scene.of(previous, latest, clock.alpha(), units, context.bottomSide());
     if (sceneListener != null) {
-      sceneListener.accept(scene.text());
+      sceneListener.accept(hud == null ? scene.text() : scene.text() + hud.text());
     }
     if (paintTick == null || paintTick.test(scene.tick())) {
       if (renderer == null) {
-        renderer = new SceneRenderer(library);
+        renderer = new SceneRenderer(library, hudData);
       }
-      renderer.paint(scene, battle.arenaWidthUnits(), battle.arenaHeightUnits());
+      renderer.paint(
+          scene,
+          hud,
+          battle.arenaWidthUnits(),
+          battle.arenaHeightUnits(),
+          context.viewportWidth(),
+          context.viewportHeight());
     }
   }
 

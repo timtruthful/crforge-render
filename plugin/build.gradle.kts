@@ -24,8 +24,13 @@ val bakedRoot = layout.buildDirectory.dir("baked")
 val bakedArt = bakedRoot.map { it.dir("crforge-render/16.635.3") }
 val bakeWork = layout.buildDirectory.dir("bake-work")
 
+// The HUD's art, baked apart: the roster's bake owns its own output folder.
+val bakedHudRoot = layout.buildDirectory.dir("baked-hud")
+val bakedHud = bakedHudRoot.map { it.dir("crforge-render/16.635.3") }
+
 sourceSets.main {
     resources.srcDir(bakedRoot)
+    resources.srcDir(bakedHudRoot)
 }
 
 tasks.jar {
@@ -58,7 +63,40 @@ tasks.register<Exec>("bake") {
     )
 }
 
+tasks.register<Exec>("bakeHud") {
+    group = "build"
+    description = "Bakes the HUD from the raw game package (-Pcrforge.xapk, -Pcrforge.python)."
+    val xapk =
+        (findProperty("crforge.xapk") as String?)
+            ?: rootProject.file("assets-src/Clash Royale_160635007.xapk").path
+    val python = (findProperty("crforge.python") as String?) ?: "python3"
+    inputs.files(
+        rootProject.file("tools/bake/bake_hud.py"),
+        rootProject.file("tools/bake/bake_roster.py"),
+        rootProject.file("tools/bake/hud.lock.json"),
+    )
+    inputs.property("xapk", xapk)
+    outputs.dir(bakedHud)
+    commandLine(
+        python,
+        "-I",
+        rootProject.file("tools/bake/bake_hud.py").path,
+        "--xapk",
+        xapk,
+        "--lock",
+        rootProject.file("tools/bake/hud.lock.json").path,
+        "--work",
+        bakeWork.get().asFile.path,
+        "--out",
+        bakedHud.get().asFile.path,
+    )
+}
+
+tasks.named("bake") {
+    dependsOn("bakeHud")
+}
+
 // A build without the bake takes what is there; one that asks for it packs the fresh output.
 tasks.processResources {
-    mustRunAfter("bake")
+    mustRunAfter("bake", "bakeHud")
 }

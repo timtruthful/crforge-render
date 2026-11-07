@@ -17,6 +17,10 @@ final class ScArt {
   /** One triangle strip: its atlas, then x, y, u, v per point. */
   record Strip(int atlas, float[] points) {}
 
+  /** A text field of the HUD's bake: its font's name, box in clip units, colours as 0xAARRGGBB and style. */
+  record TextField(
+      String font, int left, int top, int right, int bottom, int color, int outline, int flags, int align, int size) {}
+
   /** One atlas: its file, beside the .sc's bake. */
   record Atlas(String file, int width, int height) {}
 
@@ -114,6 +118,15 @@ final class ScArt {
 
   private final Map<Integer, Float> reaches = new HashMap<>();
 
+  /** Each clip's children's names, in the HUD's bake only. */
+  private final Map<Integer, String[]> names = new HashMap<>();
+
+  /** Text fields by id, in the HUD's bake only. */
+  final Map<Integer, TextField> texts = new HashMap<>();
+
+  /** Each clip's reach on its first frame, left, top, right and bottom, in the HUD's bake only. */
+  final Map<Integer, float[]> bounds = new HashMap<>();
+
   private ScArt(JsonValue root) {
     for (JsonValue export : root.get("exports")) {
       exports.put(export.name(), export.asInt());
@@ -122,6 +135,24 @@ final class ScArt {
     colors = root.get("colors").asIntArray();
     for (JsonValue clip : root.get("clips")) {
       clips.put(Integer.valueOf(clip.name()), clip(clip));
+      if (clip.has("names")) {
+        names.put(Integer.valueOf(clip.name()), clip.get("names").asStringArray());
+      }
+    }
+    if (root.has("texts")) {
+      for (JsonValue text : root.get("texts")) {
+        int[] box = text.get("box").asIntArray();
+        texts.put(
+            Integer.valueOf(text.name()),
+            new TextField(
+                text.getString("font"),
+                box[0], box[1], box[2], box[3],
+                (int) text.getLong("color"), (int) text.getLong("outline"),
+                text.getInt("flags"), text.getInt("align"), text.getInt("size")));
+      }
+      for (JsonValue reach : root.get("bounds")) {
+        bounds.put(Integer.valueOf(reach.name()), reach.asFloatArray());
+      }
     }
     for (JsonValue shape : root.get("shapes")) {
       List<Strip> strips = new ArrayList<>();
@@ -166,6 +197,42 @@ final class ScArt {
    */
   static ScArt parse(String json) {
     return new ScArt(new JsonReader().parse(json));
+  }
+
+  /** The name of a clip's child, or an empty string. */
+  String childName(int clip, int slot) {
+    String[] of = names.get(clip);
+    return of == null || slot >= of.length ? "" : of[slot];
+  }
+
+  /**
+   * A named child's reach along x in its parent clip's units, on the first frame, before anything
+   * moves it: left, 0, right, 0. Null for no such child or one with no reach.
+   */
+  float[] childReach(int clip, String name) {
+    Clip parent = clips.get(clip);
+    int[] placed = parent.frames()[0];
+    for (int i = 0; i < placed.length; i += 3) {
+      if (name.equals(childName(clip, placed[i]))) {
+        float[] reach = bounds.get(parent.children()[placed[i]]);
+        if (reach == null) {
+          return null;
+        }
+        int m = placed[i + 1] * 6;
+        float a = matrices[m];
+        float tx = matrices[m + 4];
+        float one = a * reach[0] + tx;
+        float two = a * reach[2] + tx;
+        return new float[] {Math.min(one, two), 0, Math.max(one, two), 0};
+      }
+    }
+    return null;
+  }
+
+  /** The middle of a named child's reach along x in its parent's units, or 0. */
+  float childCentre(int clip, String name) {
+    float[] reach = childReach(clip, name);
+    return reach == null ? 0 : (reach[0] + reach[2]) / 2;
   }
 
   /** A clip by export, or null. */
