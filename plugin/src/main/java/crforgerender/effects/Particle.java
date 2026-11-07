@@ -78,10 +78,12 @@ final class Particle {
 
   private float rotated;
 
-  /** Where its emitter stood at its spawn, in game units. */
+  /** Where its emitter stood at its spawn, and how far above the ground, in game units. */
   final float baseX;
 
   final float baseY;
+
+  final int baseLift;
 
   Particle(
       Emitter emitter,
@@ -91,11 +93,13 @@ final class Particle {
       float parentAngle,
       boolean field,
       float baseX,
-      float baseY) {
+      float baseY,
+      int baseLift) {
     this.emitter = emitter;
     this.field = field;
     this.baseX = baseX;
     this.baseY = baseY;
+    this.baseLift = baseLift;
     clipIndex = draw(random, emitter.clips().size());
     clip = emitter.clips().get(clipIndex);
     float angle = angle(emitter, random, index) + parentAngle;

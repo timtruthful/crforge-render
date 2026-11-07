@@ -41,13 +41,13 @@ Two corrections to earlier tickets:
 | `ScaledEffect`, `LoopingEffect`, `OneShotEffect` | An area effect's first tick, until it leaves. Its emitters are played here, and its `SWF` parts stay with the roster | Derived; `Looping` Believed |
 | `AttackStartEffect` | The attack rule enters its wind-up, each cycle | W-05's rule, on the derived timer. The repeat latch is not traced |
 | `MoveEffect` | The run clip passes `action_frame1` or `action_frame2` | W-05's rule, on the derived clip phase |
-| `ContinuousEffect` | A unit's first tick out of deploying, until it leaves | Believed (W-05) |
+| `ContinuousEffect` | A unit's first tick out of deploying, until it leaves, attached to it | Believed (W-05) for the lifetime. Attached: Known (code) for the spawn's arguments, Believed for the flag's meaning |
 | `DamageEffect` | A strike the API tells, at the victim. `DamageEffectSpecial` for a special hit where the row has one, as the client's accessor falls back | Known (sim) for the moment; the position is Believed, as above |
 | Unit and building `DeathEffect` | A death the API tells, at where it died, whatever its cause. A buff's `DeathEffectOverride` replaces it | Known (sim) for the moment. `KamikazeEffect` and `DestroyAtLimitEffect` are not chosen |
 | Tower `DeathEffect` | A tower's death the API tells. Its lasting ruin particle is skipped: the arena draws ruins (`fm/crv-arena`) | Known (sim) |
 | A buff's effects | Its row in an entity's statuses appearing and going: below | Known (code) |
 
-An effect fired on tick T shows from T's scene. At a battle's first tick told nothing fires, as a step back's first tick may be far into the battle.
+An effect fired on tick T shows from T's scene. At a battle's first tick told no one-off effect fires, as a step back's first tick may be far into the battle, and what lasts starts from its start.
 
 ## Status effects
 
@@ -64,7 +64,7 @@ The lasting ones stop as the buff goes (**Believed**: the object's destructor wa
 
 ## Effect playback
 
-W-16's rules, on a fixed 50 ms per tick: an integer clock, components started in list order once it reaches their `Time`, `Loop` never ends by itself while it shows anything, `ForcedLength` ends it or restarts it, and a restart stops what the last cycle started. A nested effect inherits position and scale, not a buff's loop. `EnemyVersion` is chosen when the owner is not the side at the bottom of the view (**Believed**, as for unit art). An effect placed at an entity keeps to it if it follows: a hit to its victim, a launch to its projectile. It shows as high as that entity's body.
+W-16's rules, on a fixed 50 ms per tick: an integer clock, components started in list order once it reaches their `Time`, `Loop` never ends by itself while it shows anything, `ForcedLength` ends it or restarts it, and a restart stops what the last cycle started. A nested effect inherits position and scale, not a buff's loop. `EnemyVersion` is chosen when the owner is not the side at the bottom of the view (**Believed**, as for unit art). An effect placed at an entity keeps to it if it follows: a hit to its victim, a launch to its projectile. It shows as high as that entity's body. A particle that does not follow its parent keeps the place and height it spawned at.
 
 **A flip of the view follows the unit art rule.** The flip is the viewer's, not the game's, so the client has no rule for it. As a unit's body takes the other side's art at once, so does every effect playing: each switches to the version for the new view from where it is, its clocks held, and a component takes the part at its place in that version. Particles sent along a direction on the field keep to the field and turn with it; the others keep to the screen. Flipping back returns the same picture.
 

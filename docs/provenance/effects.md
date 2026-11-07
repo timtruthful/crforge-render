@@ -53,6 +53,15 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - method: decompile read.
 - confidence: Known for start and attachment; its follow flag was read as given on the effect's row.
 
+### effects-continuous: a unit's `ContinuousEffect`
+- decision: start a character's or building's `ContinuousEffect` on its first tick out of deploying, attached to it whatever its effect's row says; stop it when it leaves.
+- source:
+    - libg: the character graphics routine that plays the row's `ContinuousEffect` [`FUN_0093fcc8`, called from `FUN_00936e58`; accessor `FUN_00ee0664`] spawns it at the unit through [`FUN_0092dedc`] with the unit as owner and 1 as the flag after the owner. Trails [`FUN_00955b98`] and a buff's lasting effects [`FUN_009348c8`] pass 1 there, and a buff's one-off `Effect` passes 0, so the flag reads as attached to the owner
+    - table: `effects.json`: 14 of the 19 character and building `ContinuousEffect` rows name an effect without `FollowParent`: ChampionGuard (`Guardienne_steps`), ElectroSpirit, ElixirGolem1, ElixirGolem2, FireSpirits, GoblinDemolisher_kamikaze_form (`Goblin_Demolisher_Steps_Idle`), Golem, HealSpirit, IceSpirits, IceSpirits_EV1, InfernoTower, Phoenix, PhoenixNoRespawn, SkeletonKing (`ram_steps`)
+- version: 16.402.20; data 16.635.3
+- method: decompile read of the call and its arguments, compared across the spawn's call sites; `EffectsTest`.
+- confidence: Known for the call and its arguments; Believed for the flag's meaning, which is from comparing call sites, not from reading `FUN_0092dedc`. Its lifetime is Believed (W-05).
+
 ### effects-damage: `DamageEffect`
 - decision: fire the attacker's effect at the victim on each strike the API tells: `DamageEffectSpecial` for a special hit where the row has one, else `DamageEffect`.
 - source:

@@ -104,8 +104,8 @@ final class EffectRun {
    *
    * @param emittersOnly whether its clips are drawn elsewhere: an area effect's by its row
    * @param skipRuins whether its lasting particles are drawn elsewhere: a tower's by the arena
-   * @param attached whether it keeps to its owner whatever its row says: the client spawns trails
-   *     and buffs' lasting effects attached
+   * @param attached whether it keeps to its owner whatever its row says: the client spawns trails,
+   *     units' and buffs' lasting effects attached
    * @param loop whether it loops whatever its row says: a buff's LoopContinuousEffect
    * @param lift how far above its owner it shows, in game units
    */
@@ -283,7 +283,7 @@ final class EffectRun {
     float facingX = !relative ? 0 : flies ? at.aimX() - at.x() : at.headingX();
     float facingY = !relative ? 0 : flies ? at.aimY() - at.y() : at.headingY();
     boolean field = towardX != 0 || towardY != 0 || facingX != 0 || facingY != 0;
-    run.step(ms, x, y, angle + screenAngle(facingX, facingY, view), field);
+    run.step(ms, x, y, lift, angle + screenAngle(facingX, facingY, view), field);
   }
 
   private int duration(EffectTable.Part part) {
@@ -395,7 +395,8 @@ final class EffectRun {
         float pz = particle.lastZ + (particle.z - particle.lastZ) * share;
         float baseX = follows ? atX : particle.baseX;
         float baseY = follows ? atY : particle.baseY;
-        int raised = lift + (int) (pz * Particle.GAME_UNITS / 2f) + options.lift();
+        int baseLift = follows ? lift : particle.baseLift;
+        int raised = baseLift + (int) (pz * Particle.GAME_UNITS / 2f) + options.lift();
         EffectTable.Clip art = particle.art(run.emitter);
         out.add(
             new Part(

@@ -35,7 +35,9 @@ class EffectsTest {
         "Haste":{"BUFF":{"columns":{"ContinuousEffect":"pulse"},"numbers":{"LoopContinuousEffect":1}}},
         "Heal":{"AEO":{"columns":{"OneShotEffect":"glow"}}},
         "Nester":{"CHARACTER":{"columns":{"DeathEffect":"nest"}}},
-        "Golem":{"CHARACTER":{"columns":{"DeathEffect":"crumble","DamageEffect":"shatter"}}}},
+        "Golem":{"CHARACTER":{"columns":{"DeathEffect":"crumble","DamageEffect":"shatter"}}},
+        "Walker":{"CHARACTER":{"columns":{"ContinuousEffect":"aura"}}},
+        "Ball":{"PROJECTILE":{"columns":{"TrailEffect":"smoke"}}}},
        "effects":{
         "die":{"parts":[{"sc":"fx","export":"die","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false,"enemy":"dieRed"},
         "dieRed":{"parts":[{"sc":"fx","export":"dieRed","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
@@ -56,7 +58,9 @@ class EffectsTest {
         "inA":{"parts":[{"sc":"fx","export":"a","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "inB":{"parts":[{"sc":"fx","export":"b","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "crumble":{"parts":[{"emitter":"dust","timeMs":0,"layer":"Above","scale":100},{"emitter":"shards","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
-        "shatter":{"parts":[{"emitter":"dust","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false}},
+        "shatter":{"parts":[{"emitter":"dust","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "aura":{"parts":[{"sc":"fx","export":"aura","timeMs":0,"layer":"Ground","scale":100}],"scale":100,"loop":true,"forcedMs":0,"follow":false},
+        "smoke":{"parts":[{"emitter":"still","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false}},
        "emitters":{
         "puff":{"clips":[["fx","p"]],"ParticleCount":4,"ParticleMinLife":200,"ParticleMaxLife":400,"ParticleMaxAngle":360,"ParticleRandomAngle":true,"ParticleMinSpeed":40,"ParticleMaxSpeed":70,"Inertia":100,"StartScale":100,"EndScale":200,"MinLife":1,"MaxLife":1},
         "ruin":{"clips":[["fx","ruin"]],"ParticleCount":1,"ParticleMinLife":800000,"ParticleMaxLife":800000},
@@ -229,6 +233,40 @@ class EffectsTest {
     Effects effects = effects();
     effects.tick(tick(50, withBuffs(knight(1, 1), "Rage")), 0);
     assertThat(clips(effects)).containsExactly("muzzle", "die");
+  }
+
+  @Test
+  void a_projectile_on_at_the_first_tick_told_trails_but_does_not_launch() {
+    Effects effects = effects();
+    EntityFrame archer = entity(1, EntityKind.TROOP, 0, "Archer", 2000, 2000, EntityState.ATTACKING);
+    effects.tick(tick(50, archer, arrow(2, 2100, 2100, 9000, 9000)), 0);
+    assertThat(clips(effects)).containsExactly("trail");
+  }
+
+  @Test
+  void a_unit_s_continuous_effect_keeps_to_it_whatever_its_row_says() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    effects.tick(tick(1, entity(6, EntityKind.TROOP, 0, "Walker", 1000, 1000, EntityState.MOVING)), 0);
+    effects.tick(tick(2, entity(6, EntityKind.TROOP, 0, "Walker", 2000, 3000, EntityState.MOVING)), 0);
+    assertThat(only(effects, "aura")).extracting(Part::x, Part::y).containsExactly(2000f, 3000f);
+  }
+
+  private static EntityFrame ball(int x, int height) {
+    return new EntityFrame(
+        7, EntityKind.PROJECTILE, 0, "Ball", x, 1000, 0, 0, 0, 0, 0, false, false, EntityState.NONE, false, false, false,
+        0, 0, 0, 0, 0, 0, height);
+  }
+
+  @Test
+  void a_trail_s_particle_that_does_not_follow_keeps_the_height_it_spawned_at() {
+    Effects effects = new Effects(EffectTable.parse(TABLE), CLIPS, EntityFrame::height);
+    effects.tick(tick(0), 0);
+    effects.tick(tick(1, ball(1000, 1500)), 0);
+    effects.tick(tick(2, ball(2000, 500)), 0);
+    assertThat(only(effects, "still")).extracting(Part::x, Part::lift).containsExactly(1000f, 1500);
+    effects.tick(tick(3), 0);
+    assertThat(only(effects, "still")).extracting(Part::x, Part::lift).containsExactly(1000f, 1500);
   }
 
   @Test
@@ -509,7 +547,7 @@ class EffectsTest {
              "StartScale":100,"EndScale":200,"FadeInDuration":100,"FadeOutDuration":200}}}
             """);
     Particle particle =
-        new Particle(table.emitter("e"), new java.util.SplittableRandom(1), 0, 1f, 0f, false, 0f, 0f);
+        new Particle(table.emitter("e"), new java.util.SplittableRandom(1), 0, 1f, 0f, false, 0f, 0f, 0);
     assertThat(particle.step(50)).isFalse();
     // Three 16 ms steps, 2 ms carried: speed falls 1.6 a step, and x moves speed x 16 x 0.0001.
     float expected = (98.4f + 96.8f + 95.2f) * 16 * 0.0001f;

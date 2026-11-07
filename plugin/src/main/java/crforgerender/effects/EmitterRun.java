@@ -51,30 +51,30 @@ final class EmitterRun {
   }
 
   /**
-   * Advances by a tick's time, spawning at the position it now has, in game units.
+   * Advances by a tick's time, spawning at the position and height it now has, in game units.
    *
    * @param parentAngle the angle on screen added to each new particle's own
    * @param field whether that angle is a direction on the field
    */
-  void step(int ms, float x, float y, float parentAngle, boolean field) {
+  void step(int ms, float x, float y, int lift, float parentAngle, boolean field) {
     for (Iterator<Particle> each = particles.iterator(); each.hasNext(); ) {
       if (each.next().step(ms)) {
         each.remove();
       }
     }
-    spawn(x, y, parentAngle, field);
+    spawn(x, y, lift, parentAngle, field);
     age += ms;
     waitMs -= ms;
   }
 
-  private void spawn(float x, float y, float parentAngle, boolean field) {
+  private void spawn(float x, float y, int lift, float parentAngle, boolean field) {
     if (stopped || age >= life || emitter.clips().isEmpty()) {
       return;
     }
     int minInterval = emitter.get("ParticleMinInterval");
     int range = emitter.get("ParticleMaxInterval") - minInterval;
     while (waitMs <= 0 && particles.size() < limit) {
-      particles.add(new Particle(emitter, random, spawned, scale, parentAngle, field, x, y));
+      particles.add(new Particle(emitter, random, spawned, scale, parentAngle, field, x, y, lift));
       spawned++;
       waitMs += minInterval + Particle.draw(random, range);
     }

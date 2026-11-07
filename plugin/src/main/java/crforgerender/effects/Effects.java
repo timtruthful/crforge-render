@@ -154,16 +154,12 @@ public final class Effects {
 
   /**
    * An entity appeared. At a battle's first tick told nothing has just happened, as a step back's
-   * first tick may be far into the battle (docs/parity/README.md, step-back-history).
+   * first tick may be far into the battle (docs/parity/README.md, step-back-history): what lasts
+   * starts, and no one-off fires.
    */
   private void appeared(EntityFrame entity, Map<Integer, EntityFrame> now) {
     switch (entity.kind()) {
-      case PROJECTILE -> {
-        if (first) {
-          break;
-        }
-        launched(entity, now);
-      }
+      case PROJECTILE -> launched(entity, now);
       case TROOP, BUILDING -> {
         if (!first) {
           fire("SpawnEffect", entity);
@@ -176,9 +172,12 @@ public final class Effects {
     }
   }
 
-  /** A new projectile: its owner's launch effect at it (W-05's G6), and its own trail. */
+  /**
+   * A new projectile: its owner's launch effect at it (W-05's G6), and its own trail. At a battle's
+   * first tick told, only its trail.
+   */
   private void launched(EntityFrame projectile, Map<Integer, EntityFrame> now) {
-    EntityFrame owner = owner(projectile, now);
+    EntityFrame owner = first ? null : owner(projectile, now);
     if (owner != null) {
       Row row = entityRow(owner);
       String effect = row == null ? null : row.columns().get("ProjectileEffect");
@@ -201,7 +200,7 @@ public final class Effects {
   /**
    * Which entity a new projectile came from: the API does not say. The effect depends only on the
    * row, so this is the nearest of the side's rows that fire it, those attacking first
-   * (docs/parity/effects.md, projectile-owner).
+   * (docs/parity/effects.md, projectile-launch).
    */
   private EntityFrame owner(EntityFrame projectile, Map<Integer, EntityFrame> now) {
     List<String> rows = table.owners(projectile.name());
@@ -239,7 +238,10 @@ public final class Effects {
     }
   }
 
-  /** What a character holds while it is out of deploying. */
+  /**
+   * What a character holds while it is out of deploying, attached to it: the client spawns it with
+   * the unit as owner as it does trails (docs/parity/effects.md, continuous-effect).
+   */
   private void lastingStart(EntityFrame entity) {
     if (entity.deploying() || continuing.contains(entity.id())) {
       return;
@@ -251,7 +253,7 @@ public final class Effects {
     Row row = entityRow(entity);
     String effect = row == null ? null : row.columns().get("ContinuousEffect");
     if (effect != null) {
-      EffectRun run = start(effect, entity, entity, entity.x(), entity.y(), 0, 0, Options.NONE);
+      EffectRun run = start(effect, entity, entity, entity.x(), entity.y(), 0, 0, Options.ATTACHED);
       if (run != null) {
         lasting.computeIfAbsent(entity.id(), key -> new ArrayList<>()).add(run);
       }
