@@ -2,7 +2,7 @@
 
 Client 16.635.7, data 16.635.3, crforge fork `a6bf6f4f`. Sources are in [`../provenance/w22-first-slice.md`](../provenance/w22-first-slice.md), and gaps in [`../parity/README.md`](../parity/README.md).
 
-This records the first slice as it stood. The roster has since replaced its bake and its art limits: see [`roster-2d.md`](roster-2d.md). Its overview, GIF, attack, tween, alignment and summary files were re-rendered with the roster's renderer, so the arrows there now show art. The two single frames and the results below are the slice's own.
+This records the first slice as it stood. The roster has since replaced its bake and its art limits: see [`roster-2d.md`](roster-2d.md). The real arena and towers then replaced its ground, its towers and its scale: see [`arena-towers.md`](arena-towers.md). All of its render files, the two single frames included, were re-rendered with that renderer, so the arrows there show art and the arena and towers are the real ones. Only the results below are the slice's own.
 
 ## Answer
 

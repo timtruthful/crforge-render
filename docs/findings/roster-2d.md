@@ -10,7 +10,7 @@ Client 16.635.7, data 16.635.3, crforge fork `b2c663a9`. Sources are in [`../pro
 
 **Five forms show no art of their own:** `Mirror` draws nothing of its own, and `Lightning`, `Zap`, `DarkMagic` and `Vines` are drawn only by particle emitters, which this increment does not run. Those four show a stand-in circle or dot.
 
-See it: [`roster-battle.gif`](../renders/w22-roster/roster-battle.gif), [`overview.png`](../renders/w22-roster/overview.png). Every row alone: [units attacking](../renders/w22-roster/roster-units-attack-red.png), [units walking](../renders/w22-roster/roster-units-run-blue.png), [buildings](../renders/w22-roster/roster-buildings.png), [projectiles](../renders/w22-roster/roster-projectiles.png), [area effects](../renders/w22-roster/roster-area-effects.png).
+See it: [`roster-battle.gif`](../renders/w22-roster/roster-battle.gif), [`overview.png`](../renders/w22-roster/overview.png). Those two were re-rendered since, with the real arena and towers: see [`arena-towers.md`](arena-towers.md). Every row alone: [units attacking](../renders/w22-roster/roster-units-attack-red.png), [units walking](../renders/w22-roster/roster-units-run-blue.png), [buildings](../renders/w22-roster/roster-buildings.png), [projectiles](../renders/w22-roster/roster-projectiles.png), [area effects](../renders/w22-roster/roster-area-effects.png).
 
 ## What was run
 

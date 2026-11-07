@@ -1,6 +1,6 @@
 # W-22 step 4: the real arena and towers
 
-Client 16.635.7, data 16.635.3, crforge fork `a6bf6f4f`. Sources are in [`../provenance/w22-arena-towers.md`](../provenance/w22-arena-towers.md), gaps in [`../parity/README.md`](../parity/README.md).
+Client 16.635.7, data 16.635.3, crforge fork `b2c663a9`. Sources are in [`../provenance/w22-arena-towers.md`](../provenance/w22-arena-towers.md), gaps in [`../parity/README.md`](../parity/README.md).
 
 ## Answer
 
