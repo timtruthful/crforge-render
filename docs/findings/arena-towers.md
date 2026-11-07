@@ -53,7 +53,7 @@ Fork main `b2c663a9`, on software GL (llvmpipe), with Gradle `--no-daemon`. Ever
 
 ## What was found
 
-**Logic and art share a simple map (Known for this export).** The ground's checker, river and bridges lie on a grid of 0.0298 art units a game unit across and 0.024125 along, with the arena's centre line at art x = 0 and its far edge at art y = 0. So a game unit is not as long across as along, and the host's 18 by 32 rectangle cannot show the art in its own proportions. The camera now shows the art's proportions, and draws everything at one art unit a clip unit.
+**Logic and art share a simple map (Known for this export).** The ground's checker, river and bridges lie on a grid of 0.0298 art units a game unit across and 0.024125 along, with the arena's centre line at art x = 0 and its far edge at art y = 0. So a game unit is longer across than along, and the host's 18 by 32 rectangle cannot show the art in its own proportions. The camera now shows the art's proportions, and draws everything at one art unit a clip unit.
 
 **That camera changes the first slice's scale.** The Archer's 40 game units a clip unit was chosen by eye. At one art unit a clip unit, towers sit on the pads the ground draws for them and units are about a tile and a half tall, without anything being chosen for either (Believed: no client code was read for it).
 

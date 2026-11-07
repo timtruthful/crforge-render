@@ -180,7 +180,7 @@ final class SceneRenderer implements AutoCloseable {
     int bottomSide = scene.bottomSide();
     ScArt art = library.art(sprite.sc());
     Integer id = art.exports.get(sprite.clip());
-    // Under the location's camera a game unit is not as long across the arena as along it.
+    // Under the location's camera a game unit is longer across the arena than along it.
     float across =
         scene.location() == null ? 1 : 1 / ART_PER_UNIT_X / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
     float along =
