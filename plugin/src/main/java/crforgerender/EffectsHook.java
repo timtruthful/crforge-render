@@ -32,22 +32,32 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
 
   private final ArtLibrary library;
 
+  private final Scene.Units units;
+
   private final Effects effects;
 
   private final Map<String, int[]> facts = new HashMap<>();
 
   private final Map<Integer, Scene.Sprite> poses = new HashMap<>();
 
-
-  EffectsHook(EffectTable table, Roster roster, ArtLibrary library) {
+  EffectsHook(EffectTable table, Roster roster, ArtLibrary library, Scene.Units units) {
     this.table = table;
     this.roster = roster;
     this.library = library;
-    effects = new Effects(table, this);
+    this.units = units;
+    effects = new Effects(table, this, this::lift);
+  }
+
+  /**
+   * How far above the ground an entity's body shows: a stand-in is on the ground, as the scene draws
+   * it.
+   */
+  private int lift(EntityFrame entity) {
+    return units.hasArt(entity) ? units.lift(entity) : 0;
   }
 
   /** Takes a tick, after the units have. */
-  void tick(TickFrame frame, int viewBottomSide, Scene.Units units) {
+  void tick(TickFrame frame, int viewBottomSide) {
     effects.tick(frame, viewBottomSide);
     Map<Integer, Scene.Sprite> nowPoses = new HashMap<>();
     for (EntityFrame entity : frame.entities()) {
@@ -63,6 +73,11 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
     }
     poses.clear();
     poses.putAll(nowPoses);
+  }
+
+  /** Takes a change of view with no tick told, after the units have. */
+  void flipView(int viewBottomSide) {
+    effects.flipView(viewBottomSide);
   }
 
   private void moments(EntityFrame entity, Scene.Sprite pose, Scene.Sprite last) {

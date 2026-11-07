@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.SplittableRandom;
+import org.crforge.presentation.EntityFrame;
 
 /**
  * One effect playing, by the client's playback (W-16): an integer clock, components started once it
@@ -13,22 +14,25 @@ import java.util.SplittableRandom;
  */
 final class EffectRun {
 
-  /** A clip playing as one component. */
+  /** A clip playing as one component: its place in its effect's list, and the part it started as. */
   private static final class Clip {
-    final EffectTable.Part part;
+    final int index;
+
+    final EffectTable.Part own;
 
     final float scale;
 
     int age;
 
-    Clip(EffectTable.Part part, float scale) {
-      this.part = part;
+    Clip(int index, EffectTable.Part own, float scale) {
+      this.index = index;
+      this.own = own;
       this.scale = scale;
     }
   }
 
-  /** An emitter playing as one component. */
-  private record Emitting(EmitterRun run, EffectTable.Part part) {}
+  /** An emitter playing as one component: its place in its effect's list, and the part it started as. */
+  private record Emitting(EmitterRun run, int index, EffectTable.Part own) {}
 
   private final EffectTable table;
 
@@ -36,19 +40,31 @@ final class EffectRun {
 
   private final SplittableRandom random;
 
-  final Effect effect;
+  /** The effect as named: its side's version for the view is what plays. */
+  private final Effect named;
 
-  private final boolean blue;
+  private boolean blue;
+
+  private Effect effect;
 
   private final float scale;
 
   private final float angle;
+
+  /**
+   * The view whose screen its angle was taken on, or -1 for an angle that is no direction on the
+   * field. Its particles keep to that screen, so that after a flip they turn with the field.
+   */
+  private final int angleView;
 
   private final Options options;
 
   final int ownerId;
 
   private final int side;
+
+  /** The entity it is placed at, and keeps to if it follows: a hit's victim, not its attacker. */
+  final int followId;
 
   private final List<Clip> playing = new ArrayList<>();
 
@@ -70,7 +86,8 @@ final class EffectRun {
 
   private float lastY;
 
-  private int height;
+  /** How far above the ground what it keeps to shows, in game units. */
+  private int lift;
 
   /**
    * What differs by how an effect was started.
@@ -86,37 +103,47 @@ final class EffectRun {
     static final Options NONE = new Options(false, false, false, false, 0);
 
     static final Options ATTACHED = new Options(false, false, true, false, 0);
+
+    /** What a nested effect takes: all but the loop, as it inherits only position and scale (W-16). */
+    Options nested() {
+      return new Options(emittersOnly, skipRuins, attached, false, lift);
+    }
   }
 
   EffectRun(
       EffectTable table,
       ClipFacts clips,
       SplittableRandom random,
-      Effect effect,
+      Effect named,
       boolean blue,
       float scale,
       float angle,
+      int angleView,
       Options options,
       int ownerId,
       int side,
+      int followId,
       float x,
       float y,
-      int height) {
+      int lift) {
     this.table = table;
     this.clips = clips;
     this.random = random;
-    this.effect = effect;
+    this.named = named;
     this.blue = blue;
+    effect = side(named);
     this.scale = scale * effect.scalePercent() / 100f;
     this.angle = angle;
+    this.angleView = angleView;
     this.options = options;
     this.ownerId = ownerId;
     this.side = side;
+    this.followId = followId;
     this.x = x;
     this.y = y;
     lastX = x;
     lastY = y;
-    this.height = height;
+    this.lift = lift;
     start();
   }
 
@@ -133,25 +160,48 @@ final class EffectRun {
     nested.forEach(EffectRun::stop);
   }
 
-  /** Takes its owner's position this tick, if it follows it. */
-  void follow(float ownerX, float ownerY, int ownerHeight) {
-    if (effect.follow() || options.attached()) {
-      x = ownerX;
-      y = ownerY;
-      height = ownerHeight;
+  /**
+   * Starts a tick: where it is becomes where it was, and it takes the place of what it keeps to, if
+   * it follows it and that is still told.
+   *
+   * @param at what it keeps to this tick, or null for nothing told
+   * @param atLift how far above the ground that shows
+   */
+  void follow(EntityFrame at, int atLift) {
+    lastX = x;
+    lastY = y;
+    if (at != null && (effect.follow() || options.attached())) {
+      x = at.x();
+      y = at.y();
+      lift = atLift;
     }
-    nested.forEach(one -> one.follow(ownerX, ownerY, ownerHeight));
+    nested.forEach(one -> one.follow(at, atLift));
+  }
+
+  /**
+   * Takes a change of view: it goes on in its side's version for the new view, its clocks held. A
+   * component takes the part at its place in that version's list, or keeps its own where the part
+   * there is of another kind.
+   */
+  void flipView(int bottomSide) {
+    blue = side == bottomSide;
+    effect = side(named);
+    for (Emitting one : emitting) {
+      Emitter playing = side(table.emitter(part(one.index(), one.own()).emitter()));
+      if (playing != null) {
+        one.run().emitter = playing;
+      }
+    }
+    nested.forEach(one -> one.flipView(bottomSide));
   }
 
   /** Advances by a tick's time. */
   void step(int ms) {
-    lastX = x;
-    lastY = y;
     elapsed += ms;
     for (Iterator<Clip> each = playing.iterator(); each.hasNext(); ) {
       Clip clip = each.next();
       clip.age += ms;
-      if (!loops() && clip.age >= duration(clip)) {
+      if (!loops() && clip.age >= duration(part(clip.index, clip.own))) {
         each.remove();
       }
     }
@@ -170,13 +220,14 @@ final class EffectRun {
       }
     }
     if (effect.forcedMs() > 0 && elapsed >= effect.forcedMs()) {
+      playing.clear();
       if (loops() && !stopped) {
         elapsed = 0;
         next = 0;
-        playing.clear();
+        emitting.forEach(one -> one.run().stop());
+        nested.forEach(EffectRun::stop);
       } else {
         stopped = true;
-        playing.clear();
         emitting.clear();
         nested.clear();
       }
@@ -184,10 +235,22 @@ final class EffectRun {
     start();
   }
 
-  private int duration(Clip clip) {
-    int fps = clips.fps(clip.part.sc(), clip.part.export());
-    int frames = clips.frames(clip.part.sc(), clip.part.export());
+  private int duration(EffectTable.Part part) {
+    int fps = clips.fps(part.sc(), part.export());
+    int frames = clips.frames(part.sc(), part.export());
     return fps == 0 ? 1 : frames * 1000 / fps;
+  }
+
+  /** A component's part in the version playing: the one at its place, if of its kind, or its own. */
+  private EffectTable.Part part(int index, EffectTable.Part own) {
+    List<EffectTable.Part> parts = effect.parts();
+    if (index < parts.size()) {
+      EffectTable.Part there = parts.get(index);
+      if (own.export() != null ? there.export() != null : there.emitter() != null) {
+        return there;
+      }
+    }
+    return own;
   }
 
   private void start() {
@@ -196,30 +259,34 @@ final class EffectRun {
     }
     List<EffectTable.Part> parts = effect.parts();
     while (next < parts.size() && elapsed >= parts.get(next).timeMs()) {
-      startPart(parts.get(next));
+      startPart(next, parts.get(next));
       next++;
     }
   }
 
-  private void startPart(EffectTable.Part part) {
+  private void startPart(int index, EffectTable.Part part) {
     float partScale = scale * part.scalePercent() / 100f;
     if (part.export() != null) {
       if (!options.emittersOnly()) {
-        playing.add(new Clip(part, partScale));
+        playing.add(new Clip(index, part, partScale));
       }
     } else if (part.emitter() != null) {
       Emitter emitter = side(table.emitter(part.emitter()));
       if (emitter != null && !(options.skipRuins() && emitter.ruin())) {
         EmitterRun run = new EmitterRun(emitter, random.split(), partScale, angle);
         run.step(0, x, y);
-        emitting.add(new Emitting(run, part));
+        emitting.add(new Emitting(run, index, part));
       }
     } else if (part.effect() != null) {
       Effect child = table.effect(part.effect());
       if (child != null) {
-        nested.add(
+        EffectRun run =
             new EffectRun(
-                table, clips, random.split(), side(child), blue, partScale, angle, options, ownerId, side, x, y, height));
+                table, clips, random.split(), child, blue, partScale, angle, angleView, options.nested(), ownerId, side,
+                followId, x, y, lift);
+        run.lastX = lastX;
+        run.lastY = lastY;
+        nested.add(run);
       }
     }
   }
@@ -260,23 +327,27 @@ final class EffectRun {
     for (Clip clip : playing) {
       out.add(clipPart(clip, atX, atY));
     }
+    // Scene units have y down the screen, and the arena's y runs up in side 0's view.
+    int screen = angleView < 0 ? bottomSide : angleView;
+    boolean turned = screen != bottomSide;
+    float across = screen == 0 ? Particle.GAME_UNITS : -Particle.GAME_UNITS;
     for (Emitting one : emitting) {
       EmitterRun run = one.run();
       boolean follows = run.emitter.is("ParticlesFollowParent");
-      // Scene units have y down the screen, and the arena's y runs up in side 0's view.
-      float across = bottomSide == 0 ? Particle.GAME_UNITS : -Particle.GAME_UNITS;
+      String layer = part(one.index(), one.own()).layer();
       for (Particle particle : run.particles) {
         float px = particle.lastX + (particle.x - particle.lastX) * share;
         float py = particle.lastY + (particle.y - particle.lastY) * share;
         float pz = particle.lastZ + (particle.z - particle.lastZ) * share;
         float baseX = follows ? atX : particle.baseX;
         float baseY = follows ? atY : particle.baseY;
-        int lift = (int) ((height + pz * Particle.GAME_UNITS) / 2f) + options.lift();
+        int raised = lift + (int) (pz * Particle.GAME_UNITS / 2f) + options.lift();
+        EffectTable.Clip art = particle.art(run.emitter);
         out.add(
             new Part(
-                ownerId, side, effect.name(), particle.clip.sc(), particle.clip.export(), particle.frame(clips),
-                baseX + px * across, baseY - py * across, lift, particle.scale(run.scale()), particle.angle(),
-                particle.ageMs(), particle.alpha(), one.part().layer()));
+                ownerId, side, effect.name(), art.sc(), art.export(), particle.frame(clips, art),
+                baseX + px * across, baseY - py * across, raised, particle.scale(run.scale()), particle.angle(turned),
+                particle.ageMs(), particle.alpha(), layer));
       }
     }
     for (EffectRun run : nested) {
@@ -285,12 +356,13 @@ final class EffectRun {
   }
 
   private Part clipPart(Clip clip, float atX, float atY) {
-    int frames = clips.frames(clip.part.sc(), clip.part.export());
-    int fps = clips.fps(clip.part.sc(), clip.part.export());
+    EffectTable.Part part = part(clip.index, clip.own);
+    int frames = clips.frames(part.sc(), part.export());
+    int fps = clips.fps(part.sc(), part.export());
     int frame = (int) ((long) clip.age * fps / 1000);
     frame = loops() ? frame % frames : Math.min(frame, frames - 1);
     return new Part(
-        ownerId, side, effect.name(), clip.part.sc(), clip.part.export(), frame, atX, atY, height / 2 + options.lift(),
-        clip.scale, 0, clip.age, 1f, clip.part.layer());
+        ownerId, side, effect.name(), part.sc(), part.export(), frame, atX, atY, lift + options.lift(), clip.scale, 0,
+        clip.age, 1f, part.layer());
   }
 }

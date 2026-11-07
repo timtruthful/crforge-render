@@ -11,7 +11,8 @@ final class EmitterRun {
 
   private static final int MOST_LIVE = 100;
 
-  final Emitter emitter;
+  /** The emitter it plays: the other side's version after a flip of the view. */
+  Emitter emitter;
 
   private final SplittableRandom random;
 

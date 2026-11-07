@@ -105,7 +105,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     units = new Scene.Units(roster, library);
     huds = new Hud.Tracker();
     hud = null;
-    effects = new EffectsHook(effectTable, roster, library);
+    effects = new EffectsHook(effectTable, roster, library, units);
     previous = null;
     latest = null;
   }
@@ -115,7 +115,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     previous = latest;
     latest = frame;
     units.tick(frame, viewBottomSide);
-    effects.tick(frame, viewBottomSide, units);
+    effects.tick(frame, viewBottomSide);
     hud = huds.of(frame, viewBottomSide);
     clock.ticked();
   }
@@ -124,6 +124,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   public void present(PresentContext context) {
     if (latest != null && context.bottomSide() != viewBottomSide) {
       units.flipView(context.bottomSide());
+      effects.flipView(context.bottomSide());
       hud = huds.of(latest, context.bottomSide());
     }
     viewBottomSide = context.bottomSide();

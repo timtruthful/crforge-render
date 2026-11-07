@@ -1,6 +1,7 @@
 package crforgerender.effects;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,7 +28,12 @@ class EffectsTest {
         "Arrow":{"PROJECTILE":{"columns":{"HitEffect":"hit","TrailEffect":"trail"}}},
         "Log":{"PROJECTILE":{"columns":{"HitEffect":"hit","DeathEffect":"die"},"flyingBody":true}},
         "Zap":{"AEO":{"columns":{"OneShotEffect":"both"}}},
-        "PrincessTower":{"BUILDING":{"columns":{"DeathEffect":"explode"}}}},
+        "PrincessTower":{"BUILDING":{"columns":{"DeathEffect":"explode"}}},
+        "Bandit":{"CHARACTER":{"columns":{"DamageEffect":"cling"}}},
+        "Musketeer":{"CHARACTER":{"columns":{"ProjectileEffect":"cling"},"projectile":"Bullet"}},
+        "Bomber":{"CHARACTER":{"columns":{"DeathEffect":"blast"}}},
+        "Haste":{"BUFF":{"columns":{"ContinuousEffect":"pulse"},"numbers":{"LoopContinuousEffect":1}}},
+        "Heal":{"AEO":{"columns":{"OneShotEffect":"glow"}}}},
        "effects":{
         "die":{"parts":[{"sc":"fx","export":"die","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false,"enemy":"dieRed"},
         "dieRed":{"parts":[{"sc":"fx","export":"dieRed","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
@@ -36,11 +42,22 @@ class EffectsTest {
         "muzzle":{"parts":[{"sc":"fx","export":"muzzle","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "trail":{"parts":[{"sc":"fx","export":"trail","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":true,"forcedMs":0,"follow":true},
         "both":{"parts":[{"sc":"fx","export":"swf","timeMs":0,"layer":"Ground","scale":100},{"emitter":"puff","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
-        "explode":{"parts":[{"emitter":"puff","timeMs":0,"layer":"Above","scale":100},{"emitter":"ruin","timeMs":0,"layer":"Ground","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false}},
+        "explode":{"parts":[{"emitter":"puff","timeMs":0,"layer":"Above","scale":100},{"emitter":"ruin","timeMs":0,"layer":"Ground","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "cling":{"parts":[{"sc":"fx","export":"cling","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":true},
+        "blast":{"parts":[{"sc":"fx","export":"blast","timeMs":0,"layer":"Object","scale":100},{"emitter":"spark","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false,"enemy":"blastRed"},
+        "blastRed":{"parts":[{"sc":"fx","export":"blastRed","timeMs":0,"layer":"Object","scale":100},{"emitter":"spark","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "pulse":{"parts":[{"effect":"hit","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":600,"follow":false},
+        "glow":{"parts":[{"emitter":"still","timeMs":0,"layer":"Ground","scale":100}],"scale":200,"loop":false,"forcedMs":0,"follow":false}},
        "emitters":{
         "puff":{"clips":[["fx","p"]],"ParticleCount":4,"ParticleMinLife":200,"ParticleMaxLife":400,"ParticleMaxAngle":360,"ParticleRandomAngle":true,"ParticleMinSpeed":40,"ParticleMaxSpeed":70,"Inertia":100,"StartScale":100,"EndScale":200,"MinLife":1,"MaxLife":1},
-        "ruin":{"clips":[["fx","ruin"]],"ParticleCount":1,"ParticleMinLife":800000,"ParticleMaxLife":800000}}}
+        "ruin":{"clips":[["fx","ruin"]],"ParticleCount":1,"ParticleMinLife":800000,"ParticleMaxLife":800000},
+        "spark":{"clips":[["fx","spark"]],"enemy":"sparkRed","ParticleCount":3,"ParticleMinLife":2000,"ParticleMaxLife":2000,"ParticleMaxAngle":90,"ParticleRandomAngle":true,"ParticleMinSpeed":100,"ParticleMaxSpeed":100,"ParticleMinInterval":100,"ParticleMaxInterval":100,"RotateToDirection":true,"MinLife":1000,"MaxLife":1000},
+        "sparkRed":{"clips":[["fx","sparkRed"]],"ParticleCount":3,"ParticleMinLife":2000,"ParticleMaxLife":2000,"ParticleMaxAngle":90,"ParticleRandomAngle":true,"ParticleMinSpeed":100,"ParticleMaxSpeed":100,"ParticleMinInterval":100,"ParticleMaxInterval":100,"RotateToDirection":true,"MinLife":1000,"MaxLife":1000},
+        "still":{"clips":[["fx","still"]],"ParticleCount":1,"ParticleMinLife":1000,"ParticleMaxLife":1000,"MinLife":1,"MaxLife":1}}}
       """;
+
+  /** How high the tests' flying bodies show. */
+  private static final int FLYING = 2500;
 
   private static final ClipFacts CLIPS =
       new ClipFacts() {
@@ -58,6 +75,18 @@ class EffectsTest {
   private static EntityFrame entity(int id, EntityKind kind, int side, String name, int x, int y, EntityState state) {
     return new EntityFrame(
         id, kind, side, name, x, y, 500, 100, 100, 0, 0, false, false, state, false, false, false, 0, 0, 0, 1, 0, 0, 0);
+  }
+
+  private static EntityFrame flying(int id, int side, String name, int x, int y) {
+    return new EntityFrame(
+        id, EntityKind.TROOP, side, name, x, y, 500, 100, 100, 0, 0, true, false, EntityState.MOVING, false, false, false,
+        0, 0, 0, 1, 0, 0, 0);
+  }
+
+  private static EntityFrame projectile(int id, String name, int x, int y) {
+    return new EntityFrame(
+        id, EntityKind.PROJECTILE, 0, name, x, y, 0, 0, 0, 0, 0, false, false, EntityState.NONE, false, false, false,
+        0, 0, 0, 0, 9000, 9000, 300);
   }
 
   private static EntityFrame arrow(int id, int x, int y, int aimX, int aimY) {
@@ -88,7 +117,7 @@ class EffectsTest {
   }
 
   private static Effects effects() {
-    return new Effects(EffectTable.parse(TABLE), CLIPS);
+    return new Effects(EffectTable.parse(TABLE), CLIPS, entity -> entity.air() ? FLYING : 0);
   }
 
   private static List<String> clips(Effects effects) {
@@ -213,13 +242,144 @@ class EffectsTest {
     Part muzzle = effects.parts(0, 0).get(0);
     assertThat(muzzle.x()).isEqualTo(2100f);
     effects.tick(tick(2, archer, arrow(2, 3000, 3000, 9000, 9000)), 0);
-    Part trail = effects.parts(1, 0).stream().filter(part -> part.clip().equals("trail")).findFirst().orElseThrow();
-    assertThat(trail.x()).isEqualTo(3000f);
+    assertThat(trail(effects, 0)).extracting(Part::x, Part::lift).containsExactly(2100f, 0);
+    assertThat(trail(effects, 0.5f).x()).isEqualTo(2550f);
+    assertThat(trail(effects, 1).x()).isEqualTo(3000f);
     effects.tick(tick(3, archer), 0);
     Part hit = effects.parts(0, 0).stream().filter(part -> part.clip().equals("hit")).findFirst().orElseThrow();
     assertThat(hit.x()).isEqualTo(9000f);
     assertThat(hit.y()).isEqualTo(9000f);
     assertThat(clips(effects)).doesNotContain("trail");
+  }
+
+  private static Part trail(Effects effects, float share) {
+    return effects.parts(share, 0).stream().filter(part -> part.clip().equals("trail")).findFirst().orElseThrow();
+  }
+
+  private static Part only(Effects effects, String clip) {
+    return effects.parts(1, 0).stream().filter(part -> part.clip().equals(clip)).findFirst().orElseThrow();
+  }
+
+  @Test
+  void a_hit_that_follows_keeps_to_its_victim_not_its_attacker() {
+    Effects effects = effects();
+    EntityFrame bandit = entity(1, EntityKind.TROOP, 0, "Bandit", 1000, 1000, EntityState.ATTACKING);
+    effects.tick(tick(0, bandit, knightOf(2, 7000, 8000)), 0);
+    effects.tick(events(1, List.of(), List.of(new StrikeFrame(1, 2, false)), bandit, knightOf(2, 7000, 8000)), 0);
+    effects.tick(tick(2, bandit, knightOf(2, 7100, 8100)), 0);
+    assertThat(only(effects, "cling")).extracting(Part::x, Part::y, Part::id).containsExactly(7100f, 8100f, 1);
+  }
+
+  @Test
+  void a_launch_that_follows_keeps_to_its_projectile_not_its_shooter() {
+    Effects effects = effects();
+    EntityFrame musketeer = entity(1, EntityKind.TROOP, 0, "Musketeer", 2000, 2000, EntityState.ATTACKING);
+    effects.tick(tick(0, musketeer), 0);
+    effects.tick(tick(1, musketeer, projectile(2, "Bullet", 2100, 2100)), 0);
+    effects.tick(tick(2, musketeer, projectile(2, "Bullet", 3000, 3000)), 0);
+    assertThat(only(effects, "cling")).extracting(Part::x, Part::y).containsExactly(3000f, 3000f);
+  }
+
+  private static EntityFrame knightOf(int id, int x, int y) {
+    return entity(id, EntityKind.TROOP, 1, "Knight", x, y, EntityState.STANDING);
+  }
+
+  @Test
+  void effects_at_a_flying_body_show_as_high_as_it() {
+    Effects effects = effects();
+    EntityFrame bat = flying(2, 1, "Knight", 3000, 3000);
+    effects.tick(tick(0, knight(1, 1), bat), 0);
+    effects.tick(
+        events(1, death(2, "Knight", 3000, 3000), List.of(new StrikeFrame(1, 2, false)), knight(1, 1), bat), 0);
+    assertThat(effects.parts(0, 0))
+        .extracting(Part::clip, Part::lift)
+        .containsExactly(tuple("dieRed", FLYING), tuple("hit", FLYING));
+    Effects buffed = effects();
+    EntityFrame raged = flying(3, 0, "Knight", 3000, 3000);
+    buffed.tick(tick(0, raged), 0);
+    buffed.tick(tick(1, withBuffs(raged, "Rage")), 0);
+    assertThat(buffed.parts(0, 0))
+        .extracting(Part::clip, Part::lift)
+        .containsExactly(tuple("hit", FLYING), tuple("muzzle", FLYING), tuple("die", FLYING + 1250));
+  }
+
+  @Test
+  void a_looping_buff_s_restart_keeps_one_cycle_and_its_nested_one_shot_ends() {
+    Effects effects = effects();
+    effects.tick(tick(0, knight(1, 1)), 0);
+    List<Long> hits = new ArrayList<>();
+    for (int tick = 1; tick <= 40; tick++) {
+      effects.tick(tick(tick, withBuffs(knight(1, 1), "Haste")), 0);
+      hits.add(clips(effects).stream().filter("hit"::equals).count());
+    }
+    // A 500 ms hit in a 600 ms cycle: on for ten ticks, off for two, and never two at once.
+    assertThat(hits.subList(0, 13)).containsExactly(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 0L, 0L, 1L);
+    assertThat(hits).containsOnly(0L, 1L);
+  }
+
+  @Test
+  void a_particle_with_no_scales_of_its_own_takes_its_effect_s() {
+    Effects effects = effects();
+    effects.tick(tick(0, entity(3, EntityKind.AREA_EFFECT, 0, "Heal", 4000, 4000, EntityState.NONE)), 0);
+    assertThat(effects.parts(0, 0)).extracting(Part::clip, Part::scale).containsExactly(tuple("still", 2f));
+  }
+
+  private static EntityFrame bomber() {
+    return entity(4, EntityKind.TROOP, 0, "Bomber", 5000, 5000, EntityState.MOVING);
+  }
+
+  /** A Bomber's death in side 0's view, its blast and sparks sent along its heading, to tick 3. */
+  private static Effects blasted() {
+    Effects effects = effects();
+    effects.tick(tick(0, bomber()), 0);
+    effects.tick(events(1, death(4, "Bomber", 5000, 5000), List.of(), bomber()), 0);
+    effects.tick(tick(2, bomber()), 0);
+    effects.tick(tick(3, bomber()), 0);
+    return effects;
+  }
+
+  @Test
+  void a_flip_mid_run_plays_the_other_side_s_version_on_the_same_field_with_clocks_held() {
+    Effects kept = blasted();
+    Effects flipped = blasted();
+    flipped.flipView(1);
+    sameField(kept.parts(0.5f, 0), flipped.parts(0.5f, 1));
+    for (int tick = 4; tick < 8; tick++) {
+      kept.tick(tick(tick, bomber()), 0);
+      flipped.tick(tick(tick, bomber()), 1);
+    }
+    sameField(kept.parts(0.5f, 0), flipped.parts(0.5f, 1));
+  }
+
+  /** The flipped view shows the red version, each part where it was on the field, the sparks turned. */
+  private static void sameField(List<Part> kept, List<Part> flipped) {
+    assertThat(kept).extracting(Part::clip).contains("blast", "spark");
+    assertThat(flipped).hasSameSizeAs(kept);
+    for (int index = 0; index < kept.size(); index++) {
+      Part was = kept.get(index);
+      Part now = flipped.get(index);
+      assertThat(now.clip()).isEqualTo(was.clip() + "Red");
+      assertThat(now)
+          .extracting(Part::x, Part::y, Part::lift, Part::frame, Part::timeMs, Part::scale, Part::alpha)
+          .containsExactly(was.x(), was.y(), was.lift(), was.frame(), was.timeMs(), was.scale(), was.alpha());
+      assertThat(now.angle()).isEqualTo(was.clip().equals("spark") ? was.angle() + 180 : was.angle());
+    }
+  }
+
+  @Test
+  void flipping_twice_returns_the_same_picture() {
+    Effects kept = blasted();
+    Effects twice = blasted();
+    twice.flipView(1);
+    kept.tick(tick(4, bomber()), 0);
+    twice.tick(tick(4, bomber()), 1);
+    twice.flipView(0);
+    assertThat(twice.parts(0.5f, 0)).isEqualTo(kept.parts(0.5f, 0));
+    for (int tick = 5; tick < 8; tick++) {
+      kept.tick(tick(tick, bomber()), 0);
+      twice.tick(tick(tick, bomber()), 0);
+    }
+    assertThat(twice.parts(0.5f, 0)).isEqualTo(kept.parts(0.5f, 0));
   }
 
   @Test

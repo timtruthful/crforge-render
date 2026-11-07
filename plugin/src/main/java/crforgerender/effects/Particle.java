@@ -28,7 +28,10 @@ final class Particle {
 
   private final Emitter emitter;
 
-  final Clip clip;
+  /** Its clip's place in its emitter's list, and the clip there. */
+  private final int clipIndex;
+
+  private final Clip clip;
 
   private final int life;
 
@@ -88,7 +91,8 @@ final class Particle {
     this.emitter = emitter;
     this.baseX = baseX;
     this.baseY = baseY;
-    clip = emitter.clips().get(draw(random, emitter.clips().size()));
+    clipIndex = draw(random, emitter.clips().size());
+    clip = emitter.clips().get(clipIndex);
     float angle = angle(emitter, random, index) + parentAngle;
     turn = emitter.is("RotateToDirection") ? angle : 0;
     double radians = StrictMath.toRadians(angle);
@@ -204,7 +208,7 @@ final class Particle {
     int start = emitter.get("StartScale");
     int end = emitter.get("EndScale");
     if (start == 0 && end == 0) {
-      return baseScale;
+      return baseScale * emitterScale;
     }
     float share = life == 0 ? 0 : (float) age * (end - start) / life;
     return baseScale * 0.01f * emitterScale * (share + start);
@@ -225,8 +229,17 @@ final class Particle {
     return Math.clamp(alpha, 0f, 1f);
   }
 
-  float angle() {
-    return turn + rotated;
+  /** Its turn on screen: one that faces its direction turns with the field when its run's does. */
+  float angle(boolean turned) {
+    return turned && emitter.is("RotateToDirection") ? turn + rotated + 180 : turn + rotated;
+  }
+
+  /**
+   * The clip it shows while its run plays an emitter: the one at its place in that emitter's list,
+   * the other side's version after a flip of the view, or its own where that list is shorter.
+   */
+  Clip art(Emitter playing) {
+    return clipIndex < playing.clips().size() ? playing.clips().get(clipIndex) : clip;
   }
 
   int ageMs() {
@@ -237,9 +250,9 @@ final class Particle {
    * Its clip's frame: a playing clip at its own rate, and any other spread over the particle's life,
    * so that its last frame comes as it dies.
    */
-  int frame(ClipFacts clips) {
-    int frames = clips.frames(clip.sc(), clip.export());
-    int fps = clips.fps(clip.sc(), clip.export());
+  int frame(ClipFacts clips, Clip art) {
+    int frames = clips.frames(art.sc(), art.export());
+    int fps = clips.fps(art.sc(), art.export());
     if (emitter.is("LoopParticleClip")) {
       return (int) ((long) age * fps / 1000 % frames);
     }

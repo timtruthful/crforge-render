@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
+import java.util.function.ToIntFunction;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
@@ -32,6 +33,8 @@ public final class Effects {
   private final EffectTable table;
 
   private final ClipFacts clips;
+
+  private final ToIntFunction<EntityFrame> lifts;
 
   private final List<EffectRun> runs = new ArrayList<>();
 
@@ -82,10 +85,13 @@ public final class Effects {
    *
    * @param table the bake's table
    * @param clips what runs need of clips
+   * @param lifts how far above the ground an entity's body shows, in game units: what is at it shows
+   *     as high
    */
-  public Effects(EffectTable table, ClipFacts clips) {
+  public Effects(EffectTable table, ClipFacts clips, ToIntFunction<EntityFrame> lifts) {
     this.table = table;
     this.clips = clips;
+    this.lifts = lifts;
   }
 
   /**
@@ -105,10 +111,8 @@ public final class Effects {
     }
     if (!first) {
       for (EffectRun run : runs) {
-        EntityFrame owner = now.get(run.ownerId);
-        if (owner != null) {
-          run.follow(owner.x(), owner.y(), owner.height());
-        }
+        EntityFrame at = now.get(run.followId);
+        run.follow(at, at == null ? 0 : lifts.applyAsInt(at));
         run.step(TICK_MS);
       }
     }
@@ -135,6 +139,17 @@ public final class Effects {
     runs.removeIf(EffectRun::finished);
     known = now;
     first = false;
+  }
+
+  /**
+   * Takes a change of view with no tick told, as the units' art does: what plays goes on in its
+   * side's version for the new view, its clocks held, so that flipping back returns the same picture.
+   *
+   * @param viewBottomSide the side now at the bottom of the view
+   */
+  public void flipView(int viewBottomSide) {
+    bottomSide = viewBottomSide;
+    runs.forEach(run -> run.flipView(viewBottomSide));
   }
 
   /**
@@ -168,14 +183,15 @@ public final class Effects {
       Row row = entityRow(owner);
       String effect = row == null ? null : row.columns().get("ProjectileEffect");
       if (effect != null) {
-        start(effect, owner, projectile.x(), projectile.y(), projectile.height(), heading(owner), Options.NONE);
+        start(
+            effect, owner, projectile, projectile.x(), projectile.y(), owner.headingX(), owner.headingY(),
+            Options.NONE);
       }
     }
     Row row = table.row(projectile.name(), "PROJECTILE");
     String trail = row == null ? null : row.columns().get("TrailEffect");
     if (trail != null) {
-      EffectRun run =
-          start(trail, projectile, projectile.x(), projectile.y(), projectile.height(), 0, Options.ATTACHED);
+      EffectRun run = start(trail, projectile, projectile, projectile.x(), projectile.y(), 0, 0, Options.ATTACHED);
       if (run != null) {
         lasting.computeIfAbsent(projectile.id(), key -> new ArrayList<>()).add(run);
       }
@@ -215,7 +231,7 @@ public final class Effects {
     for (String column : new String[] {"ScaledEffect", "LoopingEffect", "OneShotEffect"}) {
       String effect = row.columns().get(column);
       if (effect != null) {
-        EffectRun run = start(effect, area, area.x(), area.y(), 0, 0, new Options(true, false, false, false, 0));
+        EffectRun run = start(effect, area, area, area.x(), area.y(), 0, 0, new Options(true, false, false, false, 0));
         if (run != null) {
           lasting.computeIfAbsent(area.id(), key -> new ArrayList<>()).add(run);
         }
@@ -235,7 +251,8 @@ public final class Effects {
     Row row = entityRow(entity);
     String effect = row == null ? null : row.columns().get("ContinuousEffect");
     if (effect != null) {
-      EffectRun run = start(effect, entity, entity.x(), entity.y(), 0, heading(entity), Options.NONE);
+      EffectRun run =
+          start(effect, entity, entity, entity.x(), entity.y(), entity.headingX(), entity.headingY(), Options.NONE);
       if (run != null) {
         lasting.computeIfAbsent(entity.id(), key -> new ArrayList<>()).add(run);
       }
@@ -282,13 +299,13 @@ public final class Effects {
     }
     if (effect != null) {
       Options options = tower ? new Options(false, true, false, false, 0) : Options.NONE;
-      start(effect, entity, death.x(), death.y(), 0, heading(entity), 1f, options);
+      start(effect, entity, entity, death.x(), death.y(), entity.headingX(), entity.headingY(), options);
     }
   }
 
   /**
    * A strike the battle told: the attacker's damage effect, or its special one for a special hit
-   * where the row has one, at the victim (W-05's G6: the damage packet).
+   * where the row has one, at the victim and kept to it (W-05's G6: the damage packet).
    */
   private void struck(StrikeFrame strike, Map<Integer, EntityFrame> now) {
     EntityFrame attacker = now.containsKey(strike.attackerId()) ? now.get(strike.attackerId()) : known.get(strike.attackerId());
@@ -305,7 +322,7 @@ public final class Effects {
       effect = row.columns().get("DamageEffect");
     }
     if (effect != null) {
-      start(effect, attacker, victim.x(), victim.y(), 0, heading(attacker), 1f, Options.NONE);
+      start(effect, attacker, victim, victim.x(), victim.y(), attacker.headingX(), attacker.headingY(), Options.NONE);
     }
   }
 
@@ -346,7 +363,7 @@ public final class Effects {
       held = buffs.get(entity.id());
       String once = row.columns().get("Effect");
       if (once != null && !first) {
-        start(once, entity, entity.x(), entity.y(), entity.height(), 0, percent(row, "EffectScale"), Options.NONE);
+        start(once, entity, entity, entity.x(), entity.y(), 0, 0, percent(row, "EffectScale"), Options.NONE);
       }
       String before = row.columns().get("PreContinuousEffect");
       if (before != null) {
@@ -382,7 +399,7 @@ public final class Effects {
 
   private EffectRun lasting(EntityFrame entity, String effect, float scale, boolean loop, int lift) {
     return start(
-        effect, entity, entity.x(), entity.y(), entity.height(), 0, scale, new Options(false, false, true, loop, lift));
+        effect, entity, entity, entity.x(), entity.y(), 0, 0, scale, new Options(false, false, true, loop, lift));
   }
 
   /** A buff's scale column as a share, 1 for none. */
@@ -418,7 +435,7 @@ public final class Effects {
     float y = aimed ? last.aimY() : last.y();
     float dx = x - last.x();
     float dy = y - last.y();
-    start(effect, last, x, y, last.height(), screenAngle(dx, dy), Options.NONE);
+    start(effect, last, last, x, y, dx, dy, Options.NONE);
   }
 
   /**
@@ -431,7 +448,7 @@ public final class Effects {
     Row row = entityRow(entity);
     String effect = row == null ? null : row.columns().get(column);
     if (effect != null) {
-      start(effect, entity, entity.x(), entity.y(), 0, heading(entity), Options.NONE);
+      start(effect, entity, entity, entity.x(), entity.y(), entity.headingX(), entity.headingY(), Options.NONE);
     }
   }
 
@@ -455,10 +472,6 @@ public final class Effects {
     return row != null ? row : table.row(entity.name(), "BUILDING");
   }
 
-  private float heading(EntityFrame entity) {
-    return screenAngle(entity.headingX(), entity.headingY());
-  }
-
   /** A direction on screen, in degrees clockwise from +x: scene units have y down the screen. */
   private float screenAngle(float dx, float dy) {
     if (dx == 0 && dy == 0) {
@@ -470,24 +483,34 @@ public final class Effects {
   }
 
   private EffectRun start(
-      String name, EntityFrame owner, float x, float y, int height, float angle, Options options) {
-    return start(name, owner, x, y, height, angle, 1f, options);
+      String name, EntityFrame owner, EntityFrame at, float x, float y, float dx, float dy, Options options) {
+    return start(name, owner, at, x, y, dx, dy, 1f, options);
   }
 
+  /**
+   * Starts an effect: its side's version is its owner's, and it is placed at, and kept to, another
+   * entity. Its angle is the field direction given, on this view's screen.
+   */
   private EffectRun start(
-      String name, EntityFrame owner, float x, float y, int height, float angle, float scale, Options options) {
+      String name,
+      EntityFrame owner,
+      EntityFrame at,
+      float x,
+      float y,
+      float dx,
+      float dy,
+      float scale,
+      Options options) {
     Effect row = table.effect(name);
     if (row == null) {
       return null;
     }
     boolean blue = owner.side() == bottomSide;
-    Effect effect = blue || row.enemy() == null ? row : table.effect(row.enemy());
-    if (effect == null) {
-      return null;
-    }
+    int angleView = dx == 0 && dy == 0 ? -1 : bottomSide;
     EffectRun run =
         new EffectRun(
-            table, clips, seed(name, owner, x, y), effect, blue, scale, angle, options, owner.id(), owner.side(), x, y, height);
+            table, clips, seed(name, owner, x, y), row, blue, scale, screenAngle(dx, dy), angleView, options,
+            owner.id(), owner.side(), at.id(), x, y, lifts.applyAsInt(at));
     runs.add(run);
     firedThisTick++;
     return run;
