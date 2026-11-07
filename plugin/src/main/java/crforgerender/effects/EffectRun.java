@@ -362,9 +362,12 @@ final class EffectRun {
     return effect.loop() || options.loop();
   }
 
-  /** Whether nothing is left: a loop not stopped never is. */
+  /**
+   * Whether nothing is left: a loop not stopped that restarts never is, and another loop is once
+   * nothing it started shows, as a looping clip never ends.
+   */
   boolean finished() {
-    if (loops() && !stopped) {
+    if (loops() && !stopped && effect.forcedMs() > 0) {
       return false;
     }
     boolean started = stopped || next >= effect.parts().size();

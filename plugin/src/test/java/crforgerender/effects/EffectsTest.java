@@ -43,6 +43,7 @@ class EffectsTest {
         "hit":{"parts":[{"sc":"fx","export":"hit","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "muzzle":{"parts":[{"sc":"fx","export":"muzzle","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "trail":{"parts":[{"sc":"fx","export":"trail","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":true,"forcedMs":0,"follow":true},
+        "steps":{"parts":[{"emitter":"puff","timeMs":0,"layer":"Ground","scale":100}],"scale":100,"loop":true,"forcedMs":0,"follow":false},
         "both":{"parts":[{"sc":"fx","export":"swf","timeMs":0,"layer":"Ground","scale":100},{"emitter":"puff","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "explode":{"parts":[{"emitter":"puff","timeMs":0,"layer":"Above","scale":100},{"emitter":"ruin","timeMs":0,"layer":"Ground","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "cling":{"parts":[{"sc":"fx","export":"cling","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":true},
@@ -325,6 +326,27 @@ class EffectsTest {
     // A 500 ms hit in a 600 ms cycle: on for ten ticks, off for two, and never two at once.
     assertThat(hits.subList(0, 13)).containsExactly(1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 1L, 0L, 0L, 1L);
     assertThat(hits).containsOnly(0L, 1L);
+  }
+
+  @Test
+  void a_loop_ends_once_nothing_it_started_shows_unless_it_restarts() {
+    EffectTable table = EffectTable.parse(TABLE);
+    EffectRun steps = looping(table, "steps", EffectRun.Options.NONE);
+    EffectRun trail = looping(table, "trail", EffectRun.Options.NONE);
+    EffectRun pulse = looping(table, "pulse", new EffectRun.Options(false, false, true, true, 0));
+    for (int tick = 0; tick < 40; tick++) {
+      for (EffectRun run : List.of(steps, trail, pulse)) {
+        run.follow(null, 0);
+        run.step(50);
+      }
+    }
+    assertThat(List.of(steps.finished(), trail.finished(), pulse.finished())).containsExactly(true, false, false);
+  }
+
+  private static EffectRun looping(EffectTable table, String effect, EffectRun.Options options) {
+    return new EffectRun(
+        table, CLIPS, new java.util.SplittableRandom(1), table.effect(effect), true, 1f, 0, 0, 0, options, 1, 0,
+        knight(1, 1), 0, 0, 0);
   }
 
   @Test

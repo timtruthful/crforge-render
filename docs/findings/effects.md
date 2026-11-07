@@ -64,7 +64,7 @@ The lasting ones stop as the buff goes (**Believed**: the object's destructor wa
 
 ## Effect playback
 
-W-16's rules, on a fixed 50 ms per tick: an integer clock, components started in list order once it reaches their `Time`, `Loop` never ends by itself, `ForcedLength` ends it or restarts it, and a restart stops what the last cycle started. A nested effect inherits position and scale, not a buff's loop. `EnemyVersion` is chosen when the owner is not the side at the bottom of the view (**Believed**, as for unit art). An effect placed at an entity keeps to it if it follows: a hit to its victim, a launch to its projectile. It shows as high as that entity's body.
+W-16's rules, on a fixed 50 ms per tick: an integer clock, components started in list order once it reaches their `Time`, `Loop` never ends by itself while it shows anything, `ForcedLength` ends it or restarts it, and a restart stops what the last cycle started. A nested effect inherits position and scale, not a buff's loop. `EnemyVersion` is chosen when the owner is not the side at the bottom of the view (**Believed**, as for unit art). An effect placed at an entity keeps to it if it follows: a hit to its victim, a launch to its projectile. It shows as high as that entity's body.
 
 **A flip of the view follows the unit art rule.** The flip is the viewer's, not the game's, so the client has no rule for it. As a unit's body takes the other side's art at once, so does every effect playing: each switches to the version for the new view from where it is, its clocks held, and a component takes the part at its place in that version. Particles sent along a direction on the field keep to the field and turn with it; the others keep to the screen. Flipping back returns the same picture.
 
