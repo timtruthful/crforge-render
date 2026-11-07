@@ -12,9 +12,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
+import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.StatusFrame;
+import org.crforge.presentation.StrikeFrame;
 import org.crforge.presentation.TickFrame;
 
 /**
@@ -39,6 +42,32 @@ public final class Effects {
   private final Map<Integer, List<EffectRun>> lasting = new HashMap<>();
 
   private final Set<Integer> continuing = new HashSet<>();
+
+  /** What each buff on an entity plays, by entity id and buff row: docs/findings/effects.md. */
+  private final Map<Integer, Map<String, Buff>> buffs = new HashMap<>();
+
+  /** A buff's lasting effects on one entity. */
+  private static final class Buff {
+    final Row row;
+
+    EffectRun before;
+
+    EffectRun lasting;
+
+    EffectRun top;
+
+    Buff(Row row) {
+      this.row = row;
+    }
+
+    void stop() {
+      for (EffectRun run : new EffectRun[] {before, lasting, top}) {
+        if (run != null) {
+          run.stop();
+        }
+      }
+    }
+  }
 
   private boolean first = true;
 
@@ -89,6 +118,15 @@ public final class Effects {
       }
       lastingStart(entity);
     }
+    for (DeathFrame death : frame.deaths()) {
+      died(death, now);
+    }
+    for (StrikeFrame strike : frame.strikes()) {
+      struck(strike, now);
+    }
+    for (EntityFrame entity : frame.entities()) {
+      statuses(entity);
+    }
     for (Map.Entry<Integer, EntityFrame> gone : known.entrySet()) {
       if (!now.containsKey(gone.getKey())) {
         left(gone.getValue());
@@ -137,7 +175,7 @@ public final class Effects {
     String trail = row == null ? null : row.columns().get("TrailEffect");
     if (trail != null) {
       EffectRun run =
-          start(trail, projectile, projectile.x(), projectile.y(), projectile.height(), 0, Options.NONE);
+          start(trail, projectile, projectile.x(), projectile.y(), projectile.height(), 0, Options.ATTACHED);
       if (run != null) {
         lasting.computeIfAbsent(projectile.id(), key -> new ArrayList<>()).add(run);
       }
@@ -177,7 +215,7 @@ public final class Effects {
     for (String column : new String[] {"ScaledEffect", "LoopingEffect", "OneShotEffect"}) {
       String effect = row.columns().get(column);
       if (effect != null) {
-        EffectRun run = start(effect, area, area.x(), area.y(), 0, 0, new Options(true, false));
+        EffectRun run = start(effect, area, area.x(), area.y(), 0, 0, new Options(true, false, false, false, 0));
         if (run != null) {
           lasting.computeIfAbsent(area.id(), key -> new ArrayList<>()).add(run);
         }
@@ -211,34 +249,155 @@ public final class Effects {
       held.forEach(EffectRun::stop);
     }
     continuing.remove(last.id());
-    switch (last.kind()) {
-      case PROJECTILE -> ended(last);
-      case TROOP, BUILDING -> {
-        if (died(last)) {
-          fire("DeathEffect", last);
-        }
-      }
-      case TOWER -> {
-        Row row = table.row(last.name(), "BUILDING");
-        String effect = row == null ? null : row.columns().get("DeathEffect");
-        if (effect != null) {
-          start(effect, last, last.x(), last.y(), 0, 0, new Options(false, true));
-        }
-      }
-      case AREA_EFFECT -> {
-        // What it held has stopped.
-      }
+    Map<String, Buff> buffsHeld = buffs.remove(last.id());
+    if (buffsHeld != null) {
+      buffsHeld.values().forEach(Buff::stop);
+    }
+    if (last.kind() == EntityKind.PROJECTILE) {
+      ended(last);
     }
   }
 
   /**
-   * Whether an entity's leaving is taken for a death: the API tells no cause, so all but a morph
-   * and a removal the state names are (docs/parity/effects.md, death-moment).
+   * A death the battle told: the dying row's effect, or a buff's override of it, at where it died
+   * (W-05's G6: the object's death routine). A tower's lasting ruin is the arena's.
    */
-  private static boolean died(EntityFrame last) {
-    return last.state() != EntityState.MORPHING
-        && last.state() != EntityState.FOLLOWING_REMOVED
-        && last.state() != EntityState.FOLLOWING_REMOVED_BUILDING;
+  private void died(DeathFrame death, Map<Integer, EntityFrame> now) {
+    EntityFrame entity = now.containsKey(death.id()) ? now.get(death.id()) : known.get(death.id());
+    if (entity == null) {
+      return;
+    }
+    boolean tower = entity.kind() == EntityKind.TOWER;
+    String effect = null;
+    for (StatusFrame status : entity.statuses()) {
+      Row buff = table.row(status.name(), "BUFF");
+      if (buff != null && buff.columns().containsKey("DeathEffectOverride")) {
+        effect = buff.columns().get("DeathEffectOverride");
+        break;
+      }
+    }
+    if (effect == null) {
+      Row row = tower ? table.row(entity.name(), "BUILDING") : entityRow(entity);
+      effect = row == null ? null : row.columns().get("DeathEffect");
+    }
+    if (effect != null) {
+      Options options = tower ? new Options(false, true, false, false, 0) : Options.NONE;
+      start(effect, entity, death.x(), death.y(), 0, heading(entity), 1f, options);
+    }
+  }
+
+  /**
+   * A strike the battle told: the attacker's damage effect, or its special one for a special hit
+   * where the row has one, at the victim (W-05's G6: the damage packet).
+   */
+  private void struck(StrikeFrame strike, Map<Integer, EntityFrame> now) {
+    EntityFrame attacker = now.containsKey(strike.attackerId()) ? now.get(strike.attackerId()) : known.get(strike.attackerId());
+    EntityFrame victim = now.containsKey(strike.victimId()) ? now.get(strike.victimId()) : known.get(strike.victimId());
+    if (attacker == null || victim == null) {
+      return;
+    }
+    Row row = entityRow(attacker);
+    if (row == null) {
+      return;
+    }
+    String effect = strike.special() ? row.columns().get("DamageEffectSpecial") : null;
+    if (effect == null) {
+      effect = row.columns().get("DamageEffect");
+    }
+    if (effect != null) {
+      start(effect, attacker, victim.x(), victim.y(), 0, heading(attacker), 1f, Options.NONE);
+    }
+  }
+
+  /**
+   * An entity's buffs this tick (16.402.20's buff graphics object): as one appears, its Effect once,
+   * and its PreContinuousEffect or else its ContinuousEffect, and its TopEffect, attached. The
+   * ContinuousEffect follows the PreContinuousEffect once that ends or its exclusive time passes.
+   * All stop as the buff goes. At a battle's first tick told, a buff already on shows only what
+   * lasts.
+   */
+  private void statuses(EntityFrame entity) {
+    Map<String, Buff> held = buffs.get(entity.id());
+    Set<String> names = new HashSet<>();
+    for (StatusFrame status : entity.statuses()) {
+      names.add(status.name());
+    }
+    if (held != null) {
+      for (Iterator<Map.Entry<String, Buff>> each = held.entrySet().iterator(); each.hasNext(); ) {
+        Map.Entry<String, Buff> buff = each.next();
+        if (!names.contains(buff.getKey())) {
+          buff.getValue().stop();
+          each.remove();
+        } else {
+          advance(entity, buff.getValue());
+        }
+      }
+    }
+    for (StatusFrame status : entity.statuses()) {
+      if (held != null && held.containsKey(status.name())) {
+        continue;
+      }
+      Row row = table.row(status.name(), "BUFF");
+      if (row == null) {
+        continue;
+      }
+      Buff buff = new Buff(row);
+      buffs.computeIfAbsent(entity.id(), key -> new HashMap<>()).put(status.name(), buff);
+      held = buffs.get(entity.id());
+      String once = row.columns().get("Effect");
+      if (once != null && !first) {
+        start(once, entity, entity.x(), entity.y(), entity.height(), 0, percent(row, "EffectScale"), Options.NONE);
+      }
+      String before = row.columns().get("PreContinuousEffect");
+      if (before != null) {
+        buff.before = lasting(entity, before, percent(row, "PreContinuousEffectScale"), false, 0);
+      } else {
+        startLasting(entity, buff);
+      }
+      String top = row.columns().get("TopEffect");
+      if (top != null) {
+        buff.top = lasting(entity, top, 1f, false, topLift(row));
+      }
+    }
+  }
+
+  private void advance(EntityFrame entity, Buff buff) {
+    if (buff.before == null || buff.lasting != null) {
+      return;
+    }
+    int exclusive = buff.row.number("PreContinuousEffectExclusiveTime");
+    if (buff.before.finished() || (exclusive > 0 && buff.before.elapsedMs() >= exclusive)) {
+      buff.before.stop();
+      startLasting(entity, buff);
+    }
+  }
+
+  private void startLasting(EntityFrame entity, Buff buff) {
+    String effect = buff.row.columns().get("ContinuousEffect");
+    if (effect != null) {
+      boolean loop = buff.row.number("LoopContinuousEffect") != 0;
+      buff.lasting = lasting(entity, effect, percent(buff.row, "ContinuousEffectScale"), loop, 0);
+    }
+  }
+
+  private EffectRun lasting(EntityFrame entity, String effect, float scale, boolean loop, int lift) {
+    return start(
+        effect, entity, entity.x(), entity.y(), entity.height(), 0, scale, new Options(false, false, true, loop, lift));
+  }
+
+  /** A buff's scale column as a share, 1 for none. */
+  private static float percent(Row row, String column) {
+    int value = row.number(column);
+    return value == 0 ? 1f : value / 100f;
+  }
+
+  /**
+   * TopEffectVerticalOffset in game units: the client lifts by twice it over the screen's y scale,
+   * in scene units, and a scene unit's height shows half (Believed: the scale is a run-time global,
+   * read as the file's 12).
+   */
+  private static int topLift(Row row) {
+    return (int) (row.number("TopEffectVerticalOffset") * 2 / 12f * Particle.GAME_UNITS / 2f);
   }
 
   /**
@@ -273,20 +432,6 @@ public final class Effects {
     String effect = row == null ? null : row.columns().get(column);
     if (effect != null) {
       start(effect, entity, entity.x(), entity.y(), 0, heading(entity), Options.NONE);
-    }
-  }
-
-  /**
-   * An attacker's strike reached a victim: the attacker's damage effect, at the victim.
-   *
-   * @param attacker who struck
-   * @param victim who was struck
-   */
-  public void struck(EntityFrame attacker, EntityFrame victim) {
-    Row row = entityRow(attacker);
-    String effect = row == null ? null : row.columns().get("DamageEffect");
-    if (effect != null) {
-      start(effect, attacker, victim.x(), victim.y(), 0, heading(attacker), Options.NONE);
     }
   }
 
@@ -326,6 +471,11 @@ public final class Effects {
 
   private EffectRun start(
       String name, EntityFrame owner, float x, float y, int height, float angle, Options options) {
+    return start(name, owner, x, y, height, angle, 1f, options);
+  }
+
+  private EffectRun start(
+      String name, EntityFrame owner, float x, float y, int height, float angle, float scale, Options options) {
     Effect row = table.effect(name);
     if (row == null) {
       return null;
@@ -337,7 +487,7 @@ public final class Effects {
     }
     EffectRun run =
         new EffectRun(
-            table, clips, seed(name, owner, x, y), effect, blue, 1f, angle, options, owner.id(), owner.side(), x, y, height);
+            table, clips, seed(name, owner, x, y), effect, blue, scale, angle, options, owner.id(), owner.side(), x, y, height);
     runs.add(run);
     firedThisTick++;
     return run;

@@ -22,15 +22,16 @@ Part of the [parity list](README.md), whose states this uses. Assets and data 16
 | `tower-explosion` | approximated | A tower's `DeathEffect` as it leaves, without its ruin particle | The ruin is the arena's (`fm/crv-arena`, `tower-destruction`), and is absent until that lands. W-05's G8 effect on tower fall behind a flag is unknown | `effects-death` |
 | `effect-order` | approximated | Effects paint after entities in their group, by W-16's layer order, then firing order. `Base` to `GroundAbility` share the ground group | W-16's G1: the client's sort inside `Object`. `SortingOffset` is unread. A particle's order among others and the attached-child rule are not applied | `effects-hook` |
 
-## Temporary until the API tells them
+## From the battle's events and statuses
 
-`fm/crv-api2` on the fork adds per-entity statuses and died and struck events. These become read from it when it lands.
+Fork `e7eecc41` tells these; nothing here is inferred.
 
 | Subject | State | What holds | What is not, and what is missing | Provenance |
 |---|---|---|---|---|
-| `death-moment` | approximated | `DeathEffect` when a unit or building leaves, at its last tick's position, unless its last state is morphing or following removed | **The API tells no cause**, so a removal with another state plays a death, and a death's position is a tick old. `KamikazeEffect`, `DestroyAtLimitEffect` and `DeathEffectOverride` are not chosen | `effects-death` |
-| `damage-moment` | approximated | `DamageEffect` for a melee row whose derived timer reaches the period, at the unit at its target point, if that unit loses hit points or shield within a tick | **Direct hits carry no attacker** (W-02). Wrong after a retarget, since the timer is derived. Missed if the unit moved between the frame and the hit, or the hit drains later. `DamageEffectSpecial` is not told | `effects-damage` |
-| `status-effects` | tracked-gap | Nothing | **The API has no buffs.** `ContinuousEffect`, `PreContinuousEffect`, `MarkEffect`, `Effect`, `HitEffect`, `TopEffect`, `RemoveEffect` on the reached buff rows are already baked, and none plays | `effects-bake` |
+| `death-moment` | approximated | **Against the sim:** `DeathEffect` on each death told, at where it died, the tick it died. A buff's `DeathEffectOverride` replaces it. The rule is the 16.402.20 death routine | `KamikazeEffect` and `DestroyAtLimitEffect` are not chosen by cause, so a kamikaze plays the row's death effect. A unit that leaves at its limit plays nothing, as the API tells no death | `effects-death` |
+| `damage-moment` | approximated | **Against the sim:** `DamageEffect` on each strike told, at the victim, and `DamageEffectSpecial` for a special hit where the row has one. The rule is the 16.402.20 damage packet | The position is Believed: the last spawn call was not traced. A rolling body's hits are not strikes (`flying-body-hits`) | `effects-damage` |
+| `status-effects` | approximated | A buff's `Effect` once, `PreContinuousEffect` then `ContinuousEffect`, and `TopEffect`, as the 16.402.20 buff object plays them, from the buffs the API tells each tick | That they stop with the buff is Believed. `MarkEffect`, `HitEffect`, `RemoveEffect` and `SwitchTeamContinuosEffect` are not read by that object, so their moments are unknown, and they do not play. Two buffs of one name are one. The owner's attack speed scaling of a lasting effect is not applied | `effects-buffs` |
+| `clone-look` | tracked-gap | The API tells which characters are clones | The client draws a clone recoloured, a `Filter`-like tint (`effect-filters`) | `effects-buffs` |
 
 ## Not drawn
 

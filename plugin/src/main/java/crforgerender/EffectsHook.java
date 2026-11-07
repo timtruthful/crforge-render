@@ -7,7 +7,6 @@ import crforgerender.effects.Part;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
@@ -27,11 +26,6 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
           "Background1", "Background2", "Background3", "Base", "Shadow", "ShadowGameObjects", "Reflection",
           "IllegalPlace", "Ground", "GroundAbility", "Object", "Above", "HealthBars", "Overlay");
 
-  /** Ticks a derived strike waits for its victim's hit points to fall: the battle's hit queue drains later. */
-  private static final int STRIKE_WAIT_TICKS = 1;
-
-  private record Strike(EntityFrame attacker, int victimId, int tick) {}
-
   private final EffectTable table;
 
   private final Roster roster;
@@ -44,9 +38,6 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
 
   private final Map<Integer, Scene.Sprite> poses = new HashMap<>();
 
-  private final Map<Integer, EntityFrame> before = new HashMap<>();
-
-  private final List<Strike> strikes = new ArrayList<>();
 
   EffectsHook(EffectTable table, Roster roster, ArtLibrary library) {
     this.table = table;
@@ -68,16 +59,13 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
         continue;
       }
       nowPoses.put(entity.id(), pose);
-      moments(entity, pose, poses.get(entity.id()), frame);
+      moments(entity, pose, poses.get(entity.id()));
     }
-    strikesLanded(frame);
     poses.clear();
     poses.putAll(nowPoses);
-    before.clear();
-    frame.entities().forEach(entity -> before.put(entity.id(), entity));
   }
 
-  private void moments(EntityFrame entity, Scene.Sprite pose, Scene.Sprite last, TickFrame frame) {
+  private void moments(EntityFrame entity, Scene.Sprite pose, Scene.Sprite last) {
     ScArt.Clip clip = library.art(pose.sc()).export(pose.clip());
     if (clip == null) {
       return;
@@ -89,7 +77,7 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
         footsteps(entity, clip, last.frame(), pose.frame());
       }
     } else if (pose.clip().contains("_attack")) {
-      attack(entity, pose, clip, frame);
+      attack(entity, pose, clip);
     }
   }
 
@@ -111,8 +99,8 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
     return from < to ? from < at && at <= to : at > from || at <= to;
   }
 
-  /** The wind-up fires as the attack rule enters its stretch, and a strike falls at the period (W-05). */
-  private void attack(EntityFrame entity, Scene.Sprite pose, ScArt.Clip clip, TickFrame frame) {
+  /** The wind-up fires as the attack rule enters its stretch (W-05). Strikes are the battle's. */
+  private void attack(EntityFrame entity, Scene.Sprite pose, ScArt.Clip clip) {
     Roster.Row row = roster.row(entity.name());
     int label = clip.label("action_frame");
     label = label >= 0 ? label : clip.label("action_frame1");
@@ -127,41 +115,6 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
     int was = timer - ClipClock.TICK_MS;
     if (timer % period >= start && (was % period < start || was / period < timer / period)) {
       effects.fire("AttackStartEffect", entity);
-    }
-    EffectTable.Row effectRow = entityRow(entity);
-    boolean melee = effectRow != null && effectRow.projectile() == null;
-    if (melee && entity.hasTarget() && was / period < timer / period) {
-      EntityFrame victim = at(frame, entity.side(), entity.targetX(), entity.targetY());
-      if (victim != null) {
-        strikes.add(new Strike(entity, victim.id(), frame.tick()));
-      }
-    }
-  }
-
-  /** The entity of the other side standing at a target point, or null: the API gives only the point. */
-  private static EntityFrame at(TickFrame frame, int side, int x, int y) {
-    for (EntityFrame entity : frame.entities()) {
-      if (entity.side() != side && entity.x() == x && entity.y() == y) {
-        return entity;
-      }
-    }
-    return null;
-  }
-
-  /** A derived strike counts once its victim's hit points or shield fall: docs/parity/effects.md. */
-  private void strikesLanded(TickFrame frame) {
-    Map<Integer, EntityFrame> now = new HashMap<>();
-    frame.entities().forEach(entity -> now.put(entity.id(), entity));
-    for (Iterator<Strike> each = strikes.iterator(); each.hasNext(); ) {
-      Strike strike = each.next();
-      EntityFrame victim = now.get(strike.victimId());
-      EntityFrame last = before.get(strike.victimId());
-      if (victim == null || frame.tick() - strike.tick() > STRIKE_WAIT_TICKS) {
-        each.remove();
-      } else if (last != null && victim.hitPoints() + victim.shield() < last.hitPoints() + last.shield()) {
-        effects.struck(strike.attacker(), victim);
-        each.remove();
-      }
     }
   }
 

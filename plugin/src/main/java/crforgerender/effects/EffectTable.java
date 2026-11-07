@@ -56,8 +56,22 @@ public final class EffectTable {
     }
   }
 
-  /** One entity table's use of a row name. */
-  public record Row(Map<String, String> columns, boolean flyingBody, String projectile, boolean loopMove) {}
+  /**
+   * One entity table's use of a row name.
+   *
+   * @param numbers a buff's numbers its effects read, by column
+   */
+  public record Row(
+      Map<String, String> columns,
+      boolean flyingBody,
+      String projectile,
+      boolean loopMove,
+      Map<String, Integer> numbers) {
+
+    int number(String column) {
+      return numbers.getOrDefault(column, 0);
+    }
+  }
 
   private final Map<String, Map<String, Row>> rows = new HashMap<>();
 
@@ -140,11 +154,19 @@ public final class EffectTable {
         columns.put(column.name(), column.asString());
       }
     }
+    Map<String, Integer> numbers = new HashMap<>();
+    JsonValue held = value.get("numbers");
+    if (held != null) {
+      for (JsonValue number : held) {
+        numbers.put(number.name(), number.asInt());
+      }
+    }
     return new Row(
         Map.copyOf(columns),
         value.getBoolean("flyingBody", false),
         value.getString("projectile", null),
-        value.getBoolean("loopMove", false));
+        value.getBoolean("loopMove", false),
+        Map.copyOf(numbers));
   }
 
   /**

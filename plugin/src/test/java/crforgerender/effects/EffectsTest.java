@@ -4,9 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.crforge.presentation.DeathCause;
+import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.StatusFrame;
+import org.crforge.presentation.StrikeFrame;
 import org.crforge.presentation.TickFrame;
 import org.junit.jupiter.api.Test;
 
@@ -16,7 +20,9 @@ class EffectsTest {
       """
       {"ruins":["ruin"],
        "rows":{
-        "Knight":{"CHARACTER":{"columns":{"DeathEffect":"die","SpawnEffect":"spawn","DamageEffect":"hit"}}},
+        "Knight":{"CHARACTER":{"columns":{"DeathEffect":"die","SpawnEffect":"spawn","DamageEffect":"hit","DamageEffectSpecial":"muzzle"}}},
+        "Rage":{"BUFF":{"columns":{"Effect":"hit","PreContinuousEffect":"muzzle","ContinuousEffect":"trail","TopEffect":"die"},"numbers":{"ContinuousEffectScale":50,"PreContinuousEffectExclusiveTime":100,"TopEffectVerticalOffset":30}}},
+        "Curse":{"BUFF":{"columns":{"DeathEffectOverride":"muzzle"}}},
         "Archer":{"CHARACTER":{"columns":{"ProjectileEffect":"muzzle"},"projectile":"Arrow"}},
         "Arrow":{"PROJECTILE":{"columns":{"HitEffect":"hit","TrailEffect":"trail"}}},
         "Log":{"PROJECTILE":{"columns":{"HitEffect":"hit","DeathEffect":"die"},"flyingBody":true}},
@@ -64,6 +70,23 @@ class EffectsTest {
     return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0);
   }
 
+  private static TickFrame events(int tick, List<DeathFrame> deaths, List<StrikeFrame> strikes, EntityFrame... entities) {
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0, deaths, strikes);
+  }
+
+  private static EntityFrame withBuffs(EntityFrame entity, String... buffs) {
+    List<StatusFrame> statuses = new ArrayList<>();
+    for (String buff : buffs) {
+      statuses.add(new StatusFrame(buff, 1000, 2000, entity.side()));
+    }
+    return new EntityFrame(
+        entity.id(), entity.kind(), entity.side(), entity.name(), entity.x(), entity.y(), entity.radius(),
+        entity.hitPoints(), entity.maxHitPoints(), entity.shield(), entity.maxShield(), entity.air(), entity.king(),
+        entity.state(), entity.deploying(), entity.hidden(), entity.hasTarget(), entity.targetX(), entity.targetY(),
+        entity.headingX(), entity.headingY(), entity.aimX(), entity.aimY(), entity.height(), statuses, false);
+  }
+
   private static Effects effects() {
     return new Effects(EffectTable.parse(TABLE), CLIPS);
   }
@@ -102,30 +125,77 @@ class EffectsTest {
     assertThat(late.layer()).isEqualTo("Ground");
   }
 
-  @Test
-  void a_death_fires_at_the_last_position_for_the_side_in_view() {
-    Effects effects = effects();
-    effects.tick(tick(0, knight(5000, 6000)), 1);
-    effects.tick(tick(1), 1);
-    Part died = effects.parts(0, 1).get(0);
-    assertThat(died.clip()).isEqualTo("dieRed");
-    assertThat(died.x()).isEqualTo(5000f);
-    assertThat(died.y()).isEqualTo(6000f);
+  private static List<DeathFrame> death(int id, String name, int x, int y) {
+    return List.of(new DeathFrame(id, name, 0, x, y, DeathCause.KILLED));
   }
 
   @Test
-  void a_morph_is_no_death() {
+  void a_death_the_battle_tells_fires_where_it_died_for_the_side_in_view() {
     Effects effects = effects();
-    effects.tick(tick(0, entity(1, EntityKind.TROOP, 0, "Knight", 1, 1, EntityState.MORPHING)), 0);
+    effects.tick(tick(0, knight(5000, 6000)), 1);
+    effects.tick(events(1, death(1, "Knight", 5100, 6100), List.of(), knight(5100, 6100)), 1);
+    Part died = effects.parts(0, 1).get(0);
+    assertThat(died.clip()).isEqualTo("dieRed");
+    assertThat(died.x()).isEqualTo(5100f);
+    assertThat(died.y()).isEqualTo(6100f);
+  }
+
+  @Test
+  void leaving_with_no_death_told_is_no_death() {
+    Effects effects = effects();
+    effects.tick(tick(0, knight(1, 1)), 0);
     effects.tick(tick(1), 0);
     assertThat(clips(effects)).isEmpty();
+  }
+
+  @Test
+  void a_buff_overrides_the_death_effect() {
+    Effects effects = effects();
+    effects.tick(tick(0, withBuffs(knight(1, 1), "Curse")), 0);
+    effects.tick(events(1, death(1, "Knight", 1, 1), List.of()), 0);
+    assertThat(clips(effects)).containsExactly("muzzle");
+  }
+
+  @Test
+  void a_strike_fires_the_attacker_s_effect_at_the_victim_and_a_special_one_its_special() {
+    Effects effects = effects();
+    EntityFrame victim = entity(2, EntityKind.TROOP, 1, "Archer", 7000, 8000, EntityState.STANDING);
+    effects.tick(tick(0, knight(1, 1), victim), 0);
+    effects.tick(events(1, List.of(), List.of(new StrikeFrame(1, 2, false), new StrikeFrame(1, 2, true)), knight(1, 1), victim), 0);
+    assertThat(clips(effects)).containsExactly("hit", "muzzle");
+    assertThat(effects.parts(0, 0).get(0).x()).isEqualTo(7000f);
+  }
+
+  @Test
+  void a_buff_plays_once_then_before_then_lasting_with_its_top_until_it_goes() {
+    Effects effects = effects();
+    effects.tick(tick(0, knight(1, 1)), 0);
+    effects.tick(tick(1, withBuffs(knight(1, 1), "Rage")), 0);
+    assertThat(clips(effects)).containsExactly("hit", "muzzle", "die");
+    Part top = effects.parts(0, 0).get(2);
+    // 30 x 2 / 12 = 5 scene units, shown at half height: 5 x 500 / 2.
+    assertThat(top.lift()).isEqualTo(1250);
+    effects.tick(tick(2, withBuffs(knight(1, 1), "Rage")), 0);
+    effects.tick(tick(3, withBuffs(knight(1, 1), "Rage")), 0);
+    assertThat(clips(effects)).contains("trail").doesNotContain("muzzle");
+    Part lasting = effects.parts(0, 0).stream().filter(part -> part.clip().equals("trail")).findFirst().orElseThrow();
+    assertThat(lasting.scale()).isEqualTo(0.5f);
+    effects.tick(tick(4, knight(1, 1)), 0);
+    assertThat(clips(effects)).doesNotContain("trail", "die");
+  }
+
+  @Test
+  void a_buff_on_at_the_first_tick_told_shows_only_what_lasts() {
+    Effects effects = effects();
+    effects.tick(tick(50, withBuffs(knight(1, 1), "Rage")), 0);
+    assertThat(clips(effects)).containsExactly("muzzle", "die");
   }
 
   @Test
   void a_one_shot_ends_with_its_clip() {
     Effects effects = effects();
     effects.tick(tick(0, knight(1, 1)), 0);
-    effects.tick(tick(1), 0);
+    effects.tick(events(1, death(1, "Knight", 1, 1), List.of()), 0);
     assertThat(clips(effects)).containsExactly("die");
     for (int tick = 2; tick < 12; tick++) {
       effects.tick(tick(tick), 0);
@@ -178,7 +248,7 @@ class EffectsTest {
   void a_tower_explodes_but_its_ruin_is_the_arena_s() {
     Effects effects = effects();
     effects.tick(tick(0, entity(9, EntityKind.TOWER, 0, "PrincessTower", 4000, 4000, EntityState.NONE)), 0);
-    effects.tick(tick(1), 0);
+    effects.tick(events(1, List.of(new DeathFrame(9, "PrincessTower", 0, 4000, 4000, DeathCause.KILLED)), List.of()), 0);
     assertThat(clips(effects)).containsOnly("p");
   }
 

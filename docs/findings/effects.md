@@ -1,14 +1,14 @@
 # W-22 step 4, part 2: the game's 2D effects
 
-Assets and tables: client 16.635.7, data 16.635.3. **Code rules: client 16.402.20**, the only readable `libg`. Crforge fork `b2c663a9`. Sources are in [`../provenance/effects.md`](../provenance/effects.md), gaps in [`../parity/effects.md`](../parity/effects.md).
+Assets and tables: client 16.635.7, data 16.635.3. **Code rules: client 16.402.20**, the only readable `libg`. Crforge fork `e7eecc41`, whose API tells statuses, deaths and strikes. Sources are in [`../provenance/effects.md`](../provenance/effects.md), gaps in [`../parity/effects.md`](../parity/effects.md).
 
 ## Answer
 
-**The renderer now plays real effects from the battle's ticks.** Deploy dust, muzzle flashes, projectile trails, impacts, explosions, deaths, tower blasts, spell particles and footsteps come from `legacy_vfx/effects.json`, `emitters.json` and the `.sc` art, unchanged. The battle with the plugin still equals the battle alone on every tick, and the scene hashes hold across fresh JVMs.
+**The renderer now plays real effects from the battle's ticks.** Deploy dust, muzzle flashes, projectile trails, impacts, melee hits, explosions, deaths, tower blasts, spell particles, footsteps and buffs' effects come from `legacy_vfx/effects.json`, `emitters.json` and the `.sc` art, unchanged. The battle with the plugin still equals the battle alone on every tick, and the scene hashes hold across fresh JVMs.
 
 **That is not parity.** Nothing here has been compared with the real game, since no recording exists. Every timing and motion rule below was read in 16.402.20 code and applied to 16.635 assets, so each is `approximated`, never `matched`. Particle outcomes are deliberately not the client's: they come from a trace-seeded stream (W-13).
 
-**Not drawn yet:** every status effect, because the API has no per-entity buffs. A separate API change is adding them, with death and strike events. Until it lands, deaths and melee strikes are inferred from tick differences, with the failure cases listed below.
+**Deaths, strikes and statuses are the battle's own.** The API tells each death with its place and cause, each attack's own hit with attacker and victim, and each entity's buffs, so none of these is inferred. A buff's colour filter, its mark and its removal effect are still not drawn: [`../parity/effects.md`](../parity/effects.md).
 
 See it: [`moments.png`](../renders/effects/moments.png).
 
@@ -42,11 +42,25 @@ Two corrections to earlier tickets:
 | `AttackStartEffect` | The attack rule enters its wind-up, each cycle | W-05's rule, on the derived timer. The repeat latch is not traced |
 | `MoveEffect` | The run clip passes `action_frame1` or `action_frame2` | W-05's rule, on the derived clip phase |
 | `ContinuousEffect` | A unit's first tick out of deploying, until it leaves | Believed (W-05) |
-| `DamageEffect` | **Temporary.** A melee attacker's derived timer reaches the period, and within a tick the unit at its target point loses hit points or shield | Inferred. Replaced when the API tells strikes |
-| Unit and building `DeathEffect` | **Temporary.** An entity leaves in any state but morphing or following-removed, at its last tick's position | Inferred. Replaced when the API tells deaths |
-| Tower `DeathEffect` | A tower leaves. Its lasting ruin particle is skipped: the arena draws ruins (`fm/crv-arena`) | Inferred |
+| `DamageEffect` | A strike the API tells, at the victim. `DamageEffectSpecial` for a special hit where the row has one, as the client's accessor falls back | Known (sim) for the moment; the position is Believed, as above |
+| Unit and building `DeathEffect` | A death the API tells, at where it died, whatever its cause. A buff's `DeathEffectOverride` replaces it | Known (sim) for the moment. `KamikazeEffect` and `DestroyAtLimitEffect` are not chosen |
+| Tower `DeathEffect` | A tower's death the API tells. Its lasting ruin particle is skipped: the arena draws ruins (`fm/crv-arena`) | Known (sim) |
+| A buff's effects | Its row in an entity's statuses appearing and going: below | Known (code) |
 
 An effect fired on tick T shows from T's scene. At a battle's first tick told nothing fires, as a step back's first tick may be far into the battle.
+
+## Status effects
+
+**Known (code, 16.402.20).** A buff on a unit has a graphics object, made as the buff appears, updated each frame, and gone with the buff. The buff loader's name and store sequence gives the columns, and the constructor's loads agree.
+
+| Column | When | Where |
+|---|---|---|
+| `Effect` | Once, as the buff appears | At the owner, by `EffectScale` |
+| `PreContinuousEffect` | As the buff appears, if the row has one | Attached to the owner, by `PreContinuousEffectScale` |
+| `ContinuousEffect` | As the buff appears without one, or once the first ends or `PreContinuousEffectExclusiveTime` passes. `LoopContinuousEffect` makes it loop | Attached, by `ContinuousEffectScale` |
+| `TopEffect` | As the buff appears | Attached, lifted by `TopEffectVerticalOffset` × 2 over the screen's y scale, in scene units |
+
+The lasting ones stop as the buff goes (**Believed**: the object's destructor was not read). At a battle's first tick told, a buff already on shows what lasts, not its one-off `Effect`. One buff of a name plays at a time on an entity. `MarkEffect`, `HitEffect`, `RemoveEffect` and `SwitchTeamContinuosEffect` are not read by this object: not drawn.
 
 ## Effect playback
 

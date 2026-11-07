@@ -77,9 +77,15 @@ final class EffectRun {
    *
    * @param emittersOnly whether its clips are drawn elsewhere: an area effect's by its row
    * @param skipRuins whether its lasting particles are drawn elsewhere: a tower's by the arena
+   * @param attached whether it keeps to its owner whatever its row says: the client spawns trails
+   *     and buffs' lasting effects attached
+   * @param loop whether it loops whatever its row says: a buff's LoopContinuousEffect
+   * @param lift how far above its owner it shows, in game units
    */
-  record Options(boolean emittersOnly, boolean skipRuins) {
-    static final Options NONE = new Options(false, false);
+  record Options(boolean emittersOnly, boolean skipRuins, boolean attached, boolean loop, int lift) {
+    static final Options NONE = new Options(false, false, false, false, 0);
+
+    static final Options ATTACHED = new Options(false, false, true, false, 0);
   }
 
   EffectRun(
@@ -114,6 +120,11 @@ final class EffectRun {
     start();
   }
 
+  /** Its own clock, in milliseconds. */
+  int elapsedMs() {
+    return elapsed;
+  }
+
   /** Stops it: no more starts, its clips go, and its particles live out their lives. */
   void stop() {
     stopped = true;
@@ -124,7 +135,7 @@ final class EffectRun {
 
   /** Takes its owner's position this tick, if it follows it. */
   void follow(float ownerX, float ownerY, int ownerHeight) {
-    if (effect.follow()) {
+    if (effect.follow() || options.attached()) {
       x = ownerX;
       y = ownerY;
       height = ownerHeight;
@@ -140,7 +151,7 @@ final class EffectRun {
     for (Iterator<Clip> each = playing.iterator(); each.hasNext(); ) {
       Clip clip = each.next();
       clip.age += ms;
-      if (!effect.loop() && clip.age >= duration(clip)) {
+      if (!loops() && clip.age >= duration(clip)) {
         each.remove();
       }
     }
@@ -159,7 +170,7 @@ final class EffectRun {
       }
     }
     if (effect.forcedMs() > 0 && elapsed >= effect.forcedMs()) {
-      if (effect.loop() && !stopped) {
+      if (loops() && !stopped) {
         elapsed = 0;
         next = 0;
         playing.clear();
@@ -229,9 +240,13 @@ final class EffectRun {
     return enemy == null ? row : enemy;
   }
 
+  private boolean loops() {
+    return effect.loop() || options.loop();
+  }
+
   /** Whether nothing is left: a loop not stopped never is. */
   boolean finished() {
-    if (effect.loop() && !stopped) {
+    if (loops() && !stopped) {
       return false;
     }
     boolean started = stopped || next >= effect.parts().size();
@@ -256,7 +271,7 @@ final class EffectRun {
         float pz = particle.lastZ + (particle.z - particle.lastZ) * share;
         float baseX = follows ? atX : particle.baseX;
         float baseY = follows ? atY : particle.baseY;
-        int lift = (int) ((height + pz * Particle.GAME_UNITS) / 2f);
+        int lift = (int) ((height + pz * Particle.GAME_UNITS) / 2f) + options.lift();
         out.add(
             new Part(
                 ownerId, side, effect.name(), particle.clip.sc(), particle.clip.export(), particle.frame(clips),
@@ -273,9 +288,9 @@ final class EffectRun {
     int frames = clips.frames(clip.part.sc(), clip.part.export());
     int fps = clips.fps(clip.part.sc(), clip.part.export());
     int frame = (int) ((long) clip.age * fps / 1000);
-    frame = effect.loop() ? frame % frames : Math.min(frame, frames - 1);
+    frame = loops() ? frame % frames : Math.min(frame, frames - 1);
     return new Part(
-        ownerId, side, effect.name(), clip.part.sc(), clip.part.export(), frame, atX, atY, height / 2,
+        ownerId, side, effect.name(), clip.part.sc(), clip.part.export(), frame, atX, atY, height / 2 + options.lift(),
         clip.scale, 0, clip.age, 1f, clip.part.layer());
   }
 }

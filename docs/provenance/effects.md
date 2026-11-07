@@ -54,22 +54,32 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - confidence: Known for start and attachment; its follow flag was read as given on the effect's row.
 
 ### effects-damage: `DamageEffect`
-- decision: fire the attacker's effect at the victim when a strike lands. Until the API tells strikes, a strike is a melee row's derived timer reaching the period, with the unit at its target point losing hit points or shield within a tick.
+- decision: fire the attacker's effect at the victim on each strike the API tells: `DamageEffectSpecial` for a special hit where the row has one, else `DamageEffect`.
 - source:
     - libg: accessor with the special flag, a load pair at row `+0x128`, `+0x130` [`FUN_00ee0450`], passed by the fire routine into the damage packet [`FUN_010ca3d4`, packet `+0x18`], read when the packet is applied [`FUN_010cb29c`, after the drain `FUN_010caeec`]
-    - findings: W-02, "Direct hits carry no attacker"
-- version: 16.402.20; data 16.635.3
-- method: decompile read.
-- confidence: Known for the path; Believed for the position, since the last spawn call was not traced; the derived strike is `approximated`.
+    - crforge: fork `e7eecc41`, presentation-api `StrikeFrame`, `TickFrame.strikes`; desktop `TickEventLog.attackHitLanded`
+- version: 16.402.20; data 16.635.3; fork `e7eecc41`
+- method: decompile read; `EffectsTest`.
+- confidence: Known for the path; Believed for the position, since the last spawn call was not traced.
 
 ### effects-death: `DeathEffect`
-- decision: fire at the entity's position as it leaves, unless its last state says morphing or following removed. Until the API tells deaths, the position is its last tick's.
+- decision: fire on each death the API tells, at the place it tells, with a buff's override first.
 - source:
     - libg: the virtual accessor with an object value, then a buff's value, then the row's at `+0x1d0` [`FUN_01082898`, `FUN_00ee047c`], and the routine marking the object dead and spawning at its position through the listener [`FUN_0108d5c4`]
     - table: `DeathEffectOverride` on 3 reached buff rows
-- version: 16.402.20; data 16.635.3
-- method: decompile read. The routine's guard and callers were not recovered.
-- confidence: Known for the routine; `approximated` for the moment here.
+    - crforge: fork `e7eecc41`, presentation-api `DeathFrame`, `DeathCause`, `TickFrame.deaths`
+- version: 16.402.20; data 16.635.3; fork `e7eecc41`
+- method: decompile read; `EffectsTest`. The routine's guard and callers were not recovered.
+- confidence: Known for the routine and, from the sim, for the moment; the rule stays 16.402.20's.
+
+### effects-buffs: a buff's effects
+- decision: from the buffs the API tells each tick, play a buff's `Effect` once as it appears, `PreContinuousEffect` then `ContinuousEffect` and `TopEffect` attached, with their scale columns, and stop the lasting ones as it goes.
+- source:
+    - libg: the buff loader's names and stores, `Effect` `+0x90`, `MarkEffect` `+0x98`, `TopEffect` `+0xa0`, `TopEffectVerticalOffset` `+0xa8`, `ContinuousEffect` `+0x150`, `LoopContinuousEffect` `+0x158`, `PreContinuousEffect` `+0x160`, its exclusive time `+0x168`, `RemoveEffect` `+0x180`, `DeathEffectOverride` `+0x1b0`, `HitEffect` `+0x248`, scales `+0x260` to `+0x270` [stores from `0xedb148`]; the buff graphics object's constructor, which loads `+0x90`, `+0xa0`, `+0x150`, `+0x158`, `+0x160` [`FUN_009348c8`], and its update switching to the lasting effect [`FUN_00934f74`]
+    - crforge: fork `e7eecc41`, presentation-api `StatusFrame`, `EntityFrame.statuses`, `isClone`
+- version: 16.402.20; data 16.635.3; fork `e7eecc41`
+- method: `python3 -I` scan of the loader's names and stores, decompile read; `EffectsTest`.
+- confidence: Known for start and switch; Believed that they stop with the buff, since the destructor was not read; Believed for the top lift's scale. `MarkEffect`'s only getter caller is the preload, so its moment is open.
 
 ### effects-particles: particle motion, size, opacity and frame
 - decision: the rules in the findings' table.
@@ -79,7 +89,7 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - version: 16.402.20; data 16.635.3
 - method: decompile read; `EffectsTest` holds the motion to hand-worked numbers.
 - confidence: Known on 16.402.20.
-- notes: `NoBounce` is taken as read: only those rows have a floor. Two constants [`DAT_0043cdc0`, `DAT_0043cdc4`] are 15 and 12 in the file; the area offset uses the same two through globals whose value is only at run time, read as equal (**Believed**).
+- notes: `NoBounce` is taken as read: only those rows have a floor. Two constants [`DAT_0043cdc0`, `DAT_0043cdc4`] are 15 and 12 in the file; the area offset and the buff top lift use the same two through globals whose value is only at run time, read as equal (**Believed**).
 
 ### effects-random: the stream
 - decision: each run has a `SplittableRandom` seeded from the effect's name, owner, tick, place and how many fired that tick. Nothing draws from the battle's source.

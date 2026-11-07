@@ -37,12 +37,21 @@ from bake_roster import Refused, Rows, ScFile, number, read_sc, read_sctx, sc_pa
 TOWER_ROWS = ("PrincessTower", "KingTower")
 # The columns each kind's moments read: docs/findings/effects.md says when each fires.
 COLUMNS = {
-    "CHARACTER": ("SpawnEffect", "DeathEffect", "AttackStartEffect", "ProjectileEffect", "DamageEffect", "MoveEffect", "ContinuousEffect"),
+    "CHARACTER": (
+        "SpawnEffect", "DeathEffect", "AttackStartEffect", "ProjectileEffect", "DamageEffect", "DamageEffectSpecial",
+        "MoveEffect", "ContinuousEffect",
+    ),
     "PROJECTILE": ("HitEffect", "TrailEffect", "DeathEffect"),
     "AEO": ("ScaledEffect", "LoopingEffect", "OneShotEffect"),
     "BUFF": ("ContinuousEffect", "PreContinuousEffect", "MarkEffect", "Effect", "HitEffect", "TopEffect", "RemoveEffect", "DeathEffectOverride"),
 }
 COLUMNS["BUILDING"] = COLUMNS["CHARACTER"]
+# A buff's numbers its effects read (docs/findings/effects.md, "Status effects").
+BUFF_NUMBERS = (
+    "EffectScale", "ContinuousEffectScale", "PreContinuousEffectScale", "PreContinuousEffectExclusiveTime",
+    "TopEffectVerticalOffset",
+)
+BUFF_FLAGS = ("LoopContinuousEffect",)
 # A particle living this long is a tower's lasting ruin, which the arena draws (W-16).
 RUIN_LIFE_MS = 100000
 # The emitter fields the runtime reads, with the default a row without one means.
@@ -215,6 +224,11 @@ def row_value(rows, bake_state, name):
             entry["columns"] = found
         if section == "PROJECTILE" and number(row, "ProjectileRange"):
             entry["flyingBody"] = True
+        if section == "BUFF":
+            numbers = {field: number(row, field) for field in BUFF_NUMBERS if row.get(field)}
+            numbers.update({field: 1 for field in BUFF_FLAGS if row.get(field)})
+            if found and numbers:
+                entry["numbers"] = numbers
         if section in ("CHARACTER", "BUILDING"):
             projectile = row.get("Projectile")
             if isinstance(projectile, str) and projectile:
