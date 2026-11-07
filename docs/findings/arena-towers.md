@@ -38,7 +38,7 @@ All on software GL (llvmpipe), against the battle itself. `tools/render/make_are
 
 ## What was run
 
-Fork main `b2c663a9`, on software GL (llvmpipe), with Gradle `--no-daemon`. Every refresh of the duel (1,923) and the battle (4,203) was painted and hashed. Only the frames an artifact reads were kept, and those were deleted once the artifacts were made.
+Fork main `e7eecc41`, with the HUD's work merged from main `3231861`, on software GL (llvmpipe), with Gradle `--no-daemon`. Every refresh of the duel (1,923) and the battle (4,203) was painted and hashed. Only the frames an artifact reads were kept, and those were deleted once the artifacts were made.
 
 | Check | Result | Tag |
 |---|---|---|
