@@ -105,7 +105,6 @@ AEO_EFFECT_COLUMNS = ("ScaledEffect", "LoopingEffect", "OneShotEffect")
 # The one arena baked, by its arenas.csv row: the first with a PvP location. The API tells no arena
 # (docs/parity/README.md, arena-choice).
 ARENA_ROW = "Arena1"
-TOWER_ROWS = ("PrincessTower", "KingTower")
 # The King's art, which no row names: strings of libg's swap of the tower's king_dummy child (CRRL
 # arena-art-king-composition), with the exports found in the file.
 RULER_SC = "sc/chr_king.sc"
@@ -942,7 +941,7 @@ def tower_art(rows, apk, load_sc, gaps):
     """The towers' value in arena.json: each default tower's clips, its troop, ruler and ruin."""
     emitters = json.loads(rows.read(apk, "assets/legacy_vfx/emitters.json"))
     towers = {}
-    for name in TOWER_ROWS:
+    for name in CROWN_TOWERS:
         row = rows.merged(("BUILDING", name))
         sc_file = load_sc(row["FileName"])
         entry = {
