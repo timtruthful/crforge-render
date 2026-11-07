@@ -90,7 +90,7 @@ It follows the table, on the screen's own heading, with these differences, each 
 
 - The other side's view is a half turn of the projection, so its heading comes from the vector rather than adding 180. The result on screen is the same for anything that has moved. The -1 start is shown as it is in both views.
 - A start position is the first position told, as the API has no start. It only affects the Bowler's bounce.
-- Shadows paint with ground art, as the renderer has no shadow layer of its own yet. The client's container for them was found, and which of `Shadow` and `ShadowGameObjects` it is was not read.
+- Shadows paint with ground art, not through the character silhouettes' shadow pass ([`character-shadow.md`](character-shadow.md)). The client's container for them was found, and which of `Shadow` and `ShadowGameObjects` it is was not read.
 - `use360Frames` frames use the row's `Speed`, as the client does, so a launch's speed override is not seen.
 
 ## Tables

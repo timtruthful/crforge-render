@@ -55,6 +55,8 @@ final class SceneRenderer implements AutoCloseable {
 
   private final ShapeRenderer shapes = new ShapeRenderer();
 
+  private final ShadowPass shadows;
+
   private final Map<String, Texture> atlases = new LinkedHashMap<>(16, 0.75f, true);
 
   private long atlasBytes;
@@ -67,10 +69,11 @@ final class SceneRenderer implements AutoCloseable {
 
   private final HudData hudData;
 
-  SceneRenderer(ArtLibrary library, HudData hud) {
+  SceneRenderer(ArtLibrary library, HudData hud, Roster.ShadowLook shadowLook) {
     this.library = library;
     hudData = hud;
     hudPainter = new HudPainter(library, batch, this::texture, hud);
+    shadows = new ShadowPass(shadowLook);
   }
 
   /**
@@ -89,9 +92,13 @@ final class SceneRenderer implements AutoCloseable {
     ground(arenaWidth, arenaHeight);
     Gdx.gl.glEnable(GL20.GL_BLEND);
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    shadows.paint(scene, batch, projection, this::silhouette);
     boolean drawing = false;
     int time = scene.tick() * ClipClock.TICK_MS;
     for (Scene.Item item : scene.items()) {
+      if (item.silhouette() != null) {
+        continue;
+      }
       if (item.sprite() != null || item.bar() != null) {
         if (!drawing) {
           batch.begin(projection);
@@ -137,6 +144,23 @@ final class SceneRenderer implements AutoCloseable {
       shapes.rect(bridge[0], RIVER_FROM, bridge[1] - bridge[0], RIVER_TO - RIVER_FROM);
     }
     shapes.end();
+  }
+
+  private void silhouette(Scene.Silhouette shape, int bottomSide) {
+    ScArt art = library.art(shape.sc());
+    Integer id = art.exports.get(shape.clip());
+    float right = bottomSide == 0 ? 1 : -1;
+    float down = -right;
+    float[] matrix = {
+      right * shape.a(),
+      0,
+      right * shape.c(),
+      down * shape.d(),
+      shape.x() + right * shape.offsetX(),
+      shape.y() + down * shape.offsetY()
+    };
+    int[] color = {255, 255, 255, (int) (255 * shape.alpha()), 0, 0, 0};
+    clip(art, id, shape.frame(), shape.timeMs(), matrix, color, 0, shape.syncChildren(), 0);
   }
 
   private void sprite(Scene.Sprite sprite, int bottomSide) {
@@ -302,6 +326,7 @@ final class SceneRenderer implements AutoCloseable {
   @Override
   public void close() {
     batch.close();
+    shadows.close();
     shapes.dispose();
     atlases.values().forEach(Texture::dispose);
     atlases.clear();

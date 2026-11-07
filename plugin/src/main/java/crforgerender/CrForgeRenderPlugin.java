@@ -128,7 +128,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     }
     if (paintTick == null || paintTick.test(scene.tick())) {
       if (renderer == null) {
-        renderer = new SceneRenderer(library, hudData);
+        renderer = new SceneRenderer(library, hudData, roster.shadowLook);
       }
       renderer.paint(
           scene,

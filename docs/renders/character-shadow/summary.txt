@@ -1,0 +1,9 @@
+shadows.png: left, a P.E.K.K.A's upside-down leaning silhouette; middle, a Baby Dragon's upright shadow on the ground, merging with the P.E.K.K.A's without darkening; right, a Wizard and a Tesla. Crops of traces/roster-battle.json, ticks 400 and 639, at twice size, on the stand-in ground, with main's HUD bars and projectile shadows (the arrow's dark mark, left).
+Offscreen harness, llvmpipe. Battle with the plugin = battle alone, every tick of the duel, the battle and all 25 sweep replays.
+archer-duel scenes sha256 6ac15516aa10314ff75e192a9e483f4d50e053cdabb7683ecb97e6b06052e831
+roster-battle scenes sha256 77edc072bf7a461f9ac8fedf8d8d8a6abd13a2818245875b9fe6bb02e8ad9da9
+sweep scenes sha256 77db9b34881198a436bc4f3dfaf6d63d97fe7afc74cece2f757840dc25d7749a
+Side 1's view of the duel was run and looked at: the shadows fall the same way on screen. Scene values of a run with that view are not held to a hash.
+Without its Silhouette lines, the duel's and the battle's scene text hash to main's values before shadows (ca1e9a12…, 88db71c6…): shadows are the only scene change.
+Rebased on main 8f92d5c, crforge fork b2c663a9.
+The stills under w22-first-slice/, w22-roster/, w22-projectiles/ and hud/, with their summaries, predate character shadows.

@@ -122,5 +122,37 @@ class Projectiles(unittest.TestCase):
         self.assertEqual((entry["speed"], entry["shadowDisableRotate"]), (600, True))
 
 
+class CharacterShadows(unittest.TestCase):
+    """A body's silhouette (docs/findings/character-shadow.md). The bake alone keeps one shadow a
+    body: the runtime draws whatever silhouette the roster carries."""
+
+    COLUMNS = {"ShadowScaleX": 80, "ShadowScaleY": -60, "ShadowSkew": 35, "ShadowX": -5, "ShadowY": 20}
+
+    def test_the_five_columns_are_carried_unscaled(self):
+        gaps = []
+        self.assertEqual(
+            bake_roster.character_shadow(dict(self.COLUMNS), "K", gaps),
+            {"scaleX": 80, "scaleY": -60, "skew": 35, "x": -5, "y": 20},
+        )
+        self.assertEqual(gaps, [])
+
+    def test_a_row_with_no_width_draws_none_and_is_no_gap(self):
+        gaps = []
+        self.assertIsNone(bake_roster.character_shadow({}, "K", gaps))
+        self.assertIsNone(bake_roster.character_shadow({"ShadowScaleX": 0, "ShadowScaleY": 60}, "K", gaps))
+        self.assertEqual(gaps, [])
+
+    def test_a_row_with_shadow_art_of_its_own_takes_no_silhouette_and_is_a_gap(self):
+        for column in ("ShadowCustomLow", "BlueShadowExportName", "RedShadowExportName"):
+            gaps = []
+            row = dict(self.COLUMNS, **{column: "own_shadow"})
+            self.assertIsNone(bake_roster.character_shadow(row, "B", gaps), column)
+            self.assertEqual(gaps, [{"row": "B", "why": "shadow art of its own, in %s" % column}])
+
+    def test_a_present_non_number_is_refused(self):
+        with self.assertRaises(Refused):
+            bake_roster.character_shadow(dict(self.COLUMNS, ShadowSkew="lean"), "K", [])
+
+
 if __name__ == "__main__":
     unittest.main()

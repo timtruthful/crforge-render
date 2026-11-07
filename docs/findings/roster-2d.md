@@ -6,7 +6,7 @@ Client 16.635.7, data 16.635.3, crforge fork `b2c663a9`. Sources are in [`../pro
 
 **The renderer now draws the whole 2D roster's art from a fixed trace.** All 162 2D forms are baked, reaching 302 rows in 149 `.sc` files: 162 characters, 22 buildings, 97 projectiles and 21 area effects. The bake also takes the 2 projectiles the crown towers fire, which no card form reaches ([`projectile-pose.md`](projectile-pose.md)), for 304. Every one of the 304 draws its own art alone, and 302 were on screen in a battle on the battle's own ticks. **Known.**
 
-**That is not parity.** Nothing has been compared with the real game, since no reference recording exists. Art comes from the files unchanged, but which clip shows when rests partly on an older client's code and partly on tracked choices. Effects, shadows other than projectiles' ([`projectile-pose.md`](projectile-pose.md)), towers, arena, HUD and audio are still absent, so a battle looks sparser than the game's.
+**That is not parity.** Nothing has been compared with the real game, since no reference recording exists. Art comes from the files unchanged, but which clip shows when rests partly on an older client's code and partly on tracked choices. Effects, the shadows of three rows with shadow art of their own ([`character-shadow.md`](character-shadow.md)), towers, arena, HUD and audio are still absent, so a battle looks sparser than the game's.
 
 **Five forms show no art of their own:** `Mirror` draws nothing of its own, and `Lightning`, `Zap`, `DarkMagic` and `Vines` are drawn only by particle emitters, which this increment does not run. Those four show a stand-in circle or dot.
 

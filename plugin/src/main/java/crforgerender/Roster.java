@@ -24,6 +24,20 @@ final class Roster {
   /** One effect column of an area effect row. */
   record EffectParts(String column, boolean loop, List<Component> blue, List<Component> red) {}
 
+  /**
+   * A row's silhouette, in its columns' own terms (docs/findings/character-shadow.md).
+   *
+   * @param scaleX its width, in percent of the body's
+   * @param scaleY its height, in percent of the body's: positive turns it upside down
+   * @param skew how far it leans, in percent
+   * @param x how far right it sits, in clip units
+   * @param y how far down it sits, in clip units
+   */
+  record Shadow(int scaleX, int scaleY, int skew, int x, int y) {}
+
+  /** A location's shadow columns, and the global for how far their edge spreads. */
+  record ShadowLook(int r, int g, int b, int a, int offsetX, int offsetY, int blurDistance) {}
+
   /** A row's art. */
   record Row(
       String name,
@@ -51,6 +65,7 @@ final class Roster {
       boolean shadowDisableRotate,
       String blueShadow,
       String redShadow,
+      Shadow shadow,
       List<EffectParts> effects) {
 
     boolean hasOwnArt() {
@@ -60,7 +75,22 @@ final class Roster {
 
   final Map<String, Row> rows = new HashMap<>();
 
+  /** Null for a roster that names none, which draws no shadows. */
+  final ShadowLook shadowLook;
+
   private Roster(JsonValue root) {
+    JsonValue look = root.get("shadowLook");
+    shadowLook =
+        look == null
+            ? null
+            : new ShadowLook(
+                look.getInt("r"),
+                look.getInt("g"),
+                look.getInt("b"),
+                look.getInt("a"),
+                look.getInt("offsetX"),
+                look.getInt("offsetY"),
+                look.getInt("blurDistance"));
     for (JsonValue row : root.get("rows")) {
       rows.put(row.name(), row(row));
     }
@@ -109,7 +139,21 @@ final class Roster {
         value.getBoolean("shadowDisableRotate", false),
         value.getString("blueShadow", null),
         value.getString("redShadow", null),
+        shadow(value.get("shadow")),
         List.copyOf(effects));
+  }
+
+  private static Shadow shadow(JsonValue value) {
+    if (value == null) {
+      return null;
+    }
+    return new Shadow(
+        value.getInt("scaleX"),
+        // The client's loader: a row with no height of its own takes its width.
+        value.getInt("scaleY") != 0 ? value.getInt("scaleY") : value.getInt("scaleX"),
+        value.getInt("skew"),
+        value.getInt("x"),
+        value.getInt("y"));
   }
 
   private static List<Component> parts(JsonValue value) {

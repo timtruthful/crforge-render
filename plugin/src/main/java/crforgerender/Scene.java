@@ -18,13 +18,15 @@ import org.crforge.presentation.TickFrame;
 final class Scene {
 
   /** Paint groups, lowest first. Effects' layers are W-16's table, in the same order. */
-  private static final int GROUND = 0;
+  private static final int SHADOW = 0;
 
-  private static final int OBJECT = 1;
+  private static final int GROUND = 1;
 
-  private static final int ABOVE = 2;
+  private static final int OBJECT = 2;
 
-  private static final int BARS = 3;
+  private static final int ABOVE = 3;
+
+  private static final int BARS = 4;
 
   /**
    * A clip's frame at a point: a unit's body, a building, a projectile or an effect's part.
@@ -77,8 +79,35 @@ final class Scene {
   record Bar(
       int id, String name, EntityKind kind, int side, float x, float y, int lift, int hitPoints, int maxHitPoints) {}
 
+  /**
+   * A body's clip drawn again as a shape on the ground (docs/findings/character-shadow.md). Its
+   * matrix runs in game units, x to the viewer's right and y down the view, whichever side is at
+   * the bottom.
+   *
+   * @param a x along the clip's x
+   * @param c x along the clip's y
+   * @param d y along the clip's y
+   * @param offsetX added to x
+   * @param offsetY added to y
+   */
+  record Silhouette(
+      int id,
+      String sc,
+      String clip,
+      int frame,
+      float x,
+      float y,
+      float a,
+      float c,
+      float d,
+      float offsetX,
+      float offsetY,
+      int timeMs,
+      float alpha,
+      boolean syncChildren) {}
+
   /** One item to paint: exactly one of the fields is set. */
-  record Item(Sprite sprite, Placeholder placeholder, Bar bar) {}
+  record Item(Sprite sprite, Placeholder placeholder, Bar bar, Silhouette silhouette) {}
 
   private final int tick;
 
@@ -108,7 +137,12 @@ final class Scene {
   String text() {
     StringBuilder out = new StringBuilder("scene tick=" + tick + " bottom=" + bottomSide + "\n");
     for (Item item : items) {
-      out.append(item.sprite != null ? item.sprite : item.placeholder != null ? item.placeholder : item.bar);
+      out.append(
+          item.sprite != null
+              ? item.sprite
+              : item.placeholder != null
+                  ? item.placeholder
+                  : item.bar != null ? item.bar : item.silhouette);
       out.append('\n');
     }
     return out.toString();
@@ -298,6 +332,10 @@ final class Scene {
           if (shadow != null) {
             paint.add(GROUND, shadow);
           }
+          Silhouette silhouette = silhouette(row, body);
+          if (silhouette != null) {
+            paint.groups.get(SHADOW).add(new Item(null, null, null, silhouette));
+          }
           Sprite top = top(row, entity, body);
           if (top != null) {
             paint.add(OBJECT, top);
@@ -320,6 +358,26 @@ final class Scene {
       return new Sprite(
           entity.id(), entity.side(), row.name(), row.sc(), export, frame, false, body.x(), body.y(), 0,
           GAME_UNITS_PER_CLIP_UNIT, row.shadowDisableRotate() ? 0 : body.angle(), body.timeMs(), 1f, false);
+    }
+
+    /**
+     * The client's silhouette of a body: its clip and frame, scaled, upside down unless the row says
+     * otherwise, leaning and moved, on the ground under it (docs/findings/character-shadow.md).
+     */
+    private Silhouette silhouette(Roster.Row row, Sprite body) {
+      Roster.Shadow shadow = row.shadow();
+      if (shadow == null || roster.shadowLook == null) {
+        return null;
+      }
+      float units = GAME_UNITS_PER_CLIP_UNIT;
+      // The body's own scale carries through, and a mirrored body mirrors only its width: the lean
+      // and the offset are the light's, not the unit's.
+      float a = body.scale() * shadow.scaleX() / 100f * (body.mirrored() ? -1 : 1);
+      float d = -body.scale() * shadow.scaleY() / 100f;
+      return new Silhouette(
+          body.id(), body.sc(), body.clip(), body.frame(), body.x(), body.y(), a,
+          units * shadow.skew() / 100f, d, units * shadow.x(), units * shadow.y(), body.timeMs(),
+          body.alpha(), body.syncChildren());
     }
 
     /** A part the row draws over the body: its first frame at the body's place, held. */
@@ -556,10 +614,11 @@ final class Scene {
 
   /** Collects an entity's sprites by paint group. */
   private static final class Paint {
-    final List<List<Item>> groups = List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+    final List<List<Item>> groups =
+        List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
 
     void add(int group, Sprite sprite) {
-      groups.get(group).add(new Item(sprite, null, null));
+      groups.get(group).add(new Item(sprite, null, null, null));
     }
   }
 
@@ -602,11 +661,11 @@ final class Scene {
         units.sprites(entity, latest.tick(), x, y, from, alpha, paint);
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {
           int lift = units.lift(entity);
-          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, entity.hitPoints(), entity.maxHitPoints())));
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, entity.hitPoints(), entity.maxHitPoints()), null));
         }
       } else {
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE && entity.kind() != EntityKind.AREA_EFFECT) {
-          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, entity.hitPoints(), entity.maxHitPoints())));
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, entity.hitPoints(), entity.maxHitPoints()), null));
         }
         paint.groups
             .get(entity.kind() == EntityKind.AREA_EFFECT ? GROUND : OBJECT)
@@ -626,6 +685,7 @@ final class Scene {
                             : 0,
                         entity.radius(),
                         hp),
+                    null,
                     null));
       }
     }
