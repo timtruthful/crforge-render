@@ -65,6 +65,7 @@ IDENTITY_COLOR = (255, 255, 255, 255, 0, 0, 0)
 # The apk's row tables, as coverage-inventory.md walks them.
 OBJECT_SECTIONS = ("CHARACTER", "BUILDING", "PROJECTILE", "AEO", "BUFF", "ACTION", "ABILITY", "CLIENT_ACTION", "EXT")
 ENTITY_SECTIONS = ("CHARACTER", "BUILDING", "PROJECTILE", "AEO")
+CROWN_TOWERS = ("KingTower", "PrincessTower")
 TOP_LEVEL_TABLES = {
     "characters_base.toml": "CHARACTER",
     "buildings.toml": "BUILDING",
@@ -726,6 +727,13 @@ def row_art(rows, name, kind, row, load_sc, gaps):
     entry["sc"] = sc_name[3:-3]
     if kind == "PROJECTILE":
         entry["use360Frames"] = bool(row.get("use360Frames"))
+        entry["speed"] = number(row, "Speed")
+        entry["flyingBody"] = number(row, "ProjectileRadius") >= 1 and (
+            (not row.get("Homing") and number(row, "ProjectileRange") > 0)
+            or bool(row.get("CheckCollisions"))
+            or row.get("Scatter") == "Circle"
+        )
+        entry["shadowDisableRotate"] = bool(row.get("ShadowDisableRotate"))
     blue = row.get("BlueExportName") or row.get("ExportName")
     red = row.get("RedExportName") or blue
     if not blue:
@@ -756,6 +764,17 @@ def row_art(rows, name, kind, row, load_sc, gaps):
         gaps.append({"row": name, "why": "no export of %s or %s in %s" % (blue, red, sc_name)})
         del entry["blue"], entry["red"], entry["sc"], entry["blueClips"], entry["redClips"]
         return entry if "components" in entry else None
+    if kind == "PROJECTILE":
+        # A side with no shadow column of its own takes the row's, as the client does.
+        shadows = (("blueShadow", row.get("ShadowExportName")),
+                   ("redShadow", row.get("RedShadowExportName") or row.get("ShadowExportName")))
+        for side, export in shadows:
+            if export:
+                why = sc_file.add_export(export)
+                if why:
+                    gaps.append({"row": name, "clip": export, "why": why})
+                else:
+                    entry[side] = export
     return entry
 
 
@@ -860,6 +879,9 @@ def run_bake(args, apk):
             reached_rows[form["row"]] = sorted(reached["rows"])
             for row in reached["rows"]:
                 reached_by.setdefault(row, set()).add(form["row"])
+    # A crown tower is no card, so no form reaches what it fires.
+    for tower in CROWN_TOWERS:
+        reached_by.setdefault(rows.merged(("BUILDING", tower))["Projectile"], set()).add(tower)
 
     sources, sc_files, gaps = {}, {}, []
 

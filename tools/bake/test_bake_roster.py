@@ -70,5 +70,57 @@ class Numbers(unittest.TestCase):
         self.assertEqual(number({}, "Scale", 100), 100)
 
 
+
+class FakeSc:
+    """An .sc file holding only the named exports, each of which can be shown."""
+
+    def __init__(self, *exports):
+        self.sc = {"exports": {name: i for i, name in enumerate(exports)}}
+
+    def add_export(self, export):
+        return None if export in self.sc["exports"] else "no such export"
+
+
+class Projectiles(unittest.TestCase):
+    def art(self, row, *exports):
+        gaps = []
+        entry = bake_roster.row_art(None, "P", "PROJECTILE", row, lambda name: FakeSc(*exports), gaps)
+        return entry, gaps
+
+    def test_each_side_takes_its_shadow_and_red_falls_back_to_the_rows(self):
+        row = {"FileName": "sc/effects.sc", "ExportName": "p", "ShadowExportName": "s"}
+        entry, _ = self.art(row, "p", "s")
+        self.assertEqual((entry["blueShadow"], entry["redShadow"]), ("s", "s"))
+        row["RedShadowExportName"] = "t"
+        entry, _ = self.art(row, "p", "s", "t")
+        self.assertEqual((entry["blueShadow"], entry["redShadow"]), ("s", "t"))
+
+    def test_a_shadow_that_cannot_be_shown_is_a_gap_not_a_part(self):
+        row = {"FileName": "sc/effects.sc", "ExportName": "p", "ShadowExportName": "gone"}
+        entry, gaps = self.art(row, "p")
+        self.assertNotIn("blueShadow", entry)
+        self.assertEqual(gaps[0]["clip"], "gone")
+
+    def test_a_flying_body_is_the_sims_test(self):
+        base = {"FileName": "sc/effects.sc", "ExportName": "p", "ProjectileRadius": 1000}
+        cases = [
+            ({"ProjectileRange": 7000}, True),
+            ({"ProjectileRange": 7000, "Homing": True}, False),
+            ({"CheckCollisions": True, "Homing": True}, True),
+            ({"Scatter": "Circle", "Homing": True}, True),
+            ({"Scatter": "Line", "Homing": True}, False),
+        ]
+        for extra, flying in cases:
+            entry, _ = self.art(dict(base, **extra), "p")
+            self.assertEqual(entry["flyingBody"], flying, extra)
+        entry, _ = self.art({"FileName": "sc/effects.sc", "ExportName": "p", "ProjectileRange": 7000}, "p")
+        self.assertFalse(entry["flyingBody"])
+
+    def test_speed_and_shadow_rotation_are_carried(self):
+        row = {"FileName": "sc/effects.sc", "ExportName": "p", "Speed": 600, "ShadowDisableRotate": True}
+        entry, _ = self.art(row, "p")
+        self.assertEqual((entry["speed"], entry["shadowDisableRotate"]), (600, True))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -66,10 +66,12 @@ final class Scene {
   /**
    * A visible stand-in for something with no art yet (docs/parity/README.md), in game units.
    *
+   * @param lift how far above the ground it shows: a projectile's height through the projection, 0
+   *     for anything else
    * @param hp the hit points left as a share, or -1 for an entity without hit points
    */
   record Placeholder(
-      int id, EntityKind kind, String name, int side, float x, float y, int radius, float hp) {}
+      int id, EntityKind kind, String name, int side, float x, float y, int lift, int radius, float hp) {}
 
   /** An entity's health bar, in game units. */
   record Bar(
@@ -130,6 +132,19 @@ final class Scene {
 
       int stateTick;
 
+      /**
+       * A projectile's last way to its aim, in the arena, kept while it does not move (none yet:
+       * both 0); its first place, for a roll. The screen's turn is taken from it as it is drawn, so
+       * a view flipped between ticks turns it too.
+       */
+      int headingX;
+
+      int headingY;
+
+      int startX;
+
+      int startY;
+
       Unit(int directions, int firstTick, SplittableRandom random) {
         this.firstTick = firstTick;
         facing = new Facing(directions);
@@ -177,6 +192,17 @@ final class Scene {
                       entity.id(), entity.name(), frame.tick(), entity.x(), entity.y()));
           // Before a first heading: facing the other side. Tracked, docs/parity/README.md.
           unit.facing.start(entity.side() == bottomSide ? 0 : directions - 1, frame.tick());
+          unit.startX = entity.x();
+          unit.startY = entity.y();
+        }
+        if (entity.kind() == EntityKind.PROJECTILE) {
+          // Aim is a place in the arena, and a homing row's follows its target.
+          int dx = entity.aimX() - entity.x();
+          int dy = entity.aimY() - entity.y();
+          if (dx != 0 || dy != 0) {
+            unit.headingX = dx;
+            unit.headingY = dy;
+          }
         }
         if (unit.state != entity.state()) {
           unit.state = entity.state();
@@ -250,19 +276,28 @@ final class Scene {
           .anyMatch(parts -> !(blue ? parts.blue() : parts.red()).isEmpty());
     }
 
-    /** How far above the ground an entity's art shows, in game units. */
+    /**
+     * How far up the screen an entity's art shows, in game units: a flyer's height is its row's
+     * {@code FlyingHeight}, as the battle sets it, and the projection shows half of it. A homing shot
+     * lands at its target's height, so it meets the flyer where the flyer is drawn.
+     */
     int lift(EntityFrame entity) {
-      return entity.air() ? row(entity).flyingHeight() : 0;
+      return entity.air() ? Projection.lift(row(entity).flyingHeight()) : 0;
     }
 
     /** An entity's sprites at a tick, at a point, each with its paint group. */
-    void sprites(EntityFrame entity, int tick, float x, float y, float[] previous, Paint paint) {
+    void sprites(
+        EntityFrame entity, int tick, float x, float y, EntityFrame previous, float alpha, Paint paint) {
       Roster.Row row = row(entity);
       Unit unit = units.get(entity.id());
       if (row.hasOwnArt()) {
-        Sprite body = body(row, unit, entity, tick, x, y, previous);
+        Sprite body = body(row, unit, entity, tick, x, y, previous, alpha);
         if (body != null) {
           paint.add(row.kind().equals("AEO") ? GROUND : OBJECT, body);
+          Sprite shadow = projectileShadow(row, entity, unit, tick, body);
+          if (shadow != null) {
+            paint.add(GROUND, shadow);
+          }
           Sprite top = top(row, entity, body);
           if (top != null) {
             paint.add(OBJECT, top);
@@ -272,6 +307,19 @@ final class Scene {
       for (Roster.EffectParts parts : row.effects()) {
         effect(row, parts, unit, entity, tick, x, y, paint);
       }
+    }
+
+    /** A projectile's shadow: on the ground under it, at its own size, turned with the art. */
+    private Sprite projectileShadow(Roster.Row row, EntityFrame entity, Unit unit, int tick, Sprite body) {
+      String export = entity.side() == bottomSide ? row.blueShadow() : row.redShadow();
+      if (export == null) {
+        return null;
+      }
+      ScArt.Clip clip = library.art(row.sc()).export(export);
+      int frame = ClipClock.loopFrame(tick - unit.firstTick, clip.fps(), clip.frameCount());
+      return new Sprite(
+          entity.id(), entity.side(), row.name(), row.sc(), export, frame, false, body.x(), body.y(), 0,
+          GAME_UNITS_PER_CLIP_UNIT, row.shadowDisableRotate() ? 0 : body.angle(), body.timeMs(), 1f, false);
     }
 
     /** A part the row draws over the body: its first frame at the body's place, held. */
@@ -292,7 +340,8 @@ final class Scene {
         int tick,
         float x,
         float y,
-        float[] previous) {
+        EntityFrame previous,
+        float share) {
       boolean blue = entity.side() == bottomSide;
       Roster.ClipSet clips = clips(row, blue);
       String export = blue ? row.blue() : row.red();
@@ -320,13 +369,29 @@ final class Scene {
       boolean mirrored = false;
       boolean sync = false;
       if (row.kind().equals("PROJECTILE")) {
-        double degrees = flightAngle(entity, previous);
-        if (row.use360Frames()) {
-          frame = (int) (degrees / 360 * clip.frameCount()) % clip.frameCount();
-        } else {
-          angle = (float) degrees;
+        int before = previous == null ? entity.height() : previous.height();
+        int climb = entity.height() - before;
+        float height = before + climb * share;
+        angle =
+            unit.headingX == 0 && unit.headingY == 0
+                ? ProjectilePose.NO_HEADING
+                : ProjectilePose.screenDegrees(unit.headingX, unit.headingY, bottomSide);
+        if (row.flyingBody()) {
+          // It flies to a point and hits what it passes: its clip plays, and only the ball bounces.
           frame = ClipClock.loopFrame(tick - unit.firstTick, clip.fps(), clip.frameCount());
+          if (row.name().equals("BowlerProjectile")) {
+            height +=
+                ProjectilePose.bounce(
+                    (float) StrictMath.hypot(x - unit.startX, y - unit.startY), row.speed());
+          }
+        } else if (row.use360Frames()) {
+          frame = ProjectilePose.spinFrame(climb, row.speed(), clip.frameCount(), blue);
+          angle += ProjectilePose.spinOffset(blue);
+        } else {
+          frame = ProjectilePose.slopeFrame(climb, clip.frameCount());
         }
+        scale *= ProjectilePose.heightScale(height);
+        lift = Projection.lift(height);
       } else if (row.rotationOnTimeline()) {
         double on = Facing.angle(entity.headingX(), entity.headingY(), bottomSide);
         int full = Facing.bucket(on, clip.frameCount());
@@ -438,29 +503,6 @@ final class Scene {
       };
     }
 
-    /**
-     * The flight direction on screen, in degrees clockwise from the clip's +x: towards the point the
-     * API says the flight ends at, or, once there, the way the entity moved. Exports are taken to
-     * point along +x (CRRL sprite-animation-projectile-heading; docs/parity/README.md,
-     * projectile-pose, lists what does not).
-     */
-    private double flightAngle(EntityFrame entity, float[] previous) {
-      double dx = entity.aimX() - entity.x();
-      double dy = entity.aimY() - entity.y();
-      if (dx == 0 && dy == 0 && previous != null) {
-        dx = entity.x() - previous[0];
-        dy = entity.y() - previous[1];
-      }
-      if (dx == 0 && dy == 0) {
-        return 0;
-      }
-      // Screen y runs down, and the arena's y up in side 0's view.
-      double screenX = bottomSide == 0 ? dx : -dx;
-      double screenY = bottomSide == 0 ? -dy : dy;
-      double degrees = StrictMath.toDegrees(StrictMath.atan2(screenY, screenX));
-      return degrees < 0 ? degrees + 360 : degrees;
-    }
-
     private static final float HIDDEN_ALPHA = 0.5f;
 
     /**
@@ -557,8 +599,7 @@ final class Scene {
       float y = lerp(from == null ? entity.y() : from.y(), entity.y(), alpha);
       float hp = entity.maxHitPoints() > 0 ? (float) entity.hitPoints() / entity.maxHitPoints() : -1;
       if (units.hasArt(entity)) {
-        float[] past = from == null ? null : new float[] {from.x(), from.y()};
-        units.sprites(entity, latest.tick(), x, y, past, paint);
+        units.sprites(entity, latest.tick(), x, y, from, alpha, paint);
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {
           int lift = units.lift(entity);
           paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, entity.hitPoints(), entity.maxHitPoints())));
@@ -579,6 +620,10 @@ final class Scene {
                         entity.side(),
                         x,
                         y,
+                        entity.kind() == EntityKind.PROJECTILE
+                            ? Projection.lift(
+                                lerp(from == null ? entity.height() : from.height(), entity.height(), alpha))
+                            : 0,
                         entity.radius(),
                         hp),
                     null));

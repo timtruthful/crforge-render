@@ -1,0 +1,6 @@
+fireball-arc.png              one Fireball across a roster-battle flight, by the battle's height
+projectiles-battle.gif        roster-battle, ticks 700 to 778: wizard, dragon and tower shots
+projectiles-level-flight.png  rows drawn alone at one heading, up and to the right, each side.
+                              Cannon_EV1_barrage_projectile really drops straight down: this
+                              heading is the sheet's, not its flight's.
+Scene hashes: traces/*.scenes.sha256. Client rule read on 16.402.20, not compared with a client.

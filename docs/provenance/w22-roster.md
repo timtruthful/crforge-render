@@ -78,14 +78,9 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - confidence: Believed. Approximated, see `timeline-turn`.
 
 ### roster-projectile-pose: how a projectile is turned
-- decision: its export turned from where it is towards the aim, the point the API says the flight ends at, or, once there, to its last move. `use360Frames` rows take a frame by that angle instead of turning, but those clips have no in-plane turn: their frames hold the art upright and change only its height, so `SpearGoblinProjectile`, `SpearGoblinGiantProjectile`, `RocketSpell` and `GoblinMachineRocketProjectile` draw upright or foreshortened off the vertical. `Cannon_EV1_barrage_projectile`'s export has its length along y, not +x; in a battle it falls straight down onto one point, so it draws upright, and it leans only on the sheet's made-up aim. No height: the fork's API exposes a projectile's `height` since `b2c663a9`, and this renderer does not read it yet.
-- source:
-    - asset: exports point along +x (CRRL `sprite-animation-projectile-heading`, seen again on the sheet), save `Cannon_EV1_barrage_projectile`, 77 wide by 342 tall, which only the sheet's made-up aim turns. `projectile_spear_360`, `projectile_rocket` and `projectile_goblin_rocket` keep their long axis on y at the frames measured in the bake
-    - table: `use360Frames`, 12 rows; `ExportName`, `RedExportName`
-    - crforge: presentation-api/src/main/java/org/crforge/presentation/EntityFrame.java, `aimX`, `aimY`; core/src/main/java/org/crforge/core/battle/projectile/ProjectileEntity.java, "Where the flight ends", and its facing, `aimX - x`; core/src/main/java/org/crforge/core/battle/unit/BattleWorld.java, `cannonBomb`, the barrage shell's only launch, through `dropOnto`
+- decision: superseded by [`projectile-rule`](projectile-pose.md#projectile-rule-the-clients-pose-rule), read from the client.
 - version: 16.635.3
-- method: chosen. CRRL's `sprite-animation-projectile-pose` is unknown, and the client's rule was not read.
-- confidence: Believed.
+- confidence: not applicable.
 
 ### roster-area-effects: what an area effect shows
 - decision: the `SWF` parts of its `ScaledEffect`, `LoopingEffect` and `OneShotEffect`, nesting flattened, by side through `EnemyVersion`. Each part starts at its `Time` from the entity's first tick. A scaled part is fitted to the radius by its reach. Particle emitters, filters and sounds are not played. A row with no `SWF` part is a stand-in circle.
@@ -106,6 +101,7 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - confidence: Believed. See `shield-art`, `top-parts`.
 
 ### roster-flying: lift
+- superseded in part: the lift is now half of `FlyingHeight`, by [`projectile-flyer-hit`](projectile-pose.md#projectile-flyer-hit-a-shot-meets-its-flying-target). The rest of this entry stands.
 - decision: a row's `FlyingHeight` lifts its art that many game units up the screen, health bar with it, while the API's `air` holds. So `RoyalHog_EV1_Grounded`, whose row inherits 4000, sits on the ground once the battle lands it.
 - source:
     - table: `FlyingHeight`, 25 rows, 1500 to 4000

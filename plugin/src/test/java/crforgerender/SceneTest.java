@@ -24,7 +24,7 @@ class SceneTest {
   private static final String SC =
       """
       {"exports":{"u_idle1_1":1,"u_run1_1":2,"u_attack1_1":3,"u_enemy_idle1_1":1,"b":4,"p":5,"f":6,
-        "n":7,"u_deploy1_1":2,"w":8},
+        "n":7,"u_deploy1_1":2,"w":8,"q":9,"h":1},
        "matrices":[1,0,0,1,0,0],"colors":[255,255,255,255,0,0,0],
        "atlases":{"0":{"file":"a.png","width":8,"height":8}},
        "shapes":{"100":[[0,0,0,0,0,1,0,1,0,0,1,0,1]]},
@@ -39,7 +39,9 @@ class SceneTest {
         "7":{"fps":24,"labels":{},"children":[6,100],"blend":[0,8],
           "frames":[[1,0,0],[0,0,0],[0,0,0],[1,0,0]]},
         "8":{"fps":24,"labels":{},"children":[6,6],"blend":[0,0],
-          "frames":[[0,0,0],[0,0,0,1,0,0]]}}}
+          "frames":[[0,0,0],[0,0,0,1,0,0]]},
+        "9":{"fps":60,"labels":{},"children":[100],"blend":[0],
+          "frames":[[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]}}}
       """;
 
   private static final String ROSTER =
@@ -53,6 +55,15 @@ class SceneTest {
           "redClips":{"exact":"b"}},
         "Arrow":{"kind":"PROJECTILE","sc":"s","blue":"p","red":"p","blueClips":{"exact":"p"},
           "redClips":{"exact":"p"}},
+        "Dart":{"kind":"PROJECTILE","sc":"s","blue":"q","red":"q","blueClips":{"exact":"q"},
+          "redClips":{"exact":"q"},"speed":500,"scalePercent":50,"blueShadow":"h","redShadow":"h"},
+        "Spear":{"kind":"PROJECTILE","sc":"s","blue":"q","red":"q","blueClips":{"exact":"q"},
+          "redClips":{"exact":"q"},"speed":500,"use360Frames":true},
+        "Log":{"kind":"PROJECTILE","sc":"s","blue":"q","red":"q","blueClips":{"exact":"q"},
+          "redClips":{"exact":"q"},"speed":500,"flyingBody":true,"use360Frames":true},
+        "Fixed":{"kind":"PROJECTILE","sc":"s","blue":"q","red":"q","blueClips":{"exact":"q"},
+          "redClips":{"exact":"q"},"speed":500,"blueShadow":"h","redShadow":"h",
+          "shadowDisableRotate":true},
         "Frost":{"kind":"AEO","components":{"OneShotEffect":{"loop":false,
           "blue":[{"sc":"s","export":"f","timeMs":100,"layer":"Above","scalePercent":100}],
           "red":[]}}}}}
@@ -331,16 +342,118 @@ class SceneTest {
     assertThat(sprite.scale()).isEqualTo(40f);
   }
 
+  private static EntityFrame projectile(String name, int side, int x, int y, int aimX, int aimY, int height) {
+    return new EntityFrame(
+        9, EntityKind.PROJECTILE, side, name, x, y, 0, 0, 0, 0, 0, false, false, EntityState.NONE, false,
+        false, false, 0, 0, 0, 0, aimX, aimY, height);
+  }
+
   @Test
-  @DisplayName("a projectile turns to its aim: along the width is 0, towards side 1 is up the screen")
-  void projectileAim() {
+  @DisplayName("a projectile turns along aim minus place, wherever it is in the arena")
+  void projectileHeading() {
     Scene.Units units = units();
-    TickFrame across = tick(0, entity(9, EntityKind.PROJECTILE, "Arrow", 0, 0, 0, EntityState.NONE, 10, 0));
+    TickFrame across = tick(0, projectile("Arrow", 0, 4000, 9000, 5000, 9000, 0));
     units.tick(across, 0);
     assertThat(first(null, across, 1f, units).angle()).isEqualTo(0f);
-    TickFrame up = tick(1, entity(9, EntityKind.PROJECTILE, "Arrow", 0, 0, 0, EntityState.NONE, 0, 10));
+    TickFrame up = tick(1, projectile("Arrow", 0, 4000, 9000, 4000, 12000, 0));
     units.tick(up, 0);
     assertThat(first(null, up, 1f, units).angle()).isEqualTo(270f);
+    units.tick(up, 1);
+    assertThat(Scene.of(null, up, 1f, units, 1).items().get(0).sprite().angle()).isEqualTo(90f);
+  }
+
+  @Test
+  @DisplayName("at its aim a projectile keeps its turn, and one that never moved has the client's start")
+  void projectileHoldsHeading() {
+    Scene.Units units = units();
+    TickFrame still = tick(0, projectile("Arrow", 0, 4000, 9000, 4000, 9000, 0));
+    units.tick(still, 0);
+    assertThat(first(null, still, 1f, units).angle()).isEqualTo(-1f);
+    TickFrame moving = tick(1, projectile("Arrow", 0, 4000, 9000, 5000, 9000, 0));
+    units.tick(moving, 0);
+    TickFrame there = tick(2, projectile("Arrow", 0, 5000, 9000, 5000, 9000, 0));
+    units.tick(there, 0);
+    assertThat(first(moving, there, 1f, units).angle()).isEqualTo(0f);
+  }
+
+  @Test
+  @DisplayName("height: half of it lifts the art, it tweens, and the art grows with it")
+  void projectileHeight() {
+    Scene.Units units = units();
+    TickFrame before = tick(0, projectile("Dart", 0, 0, 0, 1000, 0, 1000));
+    TickFrame after = tick(1, projectile("Dart", 0, 100, 0, 1000, 0, 2000));
+    units.tick(before, 0);
+    units.tick(after, 0);
+    List<Scene.Item> items = Scene.of(before, after, 0.5f, units, 0).items();
+    Scene.Sprite body = items.get(1).sprite();
+    assertThat(body.lift()).isEqualTo(750);
+    assertThat(body.scale()).isEqualTo(40f * 0.5f * (1 + 1500 * 0.002f * 0.02f));
+  }
+
+  @Test
+  @DisplayName("a shadow lies on the ground under the art, turned with it, at the row-free size")
+  void projectileShadow() {
+    Scene.Units units = units();
+    TickFrame frame = tick(0, projectile("Dart", 0, 100, 200, 100, 1200, 2000));
+    units.tick(frame, 0);
+    List<Scene.Item> items = Scene.of(null, frame, 1f, units, 0).items();
+    Scene.Sprite shadow = items.get(0).sprite();
+    assertThat(shadow.clip()).isEqualTo("h");
+    assertThat(shadow.lift()).isZero();
+    assertThat(shadow.scale()).isEqualTo(40f);
+    assertThat(shadow.angle()).isEqualTo(items.get(1).sprite().angle());
+    assertThat(items.get(1).sprite().clip()).isEqualTo("q");
+    Scene.Units other = units();
+    TickFrame fixed = tick(0, projectile("Fixed", 0, 100, 200, 100, 1200, 2000));
+    other.tick(fixed, 0);
+    assertThat(Scene.of(null, fixed, 1f, other, 0).items().get(0).sprite().angle()).isZero();
+  }
+
+  @Test
+  @DisplayName("an ordinary export's frame is the slope: level in the middle, rising later, falling earlier")
+  void slopeFrames() {
+    assertThat(ProjectilePose.slopeFrame(0, 8)).isEqualTo(4);
+    assertThat(ProjectilePose.slopeFrame(400, 8)).isGreaterThan(4);
+    assertThat(ProjectilePose.slopeFrame(-400, 8)).isLessThan(4);
+    assertThat(ProjectilePose.slopeFrame(1_000_000, 8)).isEqualTo(7);
+    assertThat(ProjectilePose.slopeFrame(-1_000_000, 8)).isZero();
+    Scene.Units units = units();
+    TickFrame before = tick(0, projectile("Dart", 0, 0, 0, 1000, 0, 1000));
+    TickFrame after = tick(1, projectile("Dart", 0, 100, 0, 1000, 0, 1400));
+    units.tick(before, 0);
+    units.tick(after, 0);
+    assertThat(Scene.of(before, after, 1f, units, 0).items().get(1).sprite().frame())
+        .isEqualTo(ProjectilePose.slopeFrame(400, 8));
+  }
+
+  @Test
+  @DisplayName("a use360Frames export turns in the plane too, and its frame is the pitch, reversed for red")
+  void spinFrames() {
+    // Level flight is three quarters round, and one side runs the other way.
+    assertThat(ProjectilePose.spinFrame(0, 500, 8, true)).isEqualTo(6);
+    assertThat(ProjectilePose.spinFrame(0, 500, 8, false)).isEqualTo(1);
+    assertThat(ProjectilePose.spinFrame(1_000_000, 500, 8, true)).isEqualTo(7);
+    Scene.Units units = units();
+    TickFrame blue = tick(0, projectile("Spear", 0, 0, 0, 1000, 0, 0));
+    units.tick(blue, 0);
+    Scene.Sprite shown = first(null, blue, 1f, units);
+    assertThat(shown.angle()).isEqualTo(90f);
+    assertThat(shown.frame()).isEqualTo(6);
+    Scene.Units others = units();
+    TickFrame red = tick(0, projectile("Spear", 1, 0, 0, 1000, 0, 0));
+    others.tick(red, 0);
+    assertThat(first(null, red, 1f, others).angle()).isEqualTo(270f);
+  }
+
+  @Test
+  @DisplayName("a flying body keeps its clip playing and takes no pitch frame or spin offset")
+  void flyingBody() {
+    Scene.Units units = units();
+    TickFrame frame = tick(0, projectile("Log", 0, 0, 0, 1000, 0, 0));
+    units.tick(frame, 0);
+    Scene.Sprite shown = first(null, frame, 1f, units);
+    assertThat(shown.angle()).isEqualTo(0f);
+    assertThat(shown.frame()).isZero();
   }
 
   @Test
@@ -643,11 +756,66 @@ class SceneTest {
                   EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0));
       units.tick(frame, 0);
       List<Scene.Item> items = Scene.of(null, frame, 1f, units, 0).items();
-      int lift = air ? 3000 : 0;
+      // The projection shows half the height.
+      int lift = air ? 1500 : 0;
       assertThat(items.get(0).sprite().lift()).isEqualTo(lift);
       assertThat(items.get(1).sprite().lift()).isEqualTo(lift);
       assertThat(items.get(2).bar().lift()).isEqualTo(lift);
     }
+  }
+
+  @Test
+  @DisplayName("a shot at a flyer lands where the flyer is drawn: both lift by the same projection")
+  void shotMeetsAFlyer() {
+    String roster = ROSTER.replace("\"scalePercent\":87,", "\"scalePercent\":87,\"flyingHeight\":3000,");
+    Scene.Units units = new Scene.Units(Roster.parse(roster), LIBRARY);
+    EntityFrame flyer =
+        new EntityFrame(
+            7, EntityKind.TROOP, 1, "Archer", 4000, 9000, 500, 50, 100, 0, 0, true, false,
+            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0);
+    // The battle's homing shot ends at its target's place and height (ProjectileFlight.snapToTarget).
+    EntityFrame shot = projectile("Dart", 0, 4000, 9000, 4000, 9000, 3000);
+    TickFrame frame = tick(0, flyer, shot);
+    units.tick(frame, 0);
+    List<Scene.Item> items = Scene.of(null, frame, 1f, units, 0).items();
+    Scene.Sprite flyerArt = sprite(items, "Archer");
+    Scene.Sprite shotArt = sprite(items, "q");
+    assertThat(shotArt.lift()).isEqualTo(flyerArt.lift()).isEqualTo(1500);
+  }
+
+  @Test
+  @DisplayName("a stand-in shot shows at its height through the same projection, tweened, and nothing else lifts")
+  void standInShotLifts() {
+    Scene.Units units = units();
+    EntityFrame flyer =
+        new EntityFrame(
+            8, EntityKind.TROOP, 1, "Unknown", 4000, 9000, 500, 50, 100, 0, 0, true, false,
+            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0);
+    TickFrame before = tick(0, flyer, projectile("NoArt", 0, 4000, 8000, 4000, 9000, 1000));
+    TickFrame after = tick(1, flyer, projectile("NoArt", 0, 4000, 9000, 4000, 9000, 3000));
+    units.tick(before, 0);
+    units.tick(after, 0);
+    List<Scene.Item> items = Scene.of(null, after, 1f, units, 0).items();
+    assertThat(placeholder(items, "NoArt").lift()).isEqualTo(Projection.lift(3000)).isEqualTo(1500);
+    assertThat(placeholder(items, "Unknown").lift()).isZero();
+    assertThat(placeholder(Scene.of(before, after, 0.5f, units, 0).items(), "NoArt").lift())
+        .isEqualTo(Projection.lift(2000));
+  }
+
+  private static Scene.Placeholder placeholder(List<Scene.Item> items, String name) {
+    return items.stream()
+        .map(Scene.Item::placeholder)
+        .filter(p -> p != null && p.name().equals(name))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private static Scene.Sprite sprite(List<Scene.Item> items, String rowOrClip) {
+    return items.stream()
+        .map(Scene.Item::sprite)
+        .filter(s -> s != null && (s.row().equals(rowOrClip) || s.clip().equals(rowOrClip)))
+        .findFirst()
+        .orElseThrow();
   }
 
   @Test

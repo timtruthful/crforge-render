@@ -276,7 +276,7 @@ final class SceneRenderer implements AutoCloseable {
     shapes.begin(ShapeRenderer.ShapeType.Filled);
     Color color = placeholder.side() == bottomSide ? BLUE : RED;
     float x = placeholder.x();
-    float y = placeholder.y();
+    float y = placeholder.y() + (bottomSide == 0 ? placeholder.lift() : -placeholder.lift());
     if (placeholder.kind() == EntityKind.PROJECTILE) {
       shapes.setColor(Color.WHITE);
       shapes.circle(x, y, 160, 12);

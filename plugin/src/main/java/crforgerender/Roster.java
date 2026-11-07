@@ -46,6 +46,11 @@ final class Roster {
       int flyingHeight,
       boolean rotationOnTimeline,
       boolean use360Frames,
+      int speed,
+      boolean flyingBody,
+      boolean shadowDisableRotate,
+      String blueShadow,
+      String redShadow,
       List<EffectParts> effects) {
 
     boolean hasOwnArt() {
@@ -99,6 +104,11 @@ final class Roster {
         value.getInt("flyingHeight", 0),
         value.getBoolean("rotationOnTimeline", false),
         value.getBoolean("use360Frames", false),
+        value.getInt("speed", 0),
+        value.getBoolean("flyingBody", false),
+        value.getBoolean("shadowDisableRotate", false),
+        value.getString("blueShadow", null),
+        value.getString("redShadow", null),
         List.copyOf(effects));
   }
 
