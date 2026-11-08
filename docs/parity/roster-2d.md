@@ -513,9 +513,6 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | AOE_goblinstein_ability | AREA_EFFECT | 256 | names no art (particle emitters or nothing) |
 | BabyDragon_EV1_wind_aeo | AREA_EFFECT | 481 | names no art (particle emitters or nothing) |
 | BarbarianRageDamage | AREA_EFFECT | 24 | names no art (particle emitters or nothing) |
-| BattleHealerHeal | AREA_EFFECT | 420 | names no art (particle emitters or nothing) |
-| BattleHealerSpawnHealArea | AREA_EFFECT | 168 | names no art (particle emitters or nothing) |
-| BlowDartPoisonAeO_baseDamage | AREA_EFFECT | 357 | names no art (particle emitters or nothing) |
 | BombTowerExplosion | AREA_EFFECT | 16 | names no art (particle emitters or nothing) |
 | CancelTauntAEO | AREA_EFFECT | 12 | names no art (particle emitters or nothing) |
 | Cannon_EV1_barrage_aeo_JULIO | AREA_EFFECT | 350 | names no art (particle emitters or nothing) |
@@ -526,16 +523,12 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | DummySpawnLittlePrinceGuard | AREA_EFFECT | 210 | names no art (particle emitters or nothing) |
 | EarthquakeHiddenDamage | AREA_EFFECT | 620 | names no art (particle emitters or nothing) |
 | ElectroDragonProjectile | PROJECTILE | 42 | names no art |
-| EvoRoyalGiantPush_EV1 | AREA_EFFECT | 10 | names no art (particle emitters or nothing) |
-| FreezeIceGolemite | AREA_EFFECT | 315 | names no art (particle emitters or nothing) |
-| Ghost_EV1_Summon_Damage_Area | AREA_EFFECT | 132 | names no art (particle emitters or nothing) |
 | Ghost_EV1_Summon_Spawn_Area | AREA_EFFECT | 1012 | names no art (particle emitters or nothing) |
 | GiantSkeletonExplosion | AREA_EFFECT | 8 | names no art (particle emitters or nothing) |
 | GoblinCurse | AREA_EFFECT | 1680 | names no art (particle emitters or nothing) |
 | GoblinDrillDamageArea | AREA_EFFECT | 13 | names no art (particle emitters or nothing) |
 | GolemDeathExplosion | AREA_EFFECT | 7 | names no art (particle emitters or nothing) |
 | GolemiteDeathExplosion | AREA_EFFECT | 14 | names no art (particle emitters or nothing) |
-| HealSpirit | AREA_EFFECT | 294 | names no art (particle emitters or nothing) |
 | IceGolemiteDeathArea | AREA_EFFECT | 15 | names no art (particle emitters or nothing) |
 | IceSpiritsAOE_EV1 | AREA_EFFECT | 122 | names no art (particle emitters or nothing) |
 | MegaKnightAppear | PROJECTILE | 24 | names no art |
@@ -544,16 +537,12 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | RageBarbarianDummyForSpawn | AREA_EFFECT | 36 | names no art (particle emitters or nothing) |
 | RageBarbarianEvoDummyForSpawn | AREA_EFFECT | 12 | names no art (particle emitters or nothing) |
 | RageDamage | AREA_EFFECT | 23 | names no art (particle emitters or nothing) |
-| RoyalDeliveryArea | AREA_EFFECT | 400 | names no art (particle emitters or nothing) |
 | RoyalDeliveryProjectile | PROJECTILE | 10 | names no art |
-| RoyalHog_EV1_Landing_Damage_Area | AREA_EFFECT | 48 | names no art (particle emitters or nothing) |
 | SkeletonBalloonEvoDummyAeO_DEATH | AREA_EFFECT | 52 | names no art (particle emitters or nothing) |
 | SkeletonBalloonEvoDummyAeO_EXTRA | AREA_EFFECT | 52 | names no art (particle emitters or nothing) |
 | SkeletonBalloonExplosion | AREA_EFFECT | 9 | names no art (particle emitters or nothing) |
 | SuspiciousBush_DummyAEO | AREA_EFFECT | 441 | names no art (particle emitters or nothing) |
 | Tesla_EV1_AppearStun | AREA_EFFECT | 372 | names no art (particle emitters or nothing) |
 | Wizard_EV1_ShieldLostExplosion | AREA_EFFECT | 3 | names no art (particle emitters or nothing) |
-| Zap_EV1 | AREA_EFFECT | 400 | names no art (particle emitters or nothing) |
-| Zap_EV1_SpawnAOE_medium | AREA_EFFECT | 36 | names no art (particle emitters or nothing) |
 | electro_dragon_ev1_lightning_1 | PROJECTILE | 38 | names no art |
 | goblin_machine_rocket_target_signal | AREA_EFFECT | 90 | names no art (particle emitters or nothing) |

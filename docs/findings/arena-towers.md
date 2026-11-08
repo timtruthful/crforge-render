@@ -38,14 +38,14 @@ All on software GL (llvmpipe), against the battle itself. `tools/render/make_are
 
 ## What was run
 
-Head `205fa1e` (main `8f92d5c`, with #17's projectile bake and the HUD's work), on fork main `e7eecc41`, from an export of that head whose one change, committed after it, makes the bake read the towers' art from its one list of crown towers, `CROWN_TOWERS`. It was re-baked with what the crown towers fire, on software GL (llvmpipe), with Gradle `--no-daemon`. Every refresh of the duel (1,923) and the battle (4,203) was painted and hashed. Only the frames an artifact reads were kept, and those were deleted once the artifacts were made.
+Head `fm/crv-arena-3` on main `f0aa2c6`, with the HUD's, the projectiles', the shadows' and the effects' work, on fork main `e7eecc41`, on software GL (llvmpipe), with Gradle `--no-daemon`. Every refresh of the duel (1,923) and the battle (4,203) was painted and hashed. Only the frames an artifact reads were kept, and those were deleted once the artifacts were made.
 
 | Check | Result | Tag |
 |---|---|---|
 | `StageTest`, `SceneTest` and the bake's row rules | Pass | Known |
 | Bake | Lock gains 12 sources; none of the roster's hashes changed. It refuses a deco on any layer but `Object`, and all 278 placed here are | Known |
 | `:harness:renderSlice`, `renderBattle`, `rosterSweep` (W-20 gate 1) | Battle with the plugin equals the battle alone, every tick of all 27 traces, in all 7 runs on this head | Known |
-| The same in a fresh JVM (gate 2) | On head `205fa1e` (main `8f92d5c` with #17 and the HUD, fork `e7eecc41`), with the change above, `:harness:renderSlice`, `renderBattle` and `rosterSweep` were run with `-Pcrforge.updateGolden`, then again in fresh JVMs without it. Both gave the same scene hashes, `5bf7d15d34e7270086e660b8ce1fe67ce6b2c66a85abc22afae8bfa97e8e01bc` (duel), `23036431109bfef24d5bea4d35d5e68f677088526f230b2e564ba42483397046` (battle) and `40526fdf2efe88d5fee60318f53defc24d0a9ca621af32b794e80c0be0dac68a` (sweep), now the committed `archer-duel`, `roster-battle` and `sweep` `.scenes.sha256` in `traces/`, and the same pixel hashes, now in the committed summaries: `680774ae12d6200c6117176bfbb4c6394a424e0b6c4fd22e33550674a55ec39d` (duel, 1,923 refreshes), `8c2e81bb8378be09c990c65d4c88cb25c3e164e29a74765f8f880336b5b629d2` (battle, 4,203) and `32326ec7cd01a0b62142c365ea07e4905f3d771fe5fccc5fe1a6c067543ee1e0` (sweep, one tick in 8). The tower shots draw as their art | Known; one driver |
+| The same in a fresh JVM (gate 2) | On this head, after the `-Pcrforge.updateGolden` runs, `:harness:renderSlice`, `renderBattle` and `rosterSweep` again in fresh JVMs: scene hashes `5c83d500…` (duel), `294262a8…` (battle) and `807804a3…` (sweep), equal to the committed `traces/*.scenes.sha256`. The duel's and the battle's full-run pixel hashes, `ceaaa0cd…` and `b37e06df…`, matched their first runs | Known; one driver |
 | `:harness:rosterSheet` | 304 rows drew alone, on the stand-in ground as before: the arena shows only at the standard size. 302 of them were shown in a battle | Known |
 | The Archer's `action_frame` under the new camera | 8 of 8, unchanged | Known |
 | The river on the duel's frames | 6,448 to 11,466 pixels of its band differ between ticks 0, 195, 260, 330, 355 and 640. By eye, lily pads shift and the banks ripple | Known that it moves; not compared with the client |
