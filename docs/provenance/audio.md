@@ -165,3 +165,13 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - method: `CueRulesTest`; `archer-duel`'s four Archer deaths.
 - confidence: Known (sim) for the moment; the guard above the client's call was not recovered.
 - notes: `audio-death`. The override chain (a buff's `DeathEffectOverride`) and `KamikazeEffect` are not taken.
+
+### audio-016: The live sound names its device, or says it is off
+- decision: on the first tick or refresh, `BattleAudio` asks which OpenAL device the host's audio opened and logs one line: the device, or that sound is off and why. When it is off the battle plays on silent and the device is never touched. `:harness:audioDeviceCheck` prints the same line and fails when sound is off. Off means libGDX's audio is not OpenAL, OpenAL has no current context (libGDX found no device), the device is OpenAL Soft's `No Output` or `Wave File Writer`, or ALC says it is disconnected.
+- source:
+    - library: libGDX 1.14.2 `OpenALLwjgl3Audio`, which sets `noDevice` and makes no context when `alcOpenDevice` returns null, and logs nothing; LWJGL 3.3.3 `ALC10` (`alcGetCurrentContext`, `alcGetContextsDevice`, `ALC_DEVICE_SPECIFIER`), `EXTDisconnect.ALC_CONNECTED`
+    - library: OpenAL Soft 1.23.1, bundled by LWJGL. Its API does not name its backend; its log does, with `ALSOFT_LOGFILE` and `ALSOFT_LOGLEVEL=3`: `Failed to load <library>`, `Failed to initialize backend`, `Added "<backend>" for playback`, `Failed to open playback device`
+- version: not game-dependent.
+- method: `AudioOutputTest` and `AlsoftLogTest`, with no device; `:harness:audioDeviceCheck` on a WSL with no `libpulse.so.0`, `libasound.so.2` or `/dev/dsp`, on an Xvfb display: it failed with "OpenAL opened no output device", backend `oss`, which could not open `/dev/dsp`.
+- confidence: Known on this machine for the no-device path. A device that plays has not been opened, here or on Windows.
+- notes: `audio-live-output`. Earlier, the check printed only libGDX's audio class, so it passed on this machine while nothing played.

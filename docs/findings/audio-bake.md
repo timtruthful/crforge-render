@@ -84,6 +84,6 @@ A tower has only these columns, so a tower's shot, a King tower's hit and a towe
 
 ## Limits
 
-- Nothing was compared with the real client, or heard by the worker that wrote it. `:harness:audioDeviceCheck` proves only that the device path runs, on OpenAL over WSLg.
+- Nothing was compared with the real client, or heard by the worker that wrote it. `:harness:audioDeviceCheck` passed then because it did not ask which device opened: on that WSL, without `libpulse.so.0` or `libasound.so.2`, OpenAL opened none, so nothing played. It now names the device and fails when there is none (`docs/parity/audio.md`, `audio-live-output`).
 - Volume and pitch field meanings are unproven. So relative loudness is **Believed**, and the mix's absolute loudness and its bus balance are not established.
 - The bake reads `CHARACTER` and `BUILDING` rows. `EXT` overlays, which carry evolutions and heroes, are not read, and `Base` is followed only inside a kind.

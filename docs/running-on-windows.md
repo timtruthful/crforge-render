@@ -22,6 +22,8 @@ In PowerShell, quote any option with a dot in it, or PowerShell splits it at the
 
 To check that you have WSLg, run `ls /mnt/wslg` and `echo $DISPLAY` in WSL. The folder should exist and `DISPLAY` should be set, normally to `:0`. If not, run `wsl --update` and then `wsl --shutdown` in Windows, and open WSL again.
 
+For sound, WSLg offers PulseAudio, but the viewer's OpenAL reaches it only through the PulseAudio client library: `sudo apt install libpulse0`. Without it the viewer logs `crforge-render: sound is off, and the battle plays on silent:` and why, and plays the battle silent. `./gradlew :harness:audioDeviceCheck` names the device that opened, or fails saying why none did.
+
 Run it when no heavy build is running. It starts Gradle and a JVM, and WSL's memory is shared. Gradle runs with `--no-daemon`, so nothing stays behind afterwards.
 
 `./run.sh --check` does every step except opening the window, and needs no display.

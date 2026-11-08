@@ -42,6 +42,16 @@ tasks.register<JavaExec>("writeRosterTraces") {
     args(rootProject.file("traces").path)
 }
 
+// Has OpenAL Soft write its log to a file, where the sound's device report reads which backend it
+// played through (AlsoftLog): its API does not say. A log the caller names is left alone.
+fun JavaExec.logsOpenAl() {
+    if (!providers.environmentVariable("ALSOFT_LOGFILE").isPresent) {
+        environment("ALSOFT_LOGFILE", layout.buildDirectory.file("tmp/$name/alsoft.log").get().asFile.path)
+        environment("ALSOFT_LOGLEVEL", "3")
+        doFirst { layout.buildDirectory.dir("tmp/$name").get().asFile.mkdirs() }
+    }
+}
+
 fun JavaExec.renders(trace: String, golden: String, defaultOut: String) {
     dependsOn(":plugin:bake")
     classpath = sourceSets.main.get().runtimeClasspath
@@ -106,6 +116,7 @@ tasks.register<JavaExec>("runWindow") {
     systemProperty("crforge.dataVersion", File(gameTables).name)
     systemProperty("crforge.lockVersion", File(gameTables).name)
     environment("LIBGL_ALWAYS_SOFTWARE", "1")
+    logsOpenAl()
     maxHeapSize = "768m"
     args("--replay", rootProject.file("traces/roster-battle.json").path)
 }
@@ -126,14 +137,16 @@ tasks.register<JavaExec>("audioReplay") {
 }
 
 // Plays a trace's sound on the machine's audio device, with no picture: the path no gate covers.
+// Names the device that opened and fails, saying why, when none did or it reaches no speaker.
 tasks.register<JavaExec>("audioDeviceCheck") {
     group = "application"
-    description = "Runs the live audio path on a trace (needs an audio device and a display)."
+    description = "Runs the live audio path on a trace; fails when no real output device opens (needs a display)."
     dependsOn(":audio:bake")
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("crforgerender.harness.AudioDeviceCheck")
     systemProperty("crforge.gameTables", gameTables)
     environment("LIBGL_ALWAYS_SOFTWARE", "1")
+    logsOpenAl()
     maxHeapSize = "512m"
     args(replay.path, (findProperty("crforge.lastTick") as String?) ?: "640")
 }

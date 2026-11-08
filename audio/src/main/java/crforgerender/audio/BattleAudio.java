@@ -1,9 +1,9 @@
 package crforgerender.audio;
 
-import com.badlogic.gdx.Gdx;
 import java.io.IOException;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.crforge.presentation.BattleStart;
 import org.crforge.presentation.TickFrame;
 
@@ -12,7 +12,8 @@ import org.crforge.presentation.TickFrame;
  * and writes nothing back, so the battle with it attached is the battle without it.
  *
  * <p>With no bake on the classpath it says so once and stays silent. The cue gate fails on that, and
- * the picture is unaffected.
+ * the picture is unaffected. Playing on the device, it says once which device that is, or that sound
+ * is off and why, and stays silent when it is (AudioOutput).
  */
 public final class BattleAudio {
 
@@ -21,6 +22,12 @@ public final class BattleAudio {
   private final CueRules rules;
 
   private final LiveOut live;
+
+  private final Supplier<AudioOutput> probe;
+
+  private final Consumer<String> say;
+
+  private AudioOutput output;
 
   /**
    * Over the baked manifest, for the plugin.
@@ -33,9 +40,40 @@ public final class BattleAudio {
 
   /** Over a manifest, telling each cue to a listener, and playing only with no listener. */
   public BattleAudio(AudioManifest manifest, Consumer<Cue> listener) {
+    this(manifest, listener, AudioOutput::probe, System.err::println);
+  }
+
+  /** As above, asking {@code probe} where the sound goes and telling {@code say} the answer. */
+  BattleAudio(
+      AudioManifest manifest,
+      Consumer<Cue> listener,
+      Supplier<AudioOutput> probe,
+      Consumer<String> say) {
     this.listener = listener;
+    this.probe = probe;
+    this.say = say;
     rules = manifest == null ? null : new CueRules(manifest);
     live = manifest == null || listener != null ? null : new LiveOut();
+  }
+
+  /**
+   * Whether the device plays. Asked once, on the first tick or refresh, when the host's audio has
+   * opened, and the answer is logged.
+   */
+  private boolean playing() {
+    if (live == null) {
+      return false;
+    }
+    if (output == null) {
+      output = probe.get();
+      say.accept(output.line());
+    }
+    return output.plays();
+  }
+
+  /** Where the sound goes, once a tick or refresh has asked; null before that or with no device. */
+  public AudioOutput output() {
+    return output;
   }
 
   private static AudioManifest baked() {
@@ -69,14 +107,14 @@ public final class BattleAudio {
     List<Cue> cues = rules.tick(frame);
     if (listener != null) {
       cues.forEach(listener);
-    } else if (live != null && Gdx.audio != null) {
+    } else if (playing()) {
       live.ticked(cues);
     }
   }
 
   /** The screen refreshed. */
   public void present() {
-    if (live != null && Gdx.audio != null) {
+    if (playing()) {
       live.refreshed();
     }
   }

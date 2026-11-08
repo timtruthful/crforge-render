@@ -57,7 +57,7 @@ Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `e7eecc41` or la
 ```
 ./gradlew :plugin:test :audio:test     # no game data or display needed
 ./gradlew :harness:audioReplay         # holds the sound cues to their logs; no window or audio device
-./gradlew :harness:audioDeviceCheck    # runs the live sound path on the machine's device
+./gradlew :harness:audioDeviceCheck    # names the sound device that opened; fails, saying why, if none plays
 ./gradlew :harness:renderBattle -Pcrforge.renderOut=<dir>   # the multi-unit battle, to PNG
 ./gradlew :harness:renderSlice -Pcrforge.renderOut=<dir>    # the Archer duel, to PNG
 ./gradlew :harness:rosterSweep -Pcrforge.renderOut=<dir>    # every roster trace, gates on
@@ -82,6 +82,8 @@ All but the first need more:
 `renderBattle`, `renderSlice` and `rosterSweep` fail if the plugin changes the battle, or if the scenes stop matching the hash committed beside their traces under `traces/`. After reviewing a change that means to alter them, update the hash with `-Pcrforge.updateGolden`. `:harness:writeRosterTraces` writes the roster's traces anew, which also changes those hashes.
 
 The sound needs the raw package and the same Python, and its first bake (`:audio:bake`) fetches the pinned decoder, [vgmstream](https://github.com/vgmstream/vgmstream) (Linux x86-64 only), into `audio/build`. `runWindow` plays whatever sound is baked, and is silent with none; `./run.sh` tries the bake first, and if it fails, on another platform or for any other reason, warns and opens the viewer with the sound baked before, if any, and otherwise silent. `audioReplay` fails if the sound changes the battle or if the cues stop matching `traces/<trace>.cues.txt`; `-Pcrforge.updateGolden` writes them after a review, and `-Pcrforge.mixdown=<dir>` also writes the offline mix. What sounds and what does not: [`docs/parity/audio.md`](docs/parity/audio.md). A listening copy is in [`docs/renders/audio/`](docs/renders/audio/).
+
+The viewer plays its sound through OpenAL (LWJGL's OpenAL Soft). On Windows OpenAL uses the system's audio device. On Linux and WSL, OpenAL Soft needs the PulseAudio client library (Ubuntu package `libpulse0`) to reach PulseAudio, which on WSL is WSLg's sound. Without it, on a WSL that has no other sound library either, OpenAL Soft opens no device and nothing is heard. The viewer says which it is in one line of its log, once the battle starts: `crforge-render: sound plays on OpenAL device "<name>"`, or `crforge-render: sound is off, and the battle plays on silent: <why>`, and then it plays on without sound. `audioDeviceCheck` prints the same and fails when sound is off. Both tasks have OpenAL Soft write its log to `harness/build/tmp/<task>/alsoft.log`, unless `ALSOFT_LOGFILE` is already set, and the line names the backend from it (`pulse`, `alsa`, `oss`) and each one that could not start.
 
 ## Credits
 

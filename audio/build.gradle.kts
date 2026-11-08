@@ -4,13 +4,18 @@ plugins {
 
 // Matches the fork's gradle/libs.versions.toml: at run time the host's libGDX is the one used.
 val gdxVersion = "1.14.2"
+// The LWJGL that libGDX 1.14.2's desktop backend brings, asked which OpenAL device opened.
+val lwjglVersion = "3.3.3"
 
 dependencies {
     // The host provides both at run time.
     compileOnly("org.crforge:presentation-api:1.0-SNAPSHOT")
     compileOnly("com.badlogicgames.gdx:gdx:$gdxVersion")
+    compileOnly("org.lwjgl:lwjgl:$lwjglVersion")
+    compileOnly("org.lwjgl:lwjgl-openal:$lwjglVersion")
 
     testImplementation("org.crforge:presentation-api:1.0-SNAPSHOT")
+    testImplementation("com.badlogicgames.gdx:gdx:$gdxVersion")
     testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
     testImplementation("org.assertj:assertj-core:3.27.7")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

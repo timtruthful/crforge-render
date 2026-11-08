@@ -4,6 +4,7 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
+import crforgerender.audio.AudioOutput;
 import crforgerender.audio.BattleAudio;
 import java.nio.file.Path;
 import org.crforge.core.battle.data.GameTables;
@@ -15,8 +16,10 @@ import org.crforge.presentation.BattleStart;
 
 /**
  * Plays a replay's sound on the machine's audio device, at the battle's rate, with a hidden window
- * and no picture: the live path, which no gate covers. It stops the run on any failure of that path
- * and says which device it used. It cannot say that the sound was right: that takes a listener.
+ * and no picture: the live path, which no gate covers. It names the OpenAL device that opened, and
+ * fails when none did or when it reaches no speaker (OpenAL Soft's "No Output"), with the reason,
+ * as it does on any failure of that path. It cannot say that the sound was right: that takes a
+ * listener.
  */
 public final class AudioDeviceCheck extends ApplicationAdapter {
 
@@ -48,9 +51,11 @@ public final class AudioDeviceCheck extends ApplicationAdapter {
     config.setTitle("crforge-render audio check");
     new Lwjgl3Application(run, config);
     if (run.failure != null) {
-      throw new IllegalStateException("the live audio path failed", run.failure);
+      throw new IllegalStateException(
+          "the live audio path failed: " + run.failure.getMessage(), run.failure);
     }
-    System.out.println("live audio path ran to tick " + run.ticks + " with no failure");
+    System.out.println(
+        "live audio path ran to tick " + run.ticks + " on a real output device, with no failure");
   }
 
   @Override
@@ -60,11 +65,17 @@ public final class AudioDeviceCheck extends ApplicationAdapter {
       ReplayFile replay = ReplayFile.read(replayPath, tables);
       player = new ReplayPlayer(replay, tables);
       BattleSession session = player.getSession();
+      AudioOutput output = AudioOutput.probe();
+      System.out.println("audio device: " + output.line());
+      if (!output.plays()) {
+        failure = new IllegalStateException("sound is off: " + output.why());
+        Gdx.app.exit();
+        return;
+      }
       audio = new BattleAudio(null);
       audio.battleStarted(new BattleStart(0, 0, session.tick()));
       HostTicks.follow(session, audio::tick);
       startedNanos = System.nanoTime();
-      System.out.println("audio device: " + Gdx.audio.getClass().getName());
     } catch (Throwable t) {
       failure = t;
       Gdx.app.exit();
