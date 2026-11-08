@@ -93,3 +93,15 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
 - method: resolved by `tower_ruin`, which refuses two different ruins for one effect.
 - confidence: Known for the art and that a removal is on the battle's tick. Believed that the particle stays for the rest of a battle.
 - notes: tracked as `tower-destruction`.
+
+### tower-bar-offsets: where the client puts a tower's bar
+- decision: none yet; recorded as the tracked gap `tower-bars-under-panels`. The renderer keeps the HUD's one chosen lift for every bar.
+- source:
+    - libg: client 7.1.1 (the analysed Ghidra project), `FUN_00ee5388`, the character row loader, storing `HealthBarOffsetY`, `HealthBarOffsetYBlue`, `HealthBarOffsetYRed`, `HealthBarOffsetY2v2Blue` and `HealthBarOffsetY2v2Red` at 0x55c to 0x56c; `FUN_00ee1688`, which returns the first plus Blue or Red by a flag, and the 2v2 one by another; its one caller `FUN_00936e58`, which adds the result to the y of a point read from the entity's sprite by a virtual call, then places the bar
+    - table: `csv_logic/characters/king_tower.toml` (`HealthBarOffsetYBlue` 170, `HealthBarOffsetYRed` -30), `princesstower.toml` (62, -12)
+    - table: `csv_client/client_globals.csv`: `REPLAY_BACKGROUND_Y_SIZE` 1200, `REPLAY_BACKGROUND_Y_OFFSET` 250, `BATTLE_HUD_TRANSPERANCY_PERCENT` 50, none of whose strings has a direct reference in the binary
+    - findings: CRRL `cr-t098-hud.md` §1 and §2, which named the loader and the columns
+- version: data 16.635.3; code 7.1.1, so the rule is from an older client
+- method: Ghidra queries over a private copy of the analysed project: FIND on the column and global names, IMM on the field offsets, DECOMPILE of the getter and its caller.
+- confidence: Known for the sum and the side it picks, on 7.1.1; that the flag means the viewer's own side is Believed, from its use in choosing the blue or red art in the same caller. Unknown for the point read from the sprite and for the replay framing.
+
