@@ -35,6 +35,14 @@ final class Roster {
    */
   record Shadow(int scaleX, int scaleY, int skew, int x, int y) {}
 
+  /**
+   * The columns of a row that hides while it does not attack (docs/findings/hiding-buildings.md).
+   *
+   * @param hideTimeMs how long it takes to go down, and the hide counter's value while hidden
+   * @param upTimeMs how long it takes to come back up from hidden
+   */
+  record Hide(int hideTimeMs, int upTimeMs) {}
+
   /** A location's shadow columns, and the global for how far their edge spreads. */
   record ShadowLook(int r, int g, int b, int a, int offsetX, int offsetY, int blurDistance) {}
 
@@ -66,6 +74,7 @@ final class Roster {
       String blueShadow,
       String redShadow,
       Shadow shadow,
+      Hide hiding,
       List<EffectParts> effects) {
 
     boolean hasOwnArt() {
@@ -140,7 +149,13 @@ final class Roster {
         value.getString("blueShadow", null),
         value.getString("redShadow", null),
         shadow(value.get("shadow")),
+        hiding(value.get("hiding")),
         List.copyOf(effects));
+  }
+
+  /** Null for a row that does not hide. */
+  private static Hide hiding(JsonValue value) {
+    return value == null ? null : new Hide(value.getInt("hideTimeMs"), value.getInt("upTimeMs"));
   }
 
   private static Shadow shadow(JsonValue value) {
