@@ -66,6 +66,10 @@ UI_EXPORTS = (
     "HUD_topRight_replay_overtime",
     "HUD_rightMiddle",
     "card_item_elixir_ingame",
+    # The screen banners the client plays at 60 and 30 seconds left and on a new elixir rate.
+    "print_60secondsLeft_overtime",
+    "print_30secondsLeft",
+    "print_elixir_speed",
 )
 # Children with no value to show or that the client only shows for a button. Their clips are left
 # out, which also keeps the scaling grids under the cheer buttons out of the bake.
@@ -74,7 +78,17 @@ UI_SKIP = {"cheer_button_blue", "cheer_button_red", "clan_icon", "elixir_warning
 BAR_ROWS = ("Small", "Medium", "High", "Tower")
 CARD_TABLES = ("spells_characters", "spells_buildings", "spells_other", "spells_evolved", "spells_hero_form")
 ICON_DEFAULT = "sc/ui_spells.sc"
-LABELS = ("TID_TIME_LEFT", "TID_OVERTIME", "TID_NEXT_CARD")
+LABELS = (
+    "TID_TIME_LEFT",
+    "TID_OVERTIME",
+    "TID_NEXT_CARD",
+    # The banners' words, and the rate banner's text, whose <num> the plugin fills.
+    "TID_60",
+    "TID_30",
+    "TID_SECONDS",
+    "TID_LEFT",
+    "TID_ELIXIR_MULTIPLIER",
+)
 # The name a text field holds, its shipped file, and the atlas it bakes to.
 FONTS = {
     "Supercell-Magic": ("assets/font/supercell-magic_0.ttf", "hud_font_magic.png"),

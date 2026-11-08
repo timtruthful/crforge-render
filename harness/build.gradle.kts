@@ -73,6 +73,18 @@ tasks.register<JavaExec>("renderBattle") {
     renders("traces/roster-battle.json", "traces/roster-battle.scenes.sha256", "render-battle")
 }
 
+// Writes chosen ticks of one replay, the battle gate on: -Pcrforge.trace=<file> -Pcrforge.ticks=<a,b,...>.
+tasks.register<JavaExec>("renderStills") {
+    group = "application"
+    description = "Renders the chosen ticks of a replay to PNG (needs a GL context and `bake`)."
+    renders(
+        (findProperty("crforge.trace") as String?) ?: "traces/roster-battle.json",
+        "traces/stills-have-no-hash",
+        "render-stills",
+    )
+    systemProperty("crforgerender.ticks", (findProperty("crforge.ticks") as String?) ?: "0")
+}
+
 // Plays every sweep battle with the gates on, and reports what the scenes showed.
 tasks.register<JavaExec>("rosterSweep") {
     group = "application"

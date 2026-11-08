@@ -6,6 +6,7 @@ import com.badlogic.gdx.math.Matrix4;
 import java.util.List;
 import java.util.function.Function;
 import org.crforge.presentation.CardFrame;
+import org.crforge.presentation.EntityFrame;
 
 /**
  * Paints the HUD's clips, with the frame's values in their named children
@@ -15,7 +16,7 @@ import org.crforge.presentation.CardFrame;
 final class HudPainter {
 
   /** The HUD's file in the bake. */
-  private static final String UI = "hud_ui";
+  static final String UI = "hud_ui";
 
   /**
    * The stage's width in clip units. Not read: the client takes it from the device. It is chosen to
@@ -33,9 +34,6 @@ final class HudPainter {
   private static final int[] UNPLAYABLE_TINT = {128, 128, 128, WHITE, 0, 0, 0};
 
   private static final int ELIXIR_DIVIDERS = 9;
-
-  /** The rate clip runs once at the client's clip rate, against 50 ms a tick. */
-  private static final float RATE_FRAMES_A_TICK = 1.5f;
 
   private static final int ALIGN_MASK = 3;
 
@@ -63,6 +61,9 @@ final class HudPainter {
   private final Matrix4 projection = new Matrix4();
 
   private float[] points = new float[256];
+
+  /** While a clip is measured rather than drawn: the least and most x its vertices reach. */
+  private float[] measure;
 
   /** What a clip's named children show. */
   private interface Values {
@@ -116,15 +117,84 @@ final class HudPainter {
     Hud.Panel top = hud.panels().get(1);
     export(art, "Replay_HUD_player_bottomMiddle", 0, centre, stageHeight, time, new PanelValues(bottom));
     export(art, "Replay_HUD_enermy_topMiddle", 0, centre, 0, time, new PanelValues(top));
-    TimerValues timer = new TimerValues(hud);
-    if (hud.overtime()) {
-      String clip = "HUD_topRight_replay_overtime";
-      export(art, clip, art.export(clip).label("in_end"), centre, 0, time, timer);
-    } else {
-      export(art, "HUD_topRight_replay", 0, centre, 0, time, timer);
-    }
+    clock(art, hud, centre, time);
     export(art, "HUD_rightMiddle", 0, STAGE_WIDTH, stageHeight / 2, time, new CrownValues(bottom, top));
+    banner(art, hud, centre, stageHeight / 2, time);
     batch.flush();
+  }
+
+  /**
+   * The clock. Moving into overtime the client plays the normal clip from `out_start` to `out_end`
+   * and the overtime clip from `in_start` to `in_end`, hiding the normal clip's multiplier at once (a
+   * code read of 16.402.20). The overtime clip stays on `in_end`, and the normal one is spent.
+   */
+  private void clock(ScArt art, Hud hud, float centre, int time) {
+    String normal = "HUD_topRight_replay";
+    String overtime = "HUD_topRight_replay_overtime";
+    if (!hud.overtime()) {
+      export(art, normal, 0, centre, 0, time, new TimerValues(hud, false));
+      return;
+    }
+    ScArt.Clip out = art.export(normal);
+    ScArt.Clip in = art.export(overtime);
+    int[] frames = clockFrames(hud.overtimeAgeTicks(), out.label("out_start"), out.label("out_end"), in.label("in_start"), in.label("in_end"));
+    if (frames[0] >= 0) {
+      export(art, normal, frames[0], centre, 0, time, new TimerValues(hud, true));
+    }
+    export(art, overtime, frames[1], centre, 0, time, new TimerValues(hud, false));
+  }
+
+  /**
+   * The clock's two frames, the normal clip's (or -1 once it reaches `out_end` and is spent) and the
+   * overtime clip's, a given number of ticks after overtime began.
+   */
+  static int[] clockFrames(int ageTicks, int outStart, int outEnd, int inStart, int inEnd) {
+    long played = (long) (ageTicks * (double) Hud.CLIP_FRAMES_A_TICK);
+    int out = outStart + played >= outEnd ? -1 : (int) (outStart + played);
+    int in = (int) Math.min(inEnd, inStart + played);
+    return new int[] {out, in};
+  }
+
+  /**
+   * The screen banner, at the stage's middle. The client places the 60 and 30 seconds' banners at the
+   * arena's middle projected to the screen (a code read of 16.402.20), which on the renderer's flat
+   * arena is the stage's middle; the rate's banner is placed by code not read, and takes the same
+   * spot. Each is centred along x on what it draws, and its scale is 1: neither was read
+   * (docs/parity/README.md, hud-banners).
+   */
+  private void banner(ScArt art, Hud hud, float x, float y, int time) {
+    Hud.Banner banner = hud.banner();
+    if (banner == null) {
+      return;
+    }
+    ScArt.Clip clip = art.export(banner.clip());
+    if (clip == null || banner.frame() >= clip.frameCount()) {
+      return;
+    }
+    String rate = data.label("TID_ELIXIR_MULTIPLIER").replace("<num>", Integer.toString(banner.rate()));
+    Values values =
+        new Values() {
+          @Override
+          public int frame(String name, ScArt.Clip child) {
+            return 0;
+          }
+
+          @Override
+          public String text(String parent, String name) {
+            if ("txt".equals(name)) {
+              return rate;
+            }
+            return name.startsWith("TID_") ? data.label(name) : null;
+          }
+        };
+    // Centred on what its middle frame draws: where the client puts the art's origin relative to the
+    // screen's middle was not read (docs/parity/README.md, hud-banners).
+    measure = new float[] {Float.MAX_VALUE, -Float.MAX_VALUE};
+    export(art, banner.clip(), clip.frameCount() / 2, 0, y, time, values);
+    float[] reach = measure;
+    measure = null;
+    float shift = reach[0] <= reach[1] ? (reach[0] + reach[1]) / 2 : 0;
+    export(art, banner.clip(), banner.frame(), x - shift, y, time, values);
   }
 
   /**
@@ -228,11 +298,17 @@ final class HudPainter {
     for (int i = 0; i < count; i++) {
       vertex(i, m, p[4 * i], p[4 * i + 1], mul, add, p[4 * i + 2], p[4 * i + 3]);
     }
-    batch.strip(textures.apply(art.atlases.get(strip.atlas())), blend, points, count);
+    if (measure == null) {
+      batch.strip(textures.apply(art.atlases.get(strip.atlas())), blend, points, count);
+    }
   }
 
   private void vertex(int i, float[] m, float x, float y, float mul, float add, float u, float v) {
     points[6 * i] = m[0] * x + m[2] * y + m[4];
+    if (measure != null) {
+      measure[0] = Math.min(measure[0], points[6 * i]);
+      measure[1] = Math.max(measure[1], points[6 * i]);
+    }
     points[6 * i + 1] = m[1] * x + m[3] * y + m[5];
     points[6 * i + 2] = mul;
     points[6 * i + 3] = add;
@@ -313,7 +389,9 @@ final class HudPainter {
       vertex(1, m, left, bottom, mul, add, u0, v1);
       vertex(2, m, right, top, mul, add, u1, v0);
       vertex(3, m, right, bottom, mul, add, u1, v1);
-      batch.strip(atlas, 0, points, 4);
+      if (measure == null) {
+        batch.strip(atlas, 0, points, 4);
+      }
       x += glyph.advance() * scale;
     }
   }
@@ -433,26 +511,43 @@ final class HudPainter {
 
     @Override
     public String text(String parent, String name) {
+      if ("level".equals(name)) {
+        return levelText(bar.level());
+      }
       return "hpNumber".equals(parent) ? Integer.toString(bar.hitPoints()) : null;
     }
+  }
+
+  /**
+   * A bar's level badge: the level counted from 1 across rarities, as the client writes it (its level
+   * index plus its rarity's offset plus 1, a code read of 16.402.20), or nothing for a frame with no
+   * level. The client's gold recolour on a second condition is not drawn (docs/parity/README.md,
+   * hud-names).
+   */
+  static String levelText(int level) {
+    return level > EntityFrame.NO_LEVEL ? Integer.toString(level) : null;
   }
 
   private final class TimerValues implements Values {
     private final Hud hud;
 
-    TimerValues(Hud hud) {
+    private final boolean leaving;
+
+    /** @param leaving whether this is the normal clip moving out, whose multiplier is hidden */
+    TimerValues(Hud hud, boolean leaving) {
       this.hud = hud;
+      this.leaving = leaving;
     }
 
     @Override
     public boolean hidden(String name) {
-      return "elixirRegen".equals(name) && hud.multiplier() == null;
+      return "elixirRegen".equals(name) && (leaving || hud.multiplier() == null);
     }
 
     @Override
     public int frame(String name, ScArt.Clip child) {
       if ("elixirRegen".equals(name)) {
-        return Math.min(child.frameCount() - 1, (int) (hud.rateAgeTicks() * RATE_FRAMES_A_TICK));
+        return (int) Math.min(child.frameCount() - 1, (long) (hud.multiplierAgeTicks() * (double) Hud.CLIP_FRAMES_A_TICK));
       }
       return 0;
     }

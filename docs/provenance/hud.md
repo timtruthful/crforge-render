@@ -78,7 +78,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - crforge: `core/.../battle/match/Timeline.java`, `sectionLeftMs` and `overtime`
 - version: 16.402.20; rows 16.635.3
 - method: decompile read, table read.
-- confidence: Known for the format, threshold and rows; Believed for rounding up.
+- confidence: Known for the format, threshold and rows, and for rounding up from `hud-017`.
 
 ### hud-009: The health bar's frame
 - decision: `(1 - hp / max) * (frames - 1)`, clamped; `hpNumber` shows the hit points.
@@ -131,3 +131,55 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - version: 16.635.3
 - method: code read of the fork at `b2c663a9`.
 - confidence: Known for the field; the amount is chosen by eye, as the client's look was not read, and listed as approximated in `hud-hand`.
+
+### hud-015: The level badge
+- decision: a unit's or tower's bar shows `EntityFrame.level` in its `level` text field, and nothing for `NO_LEVEL`. The gold restyle is not drawn.
+- source:
+    - libg: the bar maker holding `level`, `chef_upgrade_shield` and `downgrade_shield` (`FUN_0093f7a8`). Answered the text: the level index plus the rarity's offset plus 1, restyled and recoloured `0xffffdb16` when a second field is above 0.
+    - libg: the function holding `level` and `snappoint_for_level_bg` (`FUN_00953574`), which sets a `level` text to the level it is given.
+    - asset: sc/ui.sc, the `level` text field of every `hp_*` bar clip
+    - crforge: presentation-api/src/main/java/org/crforge/presentation/EntityFrame.java (`level`, `NO_LEVEL`), fork `d12a73e1`
+- version: 16.402.20; clips 16.635.3
+- method: decompile read; the fork's Javadoc says its level counts from 1 across rarities as the match counts a card's level.
+- confidence: Known for the text's rule; Believed that the fork's level equals the client's sum; the restyle's field is Unknown.
+
+### hud-016: The clock moves between its clips
+- decision: in the 15 frames after overtime begins, the normal clip plays from `out_start` and the overtime clip from `in_start`; then the overtime clip holds `in_end`. The normal clip's multiplier is hidden at once, and the overtime clip's plays from frame 0.
+- source:
+    - libg: the HUD update holding `out_start`, `in_start`, `print_extra_time` and `TID_TIME_M_S` (`FUN_009d38c4`)
+    - libg: the multiplier's setter holding `x%d.%d` (`FUN_009d5158`)
+    - asset: sc/ui.sc, `HUD_topRight_replay` labels `out_start` 0 and `out_end` 14, `HUD_topRight_replay_overtime` labels `in_start` 0 and `in_end` 14, both at 30 frames a second
+- version: 16.402.20; clips 16.635.3
+- method: decompile read; frames read with the SC reader of `bake_hud.py`.
+- confidence: Known.
+
+### hud-017: The clock's seconds round up
+- decision: the clock shows the section's milliseconds left divided by 1000, rounded up.
+- source:
+    - libg: the seconds accessor the HUD update calls first (`FUN_00e566d8`): `(end - now + 999) / 1000`, clamped at 0
+- version: 16.402.20
+- method: decompile read.
+- confidence: Known; replaces the belief in `hud-008`.
+
+### hud-018: The 60 and 30 seconds' banners and the rate's banner
+- decision: crossing to 60 or 30 seconds left within a section starts `print_60secondsLeft_overtime` or `print_30secondsLeft`. A new elixir rate starts `print_elixir_speed`, reading `TID_ELIXIR_MULTIPLIER` with the rate, once the banner before it has played out. One banner plays at a time. All are drawn at the stage's middle, centred along x on what they draw, at scale 1.
+- source:
+    - libg: the HUD update (`FUN_009d38c4`) holding `print_60secondsLeft_overtime`, `print_30secondsLeft`: the crossings, the timeline flag that stops the 60 seconds' banner, and the due flag of a new rate
+    - libg: the banner maker of those two (`FUN_009d4f44`), which places them at a point `FUN_00cdf674` computes from the arena's size through the camera
+    - libg: the function holding `print_elixir_speed` and `TID_ELIXIR_MULTIPLIER` (`FUN_009d4fe0`)
+    - table: csv_client/texts.csv, rows `TID_60`, `TID_30`, `TID_SECONDS`, `TID_LEFT`, `TID_ELIXIR_MULTIPLIER`
+    - table: csv_logic/battle_timelines.csv, row `Default`: `SectionFlags` empty, `ElixirNotifyChange` true
+    - asset: sc/ui.sc, the three exports and their text fields
+- version: 16.402.20; rows and clips 16.635.3
+- method: decompile read, with the string destructor `FUN_0152fcc4` taken as returning (Ghidra marks it as not returning, which cuts its callers short; the flag was cleared in memory, never saved).
+- confidence: Known for the triggers, order and text; Believed that the flag stopping the 60 seconds' banner is `SectionFlags` and is unset on `Default`, and that the point is the arena's middle; the rate banner's placement and every banner's scale are chosen.
+
+### hud-019: What was read and not drawn
+- decision: `print_extra_time`, `print_endTimer`, `print_tiebreaker` and card-play motion are not drawn, and stay tracked gaps.
+- source:
+    - libg: `FUN_009d38c4` makes `print_extra_time` through the generic banner maker (`FUN_0098f3d8`) with no segment or placement in the code read; `print_endTimer`'s frame follows the time left past a threshold read from a field (`FUN_00f3df34`) not resolved
+    - libg: the hand's panel setup holding `cardArea1`, `cardArea2`, `cardArea` (`FUN_009d8898`), and the card item class (vtable `0x019996c0`): creation, delays, drag and release read; the update that moves a played card not found
+    - asset: sc/ui.sc, `print_extra_time` labels `suddendeath_start` 0 and `suddendeath_end` 58
+- version: 16.402.20; clips 16.635.3
+- method: decompile read.
+- confidence: Known for what was read; the rules not found are Unknown.

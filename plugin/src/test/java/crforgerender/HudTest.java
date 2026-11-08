@@ -28,9 +28,17 @@ class HudTest {
         List.of(side(0, 50_000, 1), side(1, 100_000, 2)), overtime ? 1 : 0, leftMs, 0, 0, 0);
   }
 
+  /** The banners' lengths in frames, as sc/ui.sc holds them. */
+  private static final java.util.Map<String, Integer> BANNER_FRAMES =
+      java.util.Map.of(Hud.BANNER_60, 71, Hud.BANNER_30, 80, Hud.BANNER_RATE, 80);
+
+  private static Hud.Tracker tracker() {
+    return new Hud.Tracker(clip -> BANNER_FRAMES.getOrDefault(clip, 0));
+  }
+
   @Test
   void clockRoundsUpAndPadsItsSeconds() {
-    Hud.Tracker tracker = new Hud.Tracker();
+    Hud.Tracker tracker = tracker();
     assertThat(tracker.of(frame(0, 180_000, 1, false), 0).clock()).isEqualTo("3:00");
     assertThat(tracker.of(frame(1, 179_950, 1, false), 0).clock()).isEqualTo("3:00");
     assertThat(tracker.of(frame(2, 179_000, 1, false), 0).clock()).isEqualTo("2:59");
@@ -40,7 +48,7 @@ class HudTest {
 
   @Test
   void multiplierIsHiddenAtTheOpeningRate() {
-    Hud.Tracker tracker = new Hud.Tracker();
+    Hud.Tracker tracker = tracker();
     assertThat(tracker.of(frame(0, 1000, 1, false), 0).multiplier()).isNull();
     assertThat(tracker.of(frame(1, 1000, 2, false), 0).multiplier()).isEqualTo("x2");
     assertThat(tracker.of(frame(2, 1000, 3, true), 0).multiplier()).isEqualTo("x3");
@@ -48,23 +56,106 @@ class HudTest {
 
   @Test
   void rateAgeCountsFromTheChangeButNotFromTheFirstFrame() {
-    Hud.Tracker tracker = new Hud.Tracker();
+    Hud.Tracker tracker = tracker();
     assertThat(tracker.of(frame(100, 1000, 2, false), 0).rateAgeTicks()).isGreaterThan(1000);
     assertThat(tracker.of(frame(101, 1000, 3, false), 0).rateAgeTicks()).isZero();
     assertThat(tracker.of(frame(104, 1000, 3, false), 0).rateAgeTicks()).isEqualTo(3);
   }
 
   @Test
+  void overtimeAgeCountsFromOvertimesStartAndRestartsTheMultipliersClip() {
+    Hud.Tracker tracker = tracker();
+    tracker.of(frame(0, 5_000, 2, false), 0);
+    tracker.of(frame(1, 1_000, 2, false), 0);
+    Hud start = tracker.of(frame(2, 120_000, 2, true), 0);
+    assertThat(start.overtimeAgeTicks()).isZero();
+    assertThat(start.rateAgeTicks()).isGreaterThan(1000);
+    // The client hides the old clip's multiplier and shows the new one's from its first frame.
+    assertThat(start.multiplierAgeTicks()).isZero();
+    assertThat(tracker.of(frame(6, 119_800, 2, true), 0).overtimeAgeTicks()).isEqualTo(4);
+    // A battle first seen in overtime shows the clock settled.
+    assertThat(tracker().of(frame(9, 100_000, 2, true), 0).overtimeAgeTicks()).isGreaterThan(1000);
+  }
+
+  @Test
+  void theClockMovesBetweenItsClipsByTheirLabels() {
+    // HUD_topRight_replay runs out_start 0 to out_end 14, the overtime clip in_start 0 to in_end 14.
+    assertThat(HudPainter.clockFrames(0, 0, 14, 0, 14)).containsExactly(0, 0);
+    assertThat(HudPainter.clockFrames(4, 0, 14, 0, 14)).containsExactly(6, 6);
+    assertThat(HudPainter.clockFrames(9, 0, 14, 0, 14)).containsExactly(13, 13);
+    // At out_end the normal clip is spent and the overtime clip holds in_end.
+    assertThat(HudPainter.clockFrames(10, 0, 14, 0, 14)).containsExactly(-1, 14);
+    assertThat(HudPainter.clockFrames(Hud.LONG_AGO, 0, 14, 0, 14)).containsExactly(-1, 14);
+  }
+
+  @Test
+  void bannersStartAsTheClockCrosses60And30SecondsLeft() {
+    Hud.Tracker tracker = tracker();
+    assertThat(tracker.of(frame(0, 61_000, 2, false), 0).banner()).isNull();
+    Hud sixty = tracker.of(frame(1, 60_000, 2, false), 0);
+    assertThat(sixty.banner()).isEqualTo(new Hud.Banner(Hud.BANNER_60, 0, 0));
+    assertThat(tracker.of(frame(11, 59_500, 2, false), 0).banner().frame()).isEqualTo(15);
+    // 71 frames at 30 a second is 48 ticks: then it has played out.
+    assertThat(tracker.of(frame(49, 57_600, 2, false), 0).banner()).isNull();
+    assertThat(tracker.of(frame(50, 30_001, 2, false), 0).banner()).isNull();
+    assertThat(tracker.of(frame(51, 30_000, 2, false), 0).banner().clip()).isEqualTo(Hud.BANNER_30);
+  }
+
+  @Test
+  void overtimesStartIsNoCrossing() {
+    Hud.Tracker tracker = tracker();
+    tracker.of(frame(0, 50, 2, false), 0);
+    assertThat(tracker.of(frame(1, 120_000, 2, true), 0).banner()).isNull();
+    assertThat(tracker.of(frame(2, 61_000, 2, true), 0).banner()).isNull();
+    assertThat(tracker.of(frame(3, 60_000, 2, true), 0).banner().clip()).isEqualTo(Hud.BANNER_60);
+  }
+
+  @Test
+  void aNewRatesBannerWaitsForTheBannerBeforeIt() {
+    Hud.Tracker tracker = tracker();
+    tracker.of(frame(0, 60_050, 1, false), 0);
+    // At 60 seconds left the rate doubles: the 60 seconds' banner plays first, then the rate's.
+    assertThat(tracker.of(frame(1, 60_000, 2, false), 0).banner().clip()).isEqualTo(Hud.BANNER_60);
+    assertThat(tracker.of(frame(48, 57_650, 2, false), 0).banner().clip()).isEqualTo(Hud.BANNER_60);
+    Hud rate = tracker.of(frame(49, 57_600, 2, false), 0);
+    assertThat(rate.banner()).isEqualTo(new Hud.Banner(Hud.BANNER_RATE, 0, 2));
+    assertThat(rate.text()).contains("banner print_elixir_speed 0 2");
+  }
+
+  @Test
+  void aNewRateShowsItsBannerAtOnceWhenNoneIsPlaying() {
+    Hud.Tracker tracker = tracker();
+    tracker.of(frame(0, 100_000, 2, true), 0);
+    assertThat(tracker.of(frame(1, 99_950, 3, true), 0).banner()).isEqualTo(new Hud.Banner(Hud.BANNER_RATE, 0, 3));
+  }
+
+  @Test
+  void theSameTickSeenTwiceStartsNothingTwice() {
+    Hud.Tracker tracker = tracker();
+    tracker.of(frame(0, 61_000, 2, false), 0);
+    tracker.of(frame(1, 60_000, 2, false), 0);
+    Hud again = tracker.of(frame(1, 60_000, 2, false), 1);
+    assertThat(again.banner()).isEqualTo(new Hud.Banner(Hud.BANNER_60, 0, 0));
+  }
+
+  @Test
+  void levelBadgeShowsTheLevelAndNothingForAFrameWithout() {
+    assertThat(HudPainter.levelText(11)).isEqualTo("11");
+    assertThat(HudPainter.levelText(1)).isEqualTo("1");
+    assertThat(HudPainter.levelText(org.crforge.presentation.EntityFrame.NO_LEVEL)).isNull();
+  }
+
+  @Test
   void panelsPutTheViewsBottomSideFirst() {
-    Hud bottomZero = new Hud.Tracker().of(frame(0, 1000, 1, false), 0);
+    Hud bottomZero = tracker().of(frame(0, 1000, 1, false), 0);
     assertThat(bottomZero.panels()).extracting(Hud.Panel::side).containsExactly(0, 1);
-    Hud bottomOne = new Hud.Tracker().of(frame(0, 1000, 1, false), 1);
+    Hud bottomOne = tracker().of(frame(0, 1000, 1, false), 1);
     assertThat(bottomOne.panels()).extracting(Hud.Panel::side).containsExactly(1, 0);
   }
 
   @Test
   void elixirFillsItsShareOfTheBar() {
-    Hud hud = new Hud.Tracker().of(frame(0, 1000, 1, false), 0);
+    Hud hud = tracker().of(frame(0, 1000, 1, false), 0);
     assertThat(hud.panels().get(0).fill()).isEqualTo(0.5f);
     assertThat(hud.panels().get(1).fill()).isEqualTo(1f);
   }
@@ -72,7 +163,7 @@ class HudTest {
   @Test
   void noMatchMeansNoHud() {
     TickFrame none = new TickFrame(0, 0, false, -1, List.of(), false, 0, List.of(), 0, 0, 0, 0, 0);
-    assertThat(new Hud.Tracker().of(none, 0)).isNull();
+    assertThat(tracker().of(none, 0)).isNull();
   }
 
   @Test

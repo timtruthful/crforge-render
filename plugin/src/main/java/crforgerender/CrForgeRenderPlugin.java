@@ -112,7 +112,12 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     this.battle = battle;
     audio.battleStarted(battle);
     units = new Scene.Units(roster, library);
-    huds = new Hud.Tracker();
+    huds =
+        new Hud.Tracker(
+            clip -> {
+              ScArt.Clip banner = library.art(HudPainter.UI).export(clip);
+              return banner == null ? 0 : banner.frameCount();
+            });
     hud = null;
     effects = new EffectsHook(effectTable, roster, library, units);
     previous = null;
