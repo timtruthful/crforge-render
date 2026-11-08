@@ -5,3 +5,19 @@
 # no-CI so the gate does not wait on checks that will never report, and validate locally
 # (README, "Build and run"). The plugin's own tests need only JDK 21 and the fork checkout.
 no_ci: true
+
+# Every review checks the change against vision.md, the project's contract. "*" has no slash, so it
+# matches every changed file by basename and the rule applies to every review.
+review:
+  path_instructions:
+    - path: "*"
+      instructions: |
+        Read vision.md at the repository root once, at the start of this review, and judge the
+        change against it as the project's contract. Raise a finding, naming the vision.md
+        principle, for anything that contradicts or weakens one of its principles, including
+        "100% parity with the simulation", "Tick-perfect and deterministic", "Faithful to the
+        real game", "Track known things; never hand-wave" (known gaps are tracked, not silently
+        approximated or guessed), "Clean open-core boundary", "Versionable across game
+        releases", "Findings and their provenance are tracked in the repo", and "The renderer's
+        assets are committed, and reproducible". Do not raise a finding merely because the
+        change does not advance the vision beyond its own scope.
