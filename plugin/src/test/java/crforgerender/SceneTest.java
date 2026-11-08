@@ -3,6 +3,7 @@ package crforgerender;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import crforgerender.effects.EffectTable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -514,7 +515,8 @@ class SceneTest {
   /** Whether all the plugin starts on is on the test classpath, which holds it only after a bake. */
   private static boolean artIsBaked() {
     return CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "roster.json") != null
-        && CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "hud.json") != null;
+        && CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "hud.json") != null
+        && CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "effects.json") != null;
   }
 
   @Test
@@ -703,6 +705,104 @@ class SceneTest {
     assertThat(sprite.frame()).isEqualTo(2);
     assertThat(sprite.timeMs()).isZero();
     assertThat(sprite.syncChildren()).isTrue();
+  }
+
+  @Test
+  @DisplayName("the wind-up fires on an attack's first tick when its load time is already in the stretch, then once a cycle")
+  void windUpOnTheFirstTick() {
+    EffectTable table =
+        EffectTable.parse(
+            """
+            {"ruins":[],"emitters":{},
+             "rows":{"Archer":{"CHARACTER":{"columns":{"AttackStartEffect":"windUp"}}}},
+             "effects":{"windUp":{"parts":[{"sc":"s","export":"h","timeMs":0,"layer":"Above","scale":100}],
+               "scale":100,"loop":false,"forcedMs":0,"follow":false}}}
+            """);
+    Scene.Units units = units();
+    EffectsHook hook = new EffectsHook(table, Roster.parse(ROSTER), LIBRARY, units);
+    List<Integer> fired = new ArrayList<>();
+    // HitSpeed 900, LoadTime 400, action_frame 14 of 24: the stretch is a cycle's last 525 ms, and
+    // the first tick's timer, 450, is already 75 into it, as its frame 2 shows.
+    for (int at = 0; at <= 35; at++) {
+      TickFrame frame = tick(at, unit(7, 0, 0, 0, EntityState.ATTACKING));
+      units.tick(frame, 0);
+      hook.tick(frame, 0);
+      int shown = at;
+      hook.paint(1f, 0, (layer, sprite) -> fired.add(shown));
+    }
+    assertThat(fired).containsExactly(0, 17, 35);
+  }
+
+  /**
+   * The ticks a footstep shows on, for a unit told on each tick from 0, its run clip two frames at
+   * 20 fps, one a tick, each a label, so every tick of a run passes one. Both directions show it.
+   */
+  private static List<Integer> footstepTicks(String roster, List<EntityFrame> told) {
+    EffectTable table =
+        EffectTable.parse(
+            """
+            {"ruins":[],"emitters":{},
+             "rows":{"Archer":{"CHARACTER":{"columns":{"MoveEffect":"step"}}}},
+             "effects":{"step":{"parts":[{"sc":"s","export":"h","timeMs":0,"layer":"Above","scale":100}],
+               "scale":100,"loop":false,"forcedMs":0,"follow":false}}}
+            """);
+    ScArt art =
+        ScArt.parse(
+            SC.replace("\"u_run1_1\":2", "\"u_run1_1\":2,\"u_run1_2\":2")
+                .replace(
+                    "\"2\":{\"fps\":24,\"labels\":{},\"children\":[],\"blend\":[],\"frames\":[[],[],[],[]]}",
+                    "\"2\":{\"fps\":20,\"labels\":{\"action_frame1\":0,\"action_frame2\":1},\"children\":[],"
+                        + "\"blend\":[],\"frames\":[[],[]]}"));
+    ArtLibrary library =
+        new ArtLibrary() {
+          @Override
+          public ScArt art(String sc) {
+            return art;
+          }
+
+          @Override
+          public byte[] atlas(String file) {
+            throw new UnsupportedOperationException();
+          }
+        };
+    Scene.Units units = new Scene.Units(Roster.parse(roster), library);
+    EffectsHook hook = new EffectsHook(table, Roster.parse(roster), library, units);
+    List<Integer> fired = new ArrayList<>();
+    for (int at = 0; at < told.size(); at++) {
+      TickFrame frame = tick(at, told.get(at));
+      units.tick(frame, 0);
+      hook.tick(frame, 0);
+      int shown = at;
+      hook.paint(1f, 0, (layer, sprite) -> fired.add(shown));
+    }
+    return fired;
+  }
+
+  @Test
+  @DisplayName("a footstep fires as the run clip passes a label, and not as its clock restarts between two run states")
+  void footstepsSkipARestart() {
+    // Six ticks moving, then pathfinding: the same clip, its clock restarted on tick 6 at a frame
+    // other than the one before, which is no label passed.
+    List<EntityFrame> told = new ArrayList<>();
+    for (int at = 0; at <= 9; at++) {
+      told.add(unit(7, 0, 0, 0, at < 6 ? EntityState.MOVING : EntityState.INGAME_PATHFIND));
+    }
+    assertThat(footstepTicks(ROSTER, told)).containsExactly(1, 2, 3, 4, 5, 7, 8, 9);
+  }
+
+  @Test
+  @DisplayName("a footstep fires as the run clip passes a label on the tick the unit turns, its run going on")
+  void footstepsAcrossATurn() {
+    // Two run directions: heading down the arena shows the first, across it the second, from tick 3.
+    String roster = ROSTER.replace("\"run1\":[1]", "\"run1\":[1,2]");
+    List<EntityFrame> told = new ArrayList<>();
+    for (int at = 0; at <= 5; at++) {
+      told.add(
+          new EntityFrame(
+              7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 0, 0, false, false, EntityState.MOVING,
+              false, false, false, 0, 0, at < 3 ? 0 : 100, at < 3 ? 100 : 0, 0, 0, 0));
+    }
+    assertThat(footstepTicks(roster, told)).containsExactly(1, 2, 3, 4, 5);
   }
 
   @Test

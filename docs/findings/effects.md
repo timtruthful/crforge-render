@@ -1,0 +1,113 @@
+# W-22 step 4, part 2: the game's 2D effects
+
+Assets and tables: client 16.635.7, data 16.635.3. **Code rules: client 16.402.20**, the only readable `libg`. Crforge fork `e7eecc41`, whose API tells statuses, deaths and strikes. Sources are in [`../provenance/effects.md`](../provenance/effects.md), gaps in [`../parity/effects.md`](../parity/effects.md).
+
+## Answer
+
+**The renderer now plays real effects from the battle's ticks.** Deploy dust, muzzle flashes, projectile trails, impacts, melee hits, explosions, deaths, tower blasts, spell particles, footsteps and buffs' effects come from `legacy_vfx/effects.json`, `emitters.json` and the `.sc` art, unchanged. The battle with the plugin still equals the battle alone on every tick, and the scene hashes hold across fresh JVMs.
+
+**That is not parity.** Nothing here has been compared with the real game, since no recording exists. Every timing and motion rule below was read in 16.402.20 code and applied to 16.635 assets, so each is `approximated`, never `matched`. Particle outcomes are deliberately not the client's: they come from a trace-seeded stream (W-13).
+
+**Deaths, strikes and statuses are the battle's own.** The API tells each death with its place and cause, each attack's own hit with attacker and victim, and each entity's buffs, so none of these is inferred. A buff's colour filter, its mark and its removal effect are still not drawn: [`../parity/effects.md`](../parity/effects.md).
+
+See it: [`moments.png`](../renders/effects/moments.png). The still and the hashes in its `summary.txt` are from before the review fixes, so they are not the committed scene hashes.
+
+## This closes W-05's gap G6
+
+W-05 and W-16 left open when `ProjectileEffect`, `DamageEffect`, `DeathEffect` and `HitEffect` fire. A bounded read found the logic-side effect spawner, a listener held by the world and called with a position and an effect, and followed its callers. **All four fire from logic code, not from clip progress. Known (code, 16.402.20).**
+
+| Column | When | Where | Tag |
+|---|---|---|---|
+| `ProjectileEffect` | As a projectile is created, in the attack's fire routine | At the **new projectile**, not the attacker. A value on the projectile's row can replace it | Known (code) |
+| `HitEffect` (projectile) | In the impact routine | At the projectile's **end point**, or its current position on one call path | Known (code); the path choice is Believed |
+| `DeathEffect` (projectile) | In the impact routine, instead of `HitEffect`, on rows with `ProjectileRange` and more conditions | At the end point | Known (code); exact condition Believed |
+| `TrailEffect` | Started by the projectile's graphics object, handle held | Attached to the projectile | Known (code) |
+| `DamageEffect` | Put in the damage packet by the attack's fire routine, and read when the packet is applied to the victim | The victim. The last spawn call was not traced | Known (code) for the path; **Believed** for the position |
+| `DeathEffect` (unit) | The object's death routine, after it marks itself dead | The object's own position | Known (code); the guard above it was not recovered |
+
+Two corrections to earlier tickets:
+
+- **The W-05 field map is off by 8 bytes for two columns.** `DamageEffect` is at `+0x128`, its special at `+0x130`, and `DeathEffect` at `+0x1d0`. The accessors show this directly: a load pair at `+0x128`, and a load at `+0x1d0`.
+- **`DeathEffect` has an override chain.** The object's own value, then a buff's `DeathEffectOverride`, then the row. So some deaths need the status API.
+
+## Moments, and how each is told
+
+| Moment | How the renderer knows | Tag |
+|---|---|---|
+| `SpawnEffect` | An entity's first tick | Known (code) for one of the three paths W-05 found; the others are not separated |
+| `ProjectileEffect` | A projectile's first tick, from the nearest of its side's rows that fire it, attackers first | Derived. Only the row matters, so a wrong entity of the same row is harmless |
+| `TrailEffect` | A projectile's first tick, until it leaves | Derived |
+| `HitEffect`, projectile `DeathEffect` | A projectile leaves: at its last aim | Derived. A removal with no impact looks the same |
+| `ScaledEffect`, `LoopingEffect`, `OneShotEffect` | An area effect's first tick, until it leaves. Its emitters are played here, and its `SWF` parts stay with the roster | Derived; `Looping` Believed |
+| `AttackStartEffect` | The attack rule enters its wind-up, each cycle. On an attack's first tick, a timer already in the stretch enters it, as no tick of the attack came before | W-05's rule, on the derived timer. The repeat latch is not traced |
+| `MoveEffect` | The run clip passes `action_frame1` or `action_frame2` | W-05's rule, on the derived clip phase |
+| `ContinuousEffect` | A unit's first tick out of deploying, until it leaves, attached to it | Believed (W-05) for the lifetime. Attached: Known (code) for the spawn's arguments, Believed for the flag's meaning |
+| `DamageEffect` | A strike the API tells, at the victim. `DamageEffectSpecial` for a special hit where the row has one, as the client's accessor falls back | Known (sim) for the moment; the position is Believed, as above |
+| Unit and building `DeathEffect` | A death the API tells, at where it died, whatever its cause. A buff's `DeathEffectOverride` replaces it | Known (sim) for the moment. `KamikazeEffect` and `DestroyAtLimitEffect` are not chosen |
+| Tower `DeathEffect` | A tower's death the API tells. Its lasting ruin particle is skipped: the arena draws ruins (`fm/crv-arena`) | Known (sim) |
+| A buff's effects | Its row in an entity's statuses appearing and going: below | Known (code) |
+
+An effect fired on tick T shows from T's scene. A battle's first tick told may be far into the battle, after a step back, so nothing that comes from something appearing fires on it: no `SpawnEffect`, no `ProjectileEffect` and no buff's one-off `Effect`. Deaths and strikes cannot fire on it either, since the API's first frame carries none. What lasts starts from its start. Clip-driven moments are not held back: a footstep needs a previous tick's pose, so none fires, but `AttackStartEffect` fires if a unit's derived attack timer is in the wind-up stretch on that tick, as on any attack's first tick.
+
+## Status effects
+
+**Known (code, 16.402.20).** A buff on a unit has a graphics object, made as the buff appears, updated each frame, and gone with the buff. The buff loader's name and store sequence gives the columns, and the constructor's loads agree.
+
+| Column | When | Where |
+|---|---|---|
+| `Effect` | Once, as the buff appears | At the owner, by `EffectScale` |
+| `PreContinuousEffect` | As the buff appears, if the row has one | Attached to the owner, by `PreContinuousEffectScale` |
+| `ContinuousEffect` | As the buff appears without one, or once the first ends or `PreContinuousEffectExclusiveTime` passes. `LoopContinuousEffect` makes it loop | Attached, by `ContinuousEffectScale` |
+| `TopEffect` | As the buff appears | Attached, lifted by `TopEffectVerticalOffset` × 2 over the screen's y scale, in scene units |
+
+The lasting ones stop as the buff goes (**Believed**: the object's destructor was not read). At a battle's first tick told, a buff already on shows what lasts, not its one-off `Effect`. One buff of a name plays at a time on an entity. `MarkEffect`, `HitEffect`, `RemoveEffect` and `SwitchTeamContinuosEffect` are not read by this object: not drawn.
+
+## Effect playback
+
+W-16's rules, on a fixed 50 ms per tick: an integer clock, components started in list order once it reaches their `Time`, `Loop` never ends by itself while it shows anything, `ForcedLength` ends it or restarts it, and a restart stops what the last cycle started. A nested effect inherits position and scale, not a buff's loop. `EnemyVersion` is chosen when the owner is not the side at the bottom of the view (**Believed**, as for unit art). An effect placed at an entity keeps to it if it follows: a hit to its victim, a launch to its projectile. It shows as high as that entity's body. A particle that does not follow its parent keeps the place and height it spawned at.
+
+**A flip of the view follows the unit art rule.** The flip is the viewer's, not the game's, so the client has no rule for it. As a unit's body takes the other side's art at once, so does every effect playing: each switches to the version for the new view from where it is, its clocks held, and a component takes the part at its place in that version. Particles sent along a direction on the field keep to the field and turn with it; the others keep to the screen. Flipping back returns the same picture.
+
+## Particles
+
+W-16 left how a particle moves unread. **Known (code, 16.402.20)**, in the constructor and step routine reached from the emitter fields' accessors. Times are milliseconds.
+
+| What | Rule |
+|---|---|
+| Space | Scene units, 500 game units each. The client's screen is `x × 15`, `(y − z / 2) × 12` pixels. That agrees with the plugin's 40 game units a clip unit, chosen by eye earlier, within its straight-down camera |
+| Direction | `ParticleRandomAngle`: min plus a draw. Otherwise evenly by spawn index over the range. **Plus the spawn's angle, always**: 0 for a unit's death, the hit's direction for `DamageEffect`, the flight for a projectile's `HitEffect` or `DeathEffect`, the attacker's heading for `ProjectileEffect`. Graphics-side spawns take 0 here, as their angle was not read. **Plus the owner's facing only for a row with `ParticleAngleRelativeToParent`**: a projectile's flight, else the unit's heading. The owner is taken as the entity the effect is placed at |
+| Speed | `ParticleMinSpeed` plus a draw × the effect's scale. **Falls by `Inertia × dt × 0.001`, and stops at 0** |
+| Position | Starts at radius `(min + draw) / 2` along the direction, plus `ParticleStartX × 0.1` and an area offset. Moves by `speed × direction × dt × 0.0001` |
+| Height | `ParticleStartZ × 0.1 + (vz + g × t / 2) × t × 0.001`, with `vz = VelocityZ × 0.1` and `g = ParticleGravity × 0.0001` |
+| Floor | **Only `NoBounce` rows have one, at 0: others fall through.** The name misleads, and this is as read. Landing multiplies speed and height velocity by 0.65, or stops all with `StopOnBounce`, and restarts the height clock |
+| Size | `(1 + RandomScale draw) × 0.01 × scale × (StartScale + age × (EndScale − StartScale) / life)` |
+| Opacity | `age / FadeInDuration`, times the share left of `FadeOutDuration` at the end of life |
+| Turn | `RotateToDirection`: the direction, plus `RotateSpeed × 0.01` degrees per step |
+| Frame | `LoopParticleClip`: its own rate, looping. `PlayParticleClipOnce`: its own rate, held. **Otherwise spread over the particle's life** |
+| Step | With `Inertia`, fixed 16 ms steps with the remainder carried, three a tick. Without it, one 50 ms step (W-16, W-13's delta) |
+
+A first emitter frame label also makes the clip play; that label's string is not in the capture's static data, so it is a gap. Between ticks a particle tweens as an entity does, and its clip frame holds.
+
+## What was run
+
+All on software GL (llvmpipe), on this machine, with Gradle `--no-daemon`, one at a time.
+
+| Check | Result | Tag |
+|---|---|---|
+| Battle with the plugin against the battle alone | Equal on every tick of `roster-battle`, `archer-duel` and all 25 sweep replays, for both views where run | Known |
+| What the hashes changed for | With every effect sprite taken out, the scene text of `archer-duel` and `roster-battle` hashes to `main`'s values exactly: nothing but effects changed | Known |
+| Scene hashes | Set, then held in fresh JVMs: `archer-duel`, `roster-battle`, and the sweep. Last verified on `b51e06a` in fresh JVMs, with the battle with the plugin equal to the battle alone on every tick; the proof is `data/crv-effects/proof-b51e06a-fresh-jvm.log` in the operator's data (not in the repo), and replaces the earlier proof for `7ae96d3` | Known |
+| Bake | A second bake gave all 91 outputs identical. A changed lock was refused with nothing written | Known |
+| Bake reach | 338 rows, 637 effects, 882 emitters, 45 `.sc` files, 265 MB, no reference unresolved | Known |
+| Effects on screen in the sweep | 429 of 637, by effect name | Known |
+| Rows with a column whose effect showed, by column | `SpawnEffect` 107 of 107 characters and 11 of 11 buildings. `DeathEffect` 153 of 155 and 23 of 24. `DamageEffect` 41 of 53 and 3 of 3, `DamageEffectSpecial` 2 of 3. `TrailEffect` 71 of 71. `HitEffect` 78 of 86. Projectile `DeathEffect` 4 of 4. `MoveEffect` 26 of 26. `ContinuousEffect` 18 of 18. `ProjectileEffect` 19 of 22 and 4 of 4. `AttackStartEffect` 2 of 2 and 0 of 2. Area `OneShot` 16 of 18, `Looping` 9 of 11, `Scaled` 15 of 22. Buffs: `Effect` 7 of 7, `ContinuousEffect` 5 of 10, `TopEffect` 1 of 1, `DeathEffectOverride` 1 of 1, and `PreContinuousEffect` 0 of 5, since no replay snares | Known, and loose: effects shared between rows count for each. Of the 48 effects used only as a hit's, 38 showed |
+| Stand-ins | `Zap`, `LighningSpell`, `DarkMagicAOE` and `Vines_AeO` are not among the sweep's. 31 area effect and 5 projectile rows still are; `coverage.tsv` from `rosterSweep` lists them | Known for this sweep; why each of the four went was not checked row by row |
+| Looked at by eye | Ten ticks of `roster-battle`, with the HUD: `moments.png`, rendered before the review fixes. Nothing compared with the game | Known |
+
+The pixel hash is reported, not held, as W-20's gate 3 says.
+
+## Limits
+
+- Code is 16.402.20 throughout: a strong guide for 16.635, not proof. The data fields it reads all exist on this build.
+- `.sc` checks show exports exist, not that they look right. Colours come from the files; the ones here were looked at by eye only.
+- Sort order inside a paint group is firing order, W-16's G1.

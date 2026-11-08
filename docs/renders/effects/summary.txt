@@ -1,0 +1,6 @@
+ticks 0..1400, 10 refreshes, 720x1280
+battle with the plugin = battle alone, every tick
+scenes sha256 133f6ab217a3196c86453623521672c9f64caea834873dea63b6eb072d29db6c
+pixels sha256 e3963e6a86a0f61e0ea1f095f2e8a2787495407841ad9b328c775014ed141f80
+GL llvmpipe (LLVM 21.1.8, 256 bits)
+from before the review fixes: these hashes are not traces/roster-battle.scenes.sha256

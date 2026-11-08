@@ -1,0 +1,195 @@
+package crforgerender;
+
+import crforgerender.effects.ClipFacts;
+import crforgerender.effects.EffectTable;
+import crforgerender.effects.Effects;
+import crforgerender.effects.Part;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
+import org.crforge.presentation.EntityFrame;
+import org.crforge.presentation.EntityKind;
+import org.crforge.presentation.TickFrame;
+
+/**
+ * Where the effects package meets the scene: gives it ticks, tells it what only clip progress shows
+ * (W-05: footsteps and wind-up), and paints what it returns.
+ */
+final class EffectsHook implements Scene.Overlay, ClipFacts {
+
+  /** W-16's scene layers, lowest first: the order within a scene's paint group. */
+  private static final List<String> LAYERS =
+      List.of(
+          "Background1", "Background2", "Background3", "Base", "Shadow", "ShadowGameObjects", "Reflection",
+          "IllegalPlace", "Ground", "GroundAbility", "Object", "Above", "HealthBars", "Overlay");
+
+  private final EffectTable table;
+
+  private final Roster roster;
+
+  private final ArtLibrary library;
+
+  private final Scene.Units units;
+
+  private final Effects effects;
+
+  private final Map<String, int[]> facts = new HashMap<>();
+
+  private final Map<Integer, Scene.Sprite> poses = new HashMap<>();
+
+  EffectsHook(EffectTable table, Roster roster, ArtLibrary library, Scene.Units units) {
+    this.table = table;
+    this.roster = roster;
+    this.library = library;
+    this.units = units;
+    effects = new Effects(table, this, this::lift);
+  }
+
+  /**
+   * How far above the ground an entity's body shows, as the scene draws it: a projectile, with art or
+   * as a stand-in, at its height through the projection (main's projectile pose), at the tick, since
+   * effects step on the tick clock; a flyer by its row; a stand-in otherwise on the ground. The
+   * Bowler's bounce above its height is not followed (docs/parity/effects.md, effect-lift).
+   */
+  private int lift(EntityFrame entity) {
+    if (entity.kind() == EntityKind.PROJECTILE) {
+      return Projection.lift(entity.height());
+    }
+    return units.hasArt(entity) ? units.lift(entity) : 0;
+  }
+
+  /** Takes a tick, after the units have. */
+  void tick(TickFrame frame, int viewBottomSide) {
+    effects.tick(frame, viewBottomSide);
+    Map<Integer, Scene.Sprite> nowPoses = new HashMap<>();
+    for (EntityFrame entity : frame.entities()) {
+      if (entity.kind() != EntityKind.TROOP && entity.kind() != EntityKind.BUILDING) {
+        continue;
+      }
+      EffectTable.Row row = entityRow(entity);
+      if (row == null
+          || !row.columns().containsKey("MoveEffect") && !row.columns().containsKey("AttackStartEffect")) {
+        continue;
+      }
+      Scene.Sprite pose = units.pose(entity, frame.tick());
+      if (pose == null) {
+        continue;
+      }
+      nowPoses.put(entity.id(), pose);
+      moments(entity, row, pose, poses.get(entity.id()));
+    }
+    poses.clear();
+    poses.putAll(nowPoses);
+  }
+
+  /** Takes a change of view with no tick told, after the units have. */
+  void flipView(int viewBottomSide) {
+    effects.flipView(viewBottomSide);
+  }
+
+  private void moments(EntityFrame entity, EffectTable.Row row, Scene.Sprite pose, Scene.Sprite last) {
+    ScArt.Clip clip = library.art(pose.sc()).export(pose.clip());
+    if (clip == null) {
+      return;
+    }
+    if (pose.clip().contains("_run")) {
+      if (!row.loopMove()
+          && last != null
+          && last.clip().contains("_run")
+          && pose.timeMs() == last.timeMs() + ClipClock.TICK_MS) {
+        int from = ClipClock.loopFrame(last.timeMs() / ClipClock.TICK_MS, clip.fps(), clip.frameCount());
+        footsteps(entity, clip, from, pose.frame());
+      }
+    } else if (pose.clip().contains("_attack")) {
+      attack(entity, pose, clip);
+    }
+  }
+
+  /** A footstep fires as the walk passes either label (W-05), within one run of its clip's clock. */
+  private void footsteps(EntityFrame entity, ScArt.Clip clip, int from, int to) {
+    for (String label : new String[] {"action_frame1", "action_frame2"}) {
+      int at = clip.label(label);
+      if (at >= 0 && passed(from, to, at)) {
+        effects.fire("MoveEffect", entity);
+      }
+    }
+  }
+
+  /** Whether a looping clip going from a frame to another passed one, the last excluded. */
+  static boolean passed(int from, int to, int at) {
+    if (from == to) {
+      return false;
+    }
+    return from < to ? from < at && at <= to : at > from || at <= to;
+  }
+
+  /**
+   * The wind-up fires as the attack rule enters its stretch (W-05), and on an attack's first tick if
+   * its timer is already in it, as no tick of the attack came before. Strikes are the battle's.
+   */
+  private void attack(EntityFrame entity, Scene.Sprite pose, ScArt.Clip clip) {
+    Roster.Row row = roster.row(entity.name());
+    int label = clip.label("action_frame");
+    label = label >= 0 ? label : clip.label("action_frame1");
+    if (row == null || row.hitSpeedMs() <= 0 || label <= 0) {
+      return;
+    }
+    int period = row.hitSpeedMs();
+    int inState = pose.timeMs() / ClipClock.TICK_MS;
+    int timer = Scene.Units.attackTimerMs(row.loadTimeMs(), inState);
+    int window = Math.min(period, clip.durationMs());
+    int lead = Math.max(1, window * label / clip.frameCount());
+    int start = period - lead;
+    int was = timer - ClipClock.TICK_MS;
+    if (timer % period >= start
+        && (inState == 0 || was % period < start || was / period < timer / period)) {
+      effects.fire("AttackStartEffect", entity);
+    }
+  }
+
+  private EffectTable.Row entityRow(EntityFrame entity) {
+    EffectTable.Row row = table.row(entity.name(), "CHARACTER");
+    return row != null ? row : table.row(entity.name(), "BUILDING");
+  }
+
+  @Override
+  public void paint(float alpha, int bottomSide, BiConsumer<String, Scene.Sprite> add) {
+    List<Part> parts = new ArrayList<>(effects.parts(alpha, bottomSide));
+    parts.sort(Comparator.comparingInt(part -> LAYERS.indexOf(part.layer())));
+    for (Part part : parts) {
+      add.accept(
+          part.layer(),
+          new Scene.Sprite(
+              part.id(), part.side(), part.source(), part.sc(), part.clip(), part.frame(), false, part.x(), part.y(),
+              part.lift(), part.scale() * Scene.Units.GAME_UNITS_PER_CLIP_UNIT, part.angle(), part.timeMs(),
+              part.alpha(), false));
+    }
+  }
+
+  @Override
+  public boolean drawsArea(EntityFrame entity) {
+    return effects.drawsArea(entity);
+  }
+
+  private int[] fact(String sc, String export) {
+    return facts.computeIfAbsent(
+        sc + "/" + export,
+        key -> {
+          ScArt.Clip clip = library.art(sc).export(export);
+          return clip == null ? new int[] {1, 0} : new int[] {Math.max(1, clip.frameCount()), clip.fps()};
+        });
+  }
+
+  @Override
+  public int frames(String sc, String export) {
+    return fact(sc, export)[0];
+  }
+
+  @Override
+  public int fps(String sc, String export) {
+    return fact(sc, export)[1];
+  }
+}

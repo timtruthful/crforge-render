@@ -30,7 +30,7 @@ docs/renders/        rendered output of a run, for looking at
 plugin/              the renderer plugin (ServiceLoader, libGDX)
 harness/             plays a replay through crforge's real host, offscreen, to PNG
 traces/              the fixed replays, and the hashes their scenes must keep
-tools/bake/          bakes the 2D roster's art and the HUD from the raw package, against locks
+tools/bake/          bakes the 2D roster's art, the HUD and the effects from the raw package, against locks
 tools/render/        makes the viewable artifacts from harness runs
 run.sh               one command to watch the build in a window
 assets-src/          local-only, git-ignored game assets
@@ -50,7 +50,7 @@ The script checks for JDK 21, the fork, the baked art (it bakes from `assets-src
 
 The rest of this section is the individual steps.
 
-Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `b2c663a9` or later, at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
+Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `e7eecc41` or later, at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
 
 ```
 ./gradlew :plugin:test                 # no game data or display needed
@@ -61,8 +61,10 @@ Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `b2c663a9` or la
 ./gradlew :harness:runWindow           # crforge's replay viewer, drawn by the plugin
 python3 -I tools/render/make_artifacts.py <dir> <artifacts dir>
 python3 -I tools/render/make_roster_artifacts.py ...        # see its usage line
+python3 -I tools/render/make_effects_artifacts.py ...       # see its usage line
 python3 -I tools/bake/test_bake_roster.py                   # the bake's row rules; no Gradle task runs it
 python3 -I tools/bake/test_bake_hud.py                      # the HUD bake's font and bar rules; no Gradle task runs it
+python3 -I tools/bake/test_bake_effects.py                  # the effects bake's rules; no Gradle task runs it
 ```
 
 All but the first need more:

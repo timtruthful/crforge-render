@@ -1,5 +1,6 @@
 package crforgerender;
 
+import crforgerender.effects.EffectTable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -41,6 +42,10 @@ interface ArtLibrary {
     /** The HUD bake's tables. */
     static HudData hud() {
       return HudData.parse(new String(resource(ROOT + "hud.json"), StandardCharsets.UTF_8));
+    }
+
+    static EffectTable effects() {
+      return EffectTable.parse(new String(resource(ROOT + "effects.json"), StandardCharsets.UTF_8));
     }
 
     @Override

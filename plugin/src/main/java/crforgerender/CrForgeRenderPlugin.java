@@ -1,5 +1,6 @@
 package crforgerender;
 
+import crforgerender.effects.EffectTable;
 import java.util.function.Consumer;
 import java.util.function.IntPredicate;
 import org.crforge.presentation.BattleStart;
@@ -30,6 +31,10 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   private final IntPredicate paintTick;
 
   private Roster roster;
+
+  private EffectTable effectTable;
+
+  private EffectsHook effects;
 
   private final ArtLibrary library = new ArtLibrary.Baked();
 
@@ -94,11 +99,13 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       // No art, no plugin: this throws to the host, which goes back to the built-in visualizer.
       roster = ArtLibrary.Baked.roster();
       hudData = ArtLibrary.Baked.hud();
+      effectTable = ArtLibrary.Baked.effects();
     }
     this.battle = battle;
     units = new Scene.Units(roster, library);
     huds = new Hud.Tracker();
     hud = null;
+    effects = new EffectsHook(effectTable, roster, library, units);
     previous = null;
     latest = null;
   }
@@ -108,6 +115,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     previous = latest;
     latest = frame;
     units.tick(frame, viewBottomSide);
+    effects.tick(frame, viewBottomSide);
     hud = huds.of(frame, viewBottomSide);
     clock.ticked();
   }
@@ -116,13 +124,14 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   public void present(PresentContext context) {
     if (latest != null && context.bottomSide() != viewBottomSide) {
       units.flipView(context.bottomSide());
+      effects.flipView(context.bottomSide());
       hud = huds.of(latest, context.bottomSide());
     }
     viewBottomSide = context.bottomSide();
     if (latest == null) {
       return;
     }
-    Scene scene = Scene.of(previous, latest, clock.alpha(), units, context.bottomSide());
+    Scene scene = Scene.of(previous, latest, clock.alpha(), units, context.bottomSide(), effects);
     if (sceneListener != null) {
       sceneListener.accept(hud == null ? scene.text() : scene.text() + hud.text());
     }

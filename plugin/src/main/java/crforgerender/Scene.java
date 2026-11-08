@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
+import java.util.function.BiConsumer;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
@@ -105,6 +106,14 @@ final class Scene {
       int timeMs,
       float alpha,
       boolean syncChildren) {}
+
+  /** What paints over the entities: the effects (crforgerender.effects), by scene layer. */
+  interface Overlay {
+    void paint(float alpha, int bottomSide, BiConsumer<String, Sprite> add);
+
+    /** Whether it draws an entity that has no art of its own, so that it needs no stand-in. */
+    boolean drawsArea(EntityFrame entity);
+  }
 
   /** One item to paint: exactly one of the fields is set. */
   record Item(Sprite sprite, Placeholder placeholder, Bar bar, Silhouette silhouette) {}
@@ -345,6 +354,16 @@ final class Scene {
       for (Roster.EffectParts parts : row.effects()) {
         effect(row, parts, unit, entity, tick, x, y, paint);
       }
+    }
+
+    /** The body an entity shows at a tick, or null: what clip-driven moments read. */
+    Sprite pose(EntityFrame entity, int tick) {
+      Roster.Row row = row(entity);
+      Unit unit = units.get(entity.id());
+      if (row == null || unit == null || !row.hasOwnArt()) {
+        return null;
+      }
+      return body(row, unit, entity, tick, entity.x(), entity.y(), null, 1f);
     }
 
     /** A projectile's shadow: on the ground under it, at its own size, turned with the art. */
@@ -633,6 +652,12 @@ final class Scene {
    * @return the scene
    */
   static Scene of(TickFrame previous, TickFrame latest, float alpha, Units units, int bottomSide) {
+    return of(previous, latest, alpha, units, bottomSide, null);
+  }
+
+  /** As the other, with what paints over the entities, or null for nothing. */
+  static Scene of(
+      TickFrame previous, TickFrame latest, float alpha, Units units, int bottomSide, Overlay overlay) {
     Map<Integer, EntityFrame> before = new TreeMap<>();
     if (previous != null) {
       for (EntityFrame entity : previous.entities()) {
@@ -667,6 +692,9 @@ final class Scene {
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE && entity.kind() != EntityKind.AREA_EFFECT) {
           paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, entity.hitPoints(), entity.maxHitPoints()), null));
         }
+        if (overlay != null && overlay.drawsArea(entity)) {
+          continue;
+        }
         paint.groups
             .get(entity.kind() == EntityKind.AREA_EFFECT ? GROUND : OBJECT)
             .add(
@@ -688,6 +716,9 @@ final class Scene {
                     null,
                     null));
       }
+    }
+    if (overlay != null) {
+      overlay.paint(alpha, bottomSide, (layer, sprite) -> paint.add(Units.group(layer), sprite));
     }
     List<Item> items = new ArrayList<>();
     paint.groups.forEach(items::addAll);
