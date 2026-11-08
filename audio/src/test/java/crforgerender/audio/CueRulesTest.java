@@ -1,0 +1,377 @@
+package crforgerender.audio;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.StringReader;
+import java.util.ArrayList;
+import java.util.List;
+import org.crforge.presentation.CardFrame;
+import org.crforge.presentation.DeathCause;
+import org.crforge.presentation.DeathFrame;
+import org.crforge.presentation.EntityFrame;
+import org.crforge.presentation.EntityKind;
+import org.crforge.presentation.EntityState;
+import org.crforge.presentation.SideFrame;
+import org.crforge.presentation.StrikeFrame;
+import org.crforge.presentation.TickFrame;
+import org.junit.jupiter.api.Test;
+
+class CueRulesTest {
+
+  /** The Archer's and Pekka's real numbers (W-05), and a small sound table. */
+  private static final String MANIFEST =
+      String.join(
+          "\n",
+          "version\ttest",
+          "row\tArcher\tCHARACTER\t900\t400\t1000\t24,14,24\t16,5,13,24\t0\tArcherArrow",
+          "row\tPekka\tCHARACTER\t1800\t1300\t1000\t21,12,24\t-\t0\t-",
+          "row\tMusketeer\tCHARACTER\t1000\t300\t1000\t30,14,30\t-\t0\tArcherArrow",
+          "row\tLooper\tCHARACTER\t900\t400\t1000\t-\t16,5,13,24\t1\t-",
+          "moment\tArcher\tProjectileEffect\t0\t0\tb/shot_archer",
+          "moment\tMusketeer\tProjectileEffect\t0\t0\tb/shot_musketeer",
+          "moment\tArcherArrow\tProjectileImpact\t0\t0\tb/impact",
+          "moment\tArcherArrow\tProjectileImpact\t1\t0\tb/impact",
+          "moment\tPekka\tDamageEffect\t0\t0\tb/hit",
+          "moment\tPekka\tDamageEffectSpecial\t0\t0\tb/hit_special",
+          "moment\tMusketeer\tDamageEffect\t0\t0\tb/hit",
+          "moment\tArcher\tDeathEffect\t0\t0\tb/die",
+          "moment\tArcher\tDeathEffect\t1\t0\tb/die_enemy",
+          "moment\tArcher\tSpawnEffect\t0\t0\tb/deploy",
+          "moment\tArcher\tSpawnEffect\t1\t0\tb/deploy_enemy",
+          "moment\tArcher\tSpawnEffect\t0\t120\tb/late",
+          "moment\tArcher\tAttackStartEffect\t0\t0\tb/start",
+          "moment\tArcher\tAttackStartEffect\t1\t0\tb/start",
+          "moment\tMusketeer\tAttackStartEffect\t0\t0\tb/start",
+          "moment\tPekka\tAttackStartEffect\t0\t0\tb/start",
+          "moment\tArcher\tMoveEffect\t0\t0\tb/step",
+          "moment\tLooper\tMoveEffect\t0\t0\tb/step",
+          "global\twarn:60\tb/w60",
+          "global\twarn:10\tb/w10",
+          "global\tmusic:180\tb/m180",
+          "global\tmusic:60\tb/m60",
+          "global\tmusic:30\tb/m30",
+          "global\tstar:player\tb/star_p",
+          "global\tstar:enemy\tb/star_e",
+          "global\tend_horn\tb/horn",
+          "global\textra_time\tb/extra",
+          "global\tmusic:extra_time\tb/mx",
+          event("b/deploy"),
+          event("b/deploy_enemy"),
+          event("b/late"),
+          event("b/start"),
+          event("b/step"),
+          event("b/w60"),
+          event("b/w10"),
+          event("b/m180"),
+          event("b/m60"),
+          event("b/m30"),
+          event("b/star_p"),
+          event("b/star_e"),
+          event("b/horn"),
+          event("b/extra"),
+          event("b/mx"),
+          event("b/shot_archer"),
+          event("b/shot_musketeer"),
+          event("b/impact"),
+          event("b/hit"),
+          event("b/hit_special"),
+          event("b/die"),
+          event("b/die_enemy"));
+
+  private static String event(String key) {
+    return "event\t" + key + "\t0\tevent:/" + key + "\nchoice\t" + key + "\t0\t0\t100\t100\t-6\t0\ts/" + key + ".wav\t1\t48000\t100";
+  }
+
+  private static AudioManifest manifest() throws IOException {
+    return AudioManifest.read(new StringReader(MANIFEST));
+  }
+
+  private static EntityFrame unit(int id, int side, String name, EntityState state) {
+    return new EntityFrame(
+        id, EntityKind.TROOP, side, name, 0, 0, 0, 1, 1, 0, 0, false, false, state, false, false, false,
+        0, 0, 0, 0, 0, 0, 0);
+  }
+
+  private static EntityFrame at(int id, EntityKind kind, int side, String name, int x, int y, EntityState state) {
+    return new EntityFrame(
+        id, kind, side, name, x, y, 0, 1, 1, 0, 0, false, false, state, false, false, false, 0, 0, 0, 0, 0,
+        0, 0);
+  }
+
+  private static TickFrame told(int tick, List<DeathFrame> deaths, List<StrikeFrame> strikes, EntityFrame... units) {
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(units), false, 1, List.of(side(0, 0), side(1, 0)), 0, 100000, 0, 0,
+        0, deaths, strikes);
+  }
+
+  private static SideFrame side(int number, int crowns) {
+    return new SideFrame(number, 0, 0, crowns, List.of(), CardFrame.NONE, List.of(), 0);
+  }
+
+  private static TickFrame frame(int tick, int leftMs, boolean overtime, boolean ended, int crowns0, int crowns1, EntityFrame... units) {
+    return new TickFrame(
+        tick, tick * 50, ended, -1, List.of(units), overtime, 1, List.of(side(0, crowns0), side(1, crowns1)),
+        overtime ? 1 : 0, leftMs, 0, 0, 0);
+  }
+
+  private static List<String> events(List<Cue> cues) {
+    return cues.stream().map(Cue::event).toList();
+  }
+
+  @Test
+  void aUnitSoundsOnItsFirstTickOnlyAndALaterComponentWaits() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(frame(9, 100050, false, false, 0, 0));
+    EntityFrame archer = unit(7, 0, "Archer", EntityState.DEPLOYING);
+    List<Cue> first = rules.tick(frame(10, 100000, false, false, 0, 0, archer));
+    assertThat(events(first)).contains("b/deploy");
+    assertThat(events(first)).doesNotContain("b/late");
+    assertThat(events(rules.tick(frame(11, 99950, false, false, 0, 0, archer)))).isEmpty();
+    assertThat(events(rules.tick(frame(12, 99900, false, false, 0, 0, archer)))).isEmpty();
+    // 120 ms on a 50 ms clock starts on the third tick after, the first at or past it.
+    List<Cue> late = rules.tick(frame(13, 99850, false, false, 0, 0, archer));
+    assertThat(events(late)).containsExactly("b/late");
+    assertThat(late.get(0).tick()).isEqualTo(13);
+  }
+
+  @Test
+  void theEnemySideTakesTheEffectsEnemyVersion() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(frame(0, 100000, false, false, 0, 0));
+    List<Cue> cues = rules.tick(frame(1, 99950, false, false, 0, 0, unit(1, 1, "Archer", EntityState.DEPLOYING)));
+    assertThat(events(cues)).contains("b/deploy_enemy");
+    assertThat(events(cues)).doesNotContain("b/deploy");
+  }
+
+  @Test
+  void theLeadsAreThoseOfW05() throws IOException {
+    AudioManifest manifest = manifest();
+    assertThat(CueRules.lead(manifest.row("Archer"))).isEqualTo(525);
+    assertThat(CueRules.lead(manifest.row("Pekka"))).isEqualTo(500);
+    assertThat(CueRules.lead(manifest.row("Musketeer"))).isEqualTo(466);
+  }
+
+  @Test
+  void anAttackWindsUpOnceACycleWhereTheTimerReachesTheLead() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    // A Musketeer's timer starts at 300, and the wind-up begins at 534: the fifth tick of attacking.
+    List<Integer> ticks = new ArrayList<>();
+    EntityFrame musketeer = unit(1, 0, "Musketeer", EntityState.ATTACKING);
+    for (int t = 0; t < 60; t++) {
+      for (Cue cue : rules.tick(frame(t, 100000, false, false, 0, 0, musketeer))) {
+        if (cue.event().equals("b/start")) {
+          ticks.add(cue.tick());
+        }
+      }
+    }
+    assertThat(ticks).containsExactly(5, 25, 45);
+  }
+
+  @Test
+  void anAttackThatStartsPastTheLeadWindsUpAtOnce() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(frame(0, 100000, false, false, 0, 0));
+    EntityFrame archer = unit(1, 0, "Archer", EntityState.ATTACKING);
+    assertThat(events(rules.tick(frame(1, 100000, false, false, 0, 0, archer)))).contains("b/start");
+  }
+
+  @Test
+  void aBattleToldAgainFromTheTickShownSoundsNoDeployOrWindUpForWhatIsAlreadyThere() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(frame(0, 100000, false, false, 0, 0));
+    EntityFrame archer = unit(7, 0, "Archer", EntityState.ATTACKING);
+    EntityFrame enemy = unit(8, 1, "Archer", EntityState.DEPLOYING);
+    rules.tick(frame(1, 99950, false, false, 0, 0, archer, enemy));
+    // A step back: the host starts the battle at the tick shown and tells that one tick.
+    rules.reset();
+    assertThat(events(rules.tick(frame(400, 80000, false, false, 0, 0, archer, enemy))))
+        .doesNotContain("b/deploy", "b/deploy_enemy", "b/start");
+    EntityFrame newcomer = unit(9, 0, "Archer", EntityState.DEPLOYING);
+    assertThat(events(rules.tick(frame(401, 79950, false, false, 0, 0, archer, enemy, newcomer))))
+        .containsExactly("b/deploy");
+  }
+
+  @Test
+  void leavingTheStateStartsTheTimerAgain() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    EntityFrame attacking = unit(1, 0, "Archer", EntityState.ATTACKING);
+    rules.tick(frame(0, 100000, false, false, 0, 0, attacking));
+    rules.tick(frame(1, 100000, false, false, 0, 0, unit(1, 0, "Archer", EntityState.STANDING)));
+    assertThat(events(rules.tick(frame(2, 100000, false, false, 0, 0, attacking)))).contains("b/start");
+  }
+
+  @Test
+  void aRunClipStepsOnItsTwoLabels() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    EntityFrame archer = unit(1, 0, "Archer", EntityState.MOVING);
+    List<Integer> ticks = new ArrayList<>();
+    for (int t = 0; t < 14; t++) {
+      for (Cue cue : rules.tick(frame(t, 100000, false, false, 0, 0, archer))) {
+        if (cue.event().equals("b/step")) {
+          ticks.add(cue.tick());
+        }
+      }
+    }
+    // 24 fps is 1.2 frames a tick: frame 5 at tick 5 (6.0 passes it at 5), frame 13 at tick 11.
+    assertThat(ticks).containsExactly(5, 11);
+  }
+
+  @Test
+  void aLoopingMoveEffectFiresNoSteps() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    EntityFrame looper = unit(1, 0, "Looper", EntityState.MOVING);
+    for (int t = 0; t < 30; t++) {
+      assertThat(events(rules.tick(frame(t, 100000, false, false, 0, 0, looper)))).doesNotContain("b/step");
+    }
+  }
+
+  @Test
+  void aCrownPlaysTheStarOfItsSide() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(frame(0, 100000, false, false, 0, 0));
+    assertThat(events(rules.tick(frame(1, 100000, false, false, 1, 0)))).containsExactly("b/star_p");
+    assertThat(events(rules.tick(frame(2, 100000, false, false, 1, 2)))).containsExactly("b/star_e", "b/star_e");
+    assertThat(events(rules.tick(frame(3, 100000, false, false, 1, 2)))).isEmpty();
+  }
+
+  @Test
+  void theClockWarnsOnACrossingAndNotOnAStartPastIt() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(frame(0, 60000, false, false, 0, 0));
+    assertThat(events(rules.tick(frame(1, 59950, false, false, 0, 0)))).isEmpty();
+    rules = new CueRules(manifest());
+    rules.tick(frame(0, 60050, false, false, 0, 0));
+    assertThat(events(rules.tick(frame(1, 60000, false, false, 0, 0)))).contains("b/w60");
+    assertThat(events(rules.tick(frame(2, 59950, false, false, 0, 0)))).isEmpty();
+  }
+
+  @Test
+  void theMusicFollowsTheClock() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    List<Cue> start = rules.tick(frame(0, 180000, false, false, 0, 0));
+    assertThat(events(start)).containsExactly("b/m180");
+    assertThat(start.get(0).kind()).isEqualTo(Cue.Kind.MUSIC);
+    assertThat(events(rules.tick(frame(1, 100000, false, false, 0, 0)))).isEmpty();
+    assertThat(events(rules.tick(frame(2, 60000, false, false, 0, 0)))).containsExactly("b/w60", "b/m60");
+    assertThat(events(rules.tick(frame(3, 30000, false, false, 0, 0)))).containsExactly("b/m30");
+  }
+
+  @Test
+  void overtimeAndTheEndHaveTheirSounds() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(frame(0, 180000, false, false, 0, 0));
+    assertThat(events(rules.tick(frame(1, 120000, true, false, 0, 0)))).containsExactly("b/extra", "b/mx");
+    List<Cue> end = rules.tick(frame(2, 110000, true, true, 0, 0));
+    assertThat(events(end)).containsExactly("b/horn", "-");
+    assertThat(end.get(1).kind()).isEqualTo(Cue.Kind.MUSIC_STOP);
+    assertThat(events(rules.tick(frame(3, 110000, true, true, 0, 0)))).isEmpty();
+  }
+
+  @Test
+  void aBattleToldFirstInOvertimePlaysItsMusicAndNoJingle() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    List<Cue> cues = rules.tick(frame(400, 50000, true, false, 0, 0));
+    assertThat(events(cues)).containsExactly("b/mx");
+    assertThat(cues.get(0).kind()).isEqualTo(Cue.Kind.MUSIC);
+  }
+
+  @Test
+  void aBattleToldFirstOnceEndedStopsTheMusicWithNoHorn() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    List<Cue> cues = rules.tick(frame(640, 0, true, true, 1, 0));
+    assertThat(events(cues)).containsExactly("-");
+    assertThat(cues.get(0).kind()).isEqualTo(Cue.Kind.MUSIC_STOP);
+  }
+
+  @Test
+  void aNewProjectileSoundsItsNearestSourceRowAttackersFirst() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    EntityFrame archer = at(1, EntityKind.TROOP, 0, "Archer", 100, 0, EntityState.STANDING);
+    EntityFrame musketeer = at(2, EntityKind.TROOP, 0, "Musketeer", 900, 0, EntityState.ATTACKING);
+    EntityFrame foe = at(3, EntityKind.TROOP, 1, "Archer", 0, 0, EntityState.ATTACKING);
+    rules.tick(told(0, List.of(), List.of(), archer, musketeer, foe));
+    EntityFrame arrow = at(9, EntityKind.PROJECTILE, 0, "ArcherArrow", 120, 0, EntityState.STANDING);
+    // The Archer is nearer, but the Musketeer attacks; the enemy Archer is on the other side.
+    assertThat(events(rules.tick(told(1, List.of(), List.of(), archer, musketeer, foe, arrow))))
+        .containsExactly("b/shot_musketeer");
+    assertThat(events(rules.tick(told(2, List.of(), List.of(), archer, musketeer, foe, arrow)))).isEmpty();
+  }
+
+  @Test
+  void aProjectileSoundsItsImpactAsItLeavesAndNotOnTheFirstTickTold() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    EntityFrame arrow = at(9, EntityKind.PROJECTILE, 1, "ArcherArrow", 0, 0, EntityState.STANDING);
+    assertThat(events(rules.tick(told(0, List.of(), List.of(), arrow)))).doesNotContain("b/impact");
+    List<Cue> gone = rules.tick(told(1, List.of(), List.of()));
+    assertThat(events(gone)).containsExactly("b/impact");
+    assertThat(gone.get(0).entity()).isEqualTo(9);
+    assertThat(events(rules.tick(told(2, List.of(), List.of())))).isEmpty();
+  }
+
+  @Test
+  void aStrikeSoundsTheAttackersDamageEffectAndASpecialOneWhereTheRowHasIt() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    EntityFrame pekka = at(1, EntityKind.TROOP, 0, "Pekka", 0, 0, EntityState.ATTACKING);
+    EntityFrame musketeer = at(2, EntityKind.TROOP, 0, "Musketeer", 0, 0, EntityState.ATTACKING);
+    rules.tick(told(0, List.of(), List.of(), pekka, musketeer));
+    List<Cue> cues =
+        rules.tick(
+            told(
+                1,
+                List.of(),
+                List.of(new StrikeFrame(1, 5, false), new StrikeFrame(1, 6, true), new StrikeFrame(2, 5, true)),
+                pekka,
+                musketeer));
+    assertThat(events(cues)).containsExactly("b/hit", "b/hit_special", "b/hit");
+    assertThat(cues.get(1).entity()).isEqualTo(6);
+  }
+
+  @Test
+  void aDeathSoundsItsRowsDeathEffectForItsSide() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(told(0, List.of(), List.of()));
+    List<Cue> cues =
+        rules.tick(
+            told(
+                1,
+                List.of(
+                    new DeathFrame(4, "Archer", 0, 0, 0, DeathCause.KILLED),
+                    new DeathFrame(5, "Archer", 1, 0, 0, DeathCause.DECAY),
+                    new DeathFrame(6, "Pekka", 1, 0, 0, DeathCause.KILLED)),
+                List.of()));
+    assertThat(events(cues)).containsExactly("b/die", "b/die_enemy");
+  }
+
+  @Test
+  void aChoiceDependsOnWhatItIsForAndNothingElse() {
+    assertThat(CueRules.draw(5, 7, "b/x", 0)).isEqualTo(CueRules.draw(5, 7, "b/x", 0));
+    assertThat(CueRules.draw(5, 7, "b/x", 0)).isNotEqualTo(CueRules.draw(6, 7, "b/x", 0));
+    List<AudioManifest.Choice> choices =
+        List.of(
+            new AudioManifest.Choice(25, 0, 0, "a", 1, 48000, 1),
+            new AudioManifest.Choice(75, 0, 0, "b", 1, 48000, 1));
+    assertThat(CueRules.pick(choices, 0.2).file()).isEqualTo("a");
+    assertThat(CueRules.pick(choices, 0.25).file()).isEqualTo("b");
+    assertThat(CueRules.pick(choices, 0.99).file()).isEqualTo("b");
+  }
+
+  @Test
+  void aRunGivesTheSameLogTwiceAndAfterAReset() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    String one = run(rules);
+    rules.reset();
+    assertThat(run(rules)).isEqualTo(one).isNotEmpty();
+    assertThat(run(new CueRules(manifest()))).isEqualTo(one);
+  }
+
+  private static String run(CueRules rules) {
+    CueLog log = new CueLog();
+    EntityFrame archer = unit(1, 0, "Archer", EntityState.MOVING);
+    EntityFrame enemy = unit(2, 1, "Archer", EntityState.ATTACKING);
+    for (int t = 0; t < 100; t++) {
+      rules.tick(frame(t, 180000 - t * 50, false, false, 0, t / 90, archer, enemy)).forEach(log::add);
+    }
+    return log.text();
+  }
+}

@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
     implementation(project(":plugin"))
+    implementation(project(":audio"))
     implementation("org.crforge:presentation-api:1.0-SNAPSHOT")
     implementation("org.crforge:core:1.0-SNAPSHOT")
     implementation("org.crforge:desktop:1.0-SNAPSHOT")
@@ -93,7 +94,8 @@ tasks.register<JavaExec>("rosterSheet") {
 }
 
 // Opens crforge's own replay viewer with the plugin on the classpath, in a window: the wall clock's
-// path, with crforge's screen as the host.
+// path, with crforge's screen as the host. Its sound is whatever `:audio:bake` has baked; with none,
+// the viewer is silent, so a sound bake that cannot run never stops it.
 tasks.register<JavaExec>("runWindow") {
     group = "application"
     description = "Plays traces/roster-battle.json in crforge's replay viewer, drawn by the plugin."
@@ -106,4 +108,32 @@ tasks.register<JavaExec>("runWindow") {
     environment("LIBGL_ALWAYS_SOFTWARE", "1")
     maxHeapSize = "768m"
     args("--replay", rootProject.file("traces/roster-battle.json").path)
+}
+
+// Plays every replay in traces/ with no window and no audio device, checks that the battle is
+// unchanged and that the cues match the committed logs. -Pcrforge.mixdown=<dir> also writes the mix.
+tasks.register<JavaExec>("audioReplay") {
+    group = "application"
+    description = "Holds each trace's sound cues to the committed logs (needs `:audio:bake`)."
+    dependsOn(":audio:bake")
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("crforgerender.harness.AudioReplay")
+    systemProperty("crforge.gameTables", gameTables)
+    if (project.hasProperty("crforge.updateGolden")) systemProperty("crforgerender.updateGolden", "true")
+    (findProperty("crforge.mixdown") as String?)?.let { systemProperty("crforgerender.mixdown", it) }
+    maxHeapSize = "768m"
+    args(rootProject.file("traces").path)
+}
+
+// Plays a trace's sound on the machine's audio device, with no picture: the path no gate covers.
+tasks.register<JavaExec>("audioDeviceCheck") {
+    group = "application"
+    description = "Runs the live audio path on a trace (needs an audio device and a display)."
+    dependsOn(":audio:bake")
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("crforgerender.harness.AudioDeviceCheck")
+    systemProperty("crforge.gameTables", gameTables)
+    environment("LIBGL_ALWAYS_SOFTWARE", "1")
+    maxHeapSize = "512m"
+    args(replay.path, (findProperty("crforge.lastTick") as String?) ?: "640")
 }

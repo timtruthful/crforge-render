@@ -1,0 +1,212 @@
+package crforgerender.audio;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * What the bake found (tools/audio/bake_audio.py): each row's clip timing and moment sounds, the
+ * match clock's sounds, and what each event plays. Tab-separated lines, read with no dependency.
+ */
+public final class AudioManifest {
+
+  /** Where the bake's output sits on the classpath. */
+  public static final String ROOT = "crforge-render-audio/16.635.3/";
+
+  /**
+   * A row's numbers. Clip fields are -1 when the row has no such clip. {@code projectile} is the
+   * row's `Projectile`, or null.
+   */
+  public record Row(
+      String name,
+      int hitSpeedMs,
+      int loadTimeMs,
+      int attackFrames,
+      int attackLabel,
+      int attackFps,
+      int runFrames,
+      int runLabel1,
+      int runLabel2,
+      int runFps,
+      boolean loopMove,
+      String projectile) {}
+
+  /** A sound a row's moment starts, for one viewing side, and how long after the moment. */
+  public record MomentSound(int side, int delayMs, String event) {}
+
+  /** One sample an instrument can play. */
+  public record Choice(
+      double weight, double gainDb, double semitones, String file, int channels, int rate, int frames) {}
+
+  /** An instrument on the event's timeline, at a sample offset at 48 kHz. */
+  public record Part(int start, int length, List<Choice> choices) {}
+
+  /** An event: its path, whether its timeline loops, and what it places. */
+  public record Event(String path, boolean loops, List<Part> parts) {}
+
+  private final String version;
+
+  private final Map<String, Row> rows;
+
+  private final Map<String, List<MomentSound>> moments;
+
+  private final Map<String, String> globals;
+
+  private final Map<String, Event> events;
+
+  private AudioManifest(
+      String version,
+      Map<String, Row> rows,
+      Map<String, List<MomentSound>> moments,
+      Map<String, String> globals,
+      Map<String, Event> events) {
+    this.version = version;
+    this.rows = rows;
+    this.moments = moments;
+    this.globals = globals;
+    this.events = events;
+  }
+
+  /** The baked manifest, or null when no bake has run. */
+  public static AudioManifest baked() throws IOException {
+    try (InputStream in =
+        AudioManifest.class.getClassLoader().getResourceAsStream(ROOT + "audio-manifest.tsv")) {
+      if (in == null) {
+        return null;
+      }
+      return read(new InputStreamReader(in, StandardCharsets.UTF_8));
+    }
+  }
+
+  /** Reads a manifest. */
+  public static AudioManifest read(Reader text) throws IOException {
+    String version = "";
+    Map<String, Row> rows = new HashMap<>();
+    Map<String, List<MomentSound>> moments = new HashMap<>();
+    Map<String, String> globals = new HashMap<>();
+    Map<String, String> paths = new HashMap<>();
+    Map<String, Boolean> loops = new HashMap<>();
+    Map<String, List<List<Object>>> parts = new HashMap<>();
+    try (BufferedReader lines = new BufferedReader(text)) {
+      String line;
+      while ((line = lines.readLine()) != null) {
+        String[] f = line.split("\t", -1);
+        switch (f[0]) {
+          case "version" -> version = f[1];
+          case "row" -> rows.put(f[1], row(f));
+          case "moment" ->
+              moments
+                  .computeIfAbsent(f[1] + "\t" + f[2], k -> new ArrayList<>())
+                  .add(new MomentSound(Integer.parseInt(f[3]), Integer.parseInt(f[4]), f[5]));
+          case "global" -> globals.put(f[1], f[2]);
+          case "event" -> {
+            loops.put(f[1], f[2].equals("1"));
+            paths.put(f[1], f[3]);
+            parts.put(f[1], new ArrayList<>());
+          }
+          case "choice" -> {
+            List<List<Object>> list = parts.get(f[1]);
+            int index = Integer.parseInt(f[2]);
+            if (index == list.size()) {
+              List<Object> part = new ArrayList<>();
+              part.add(Integer.parseInt(f[3]));
+              part.add(Integer.parseInt(f[4]));
+              list.add(part);
+            }
+            list.get(index)
+                .add(
+                    new Choice(
+                        Double.parseDouble(f[5]),
+                        Double.parseDouble(f[6]),
+                        Double.parseDouble(f[7]),
+                        f[8],
+                        Integer.parseInt(f[9]),
+                        Integer.parseInt(f[10]),
+                        Integer.parseInt(f[11])));
+          }
+          default -> throw new IOException("unknown manifest line: " + f[0]);
+        }
+      }
+    }
+    Map<String, Event> events = new HashMap<>();
+    for (Map.Entry<String, String> event : paths.entrySet()) {
+      List<Part> built = new ArrayList<>();
+      for (List<Object> part : parts.get(event.getKey())) {
+        List<Choice> choices = new ArrayList<>();
+        for (Object choice : part.subList(2, part.size())) {
+          choices.add((Choice) choice);
+        }
+        built.add(new Part((Integer) part.get(0), (Integer) part.get(1), List.copyOf(choices)));
+      }
+      events.put(event.getKey(), new Event(event.getValue(), loops.get(event.getKey()), List.copyOf(built)));
+    }
+    return new AudioManifest(version, rows, moments, globals, events);
+  }
+
+  private static Row row(String[] f) {
+    int[] attack = numbers(f[6], 3);
+    int[] run = numbers(f[7], 4);
+    return new Row(
+        f[1],
+        Integer.parseInt(f[3]),
+        Integer.parseInt(f[4]),
+        attack[0],
+        attack[1],
+        attack[2],
+        run[0],
+        run[1],
+        run[2],
+        run[3],
+        f[8].equals("1"),
+        f[9].equals("-") ? null : f[9]);
+  }
+
+  private static int[] numbers(String field, int count) {
+    int[] values = new int[count];
+    if (field.equals("-")) {
+      java.util.Arrays.fill(values, -1);
+      return values;
+    }
+    String[] parts = field.split(",");
+    for (int i = 0; i < count; i++) {
+      values[i] = Integer.parseInt(parts[i]);
+    }
+    return values;
+  }
+
+  /** The game data this manifest was baked from. */
+  public String version() {
+    return version;
+  }
+
+  /** A row, or null. */
+  public Row row(String name) {
+    return rows.get(name);
+  }
+
+  /** The sounds of a row's moment, for one viewing side. */
+  public List<MomentSound> moment(String row, String moment, int side) {
+    List<MomentSound> all = moments.get(row + "\t" + moment);
+    if (all == null) {
+      return List.of();
+    }
+    return all.stream().filter(sound -> sound.side() == side).toList();
+  }
+
+  /** The event of a named global, or null. */
+  public String global(String name) {
+    return globals.get(name);
+  }
+
+  /** An event, or null. */
+  public Event event(String key) {
+    return events.get(key);
+  }
+}

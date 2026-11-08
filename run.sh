@@ -255,7 +255,8 @@ if is_baked; then
   note "already baked under plugin/build; skipping the bake"
   if [[ ! -f "$XAPK" ]]; then
     # Nothing to bake from, and the path is a bake input: without this, Gradle would try and fail.
-    note "the raw game package is not here, so the baked art is used as it is"
+    note "the raw game package is not here, so the baked art and sound are used as they are"
+    note "with no sound baked under audio/build, the viewer is silent"
     PASS_THROUGH+=(-x :plugin:bake)
   fi
 else
@@ -334,6 +335,13 @@ if ! is_baked; then
   note ""
   note "baking the unit art from the game package; this runs once"
   ./gradlew "${gradle_args[@]}" :plugin:bake || die "the bake failed; see the output above."
+fi
+
+if [[ -f "$XAPK" ]]; then
+  note ""
+  note "baking the battle's sound from the game package, unless it is baked already"
+  ./gradlew "${gradle_args[@]}" :audio:bake \
+    || warn "the battle's sound could not be baked (the reason is above): the viewer plays the sound baked before, if any, and is otherwise silent."
 fi
 
 if ((CHECK_ONLY)); then

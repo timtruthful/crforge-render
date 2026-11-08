@@ -1,0 +1,134 @@
+event	card_common_bomber/card_common_bomber_die	an empty playlist
+event	card_common_fire_spirit/card_common_fire_spirit_die	an empty playlist
+event	card_common_firecracker/card_common_firecracker_attack_start	an empty playlist
+event	card_common_firecracker/card_common_firecracker_die	an empty playlist
+event	card_common_ice_spirit/card_common_ice_spirit_die	an empty playlist
+event	card_common_royal_giant/card_common_royal_giant_die	an empty playlist
+event	card_common_royal_giant/card_common_royal_giant_die_enemy	an empty playlist
+event	card_common_royal_giant/card_common_royal_giant_projectile_fx	an empty playlist
+event	card_common_skeleton_dragon/card_common_skeleton_dragon_attack	an empty playlist
+event	card_common_skeleton_dragon/card_common_skeleton_dragon_die	an empty playlist
+event	card_common_spear_goblin/card_common_spear_goblin_die	an empty playlist
+event	card_epic_baby_dragon/card_epic_baby_dragon_die	an empty playlist
+event	card_epic_bowler/card_epic_bowler_die	an empty playlist
+event	card_epic_dark_prince/card_epic_dark_prince_deploy_end	an empty playlist
+event	card_epic_giant_skeleton/card_epic_giant_skeleton_bomb_deploy	an instrument of type CMDI
+event	card_epic_skeleton_warrior/card_epic_skeleton_warrior_die	an empty playlist
+event	card_epic_skeleton_warrior/card_epic_skeleton_warrior_hit	an empty playlist
+event	card_legendary_fisherman/card_legendary_fisherman_die	an empty playlist
+event	card_legendary_inferno_dragon/card_legendary_inferno_dragon_die	an empty playlist
+event	card_legendary_lava_hound/card_legendary_lava_hound_die	an empty playlist
+event	card_legendary_lava_hound/card_legendary_lava_hound_pups_die	an empty playlist
+event	card_legendary_miner/card_legendary_miner_die	an empty playlist
+event	card_legendary_zapmachine/card_legendary_zapmachine_deploy_end	an empty playlist
+event	card_legendary_zapmachine/card_legendary_zapmachine_deploy_end_enemy	an empty playlist
+event	card_legendary_zapmachine/card_legendary_zapmachine_die_enemy	an empty playlist
+event	card_rare_flying_machine/card_rare_flying_machine_attack_start	an empty playlist
+event	card_rare_flying_machine/card_rare_flying_machine_die	an empty playlist
+event	card_rare_goblin_hut/card_rare_goblin_hut_die2	an instrument of type CMDI
+event	card_rare_heal_spirit/card_rare_heal_spirit_die	an empty playlist
+event	card_rare_megaminion/card_rare_megaminion_attack	an empty playlist
+event	card_rare_musketeer/card_rare_musketeer_attack_start	an empty playlist
+event	card_rare_musketeer/card_rare_musketeer_die	an empty playlist
+event	card_tower_kingtower/card_tower_kingtower_enemy_die	an empty playlist
+event	card_tower_kingtower/card_tower_kingtower_player_die	an empty playlist
+moment	Assassin AttackStartEffect	the effect assassin_attack_start loops, and when it stops is not read
+moment	Assassin MoveEffect	the effect assassin_steps loops, and when it stops is not read
+moment	BabyDragon DeathEffect	its sound card_epic_baby_dragon/card_epic_baby_dragon_die has no plan
+moment	BalloonBomb SpawnEffect	its sound card_epic_giant_skeleton/card_epic_giant_skeleton_bomb_deploy has no plan
+moment	BarbarianHut DeathEffect	its sound card_rare_goblin_hut/card_rare_goblin_hut_die2 has no plan
+moment	Bat AttackStartEffect	the effect bat_attack_start loops, and when it stops is not read
+moment	Bat MoveEffect	the effect bat_steps loops, and when it stops is not read
+moment	BlowdartGoblin DeathEffect	its sound card_common_spear_goblin/card_common_spear_goblin_die has no plan
+moment	BombTower AttackStartEffect	the effect BombTower_attack_start loops, and when it stops is not read
+moment	BombTower ProjectileEffect	the effect BombTower_attack loops, and when it stops is not read
+moment	BombTowerBomb SpawnEffect	its sound card_epic_giant_skeleton/card_epic_giant_skeleton_bomb_deploy has no plan
+moment	Bomber AttackStartEffect	the effect bomber_attack_start loops, and when it stops is not read
+moment	Bomber DeathEffect	its sound card_common_bomber/card_common_bomber_die has no plan
+moment	Bomber MoveEffect	the effect bomber_steps loops, and when it stops is not read
+moment	Bomber ProjectileEffect	the effect bomber_attack loops, and when it stops is not read
+moment	Bowler DeathEffect	its sound card_epic_bowler/card_epic_bowler_die has no plan
+moment	BushGoblin AttackStartEffect	the effect goblins_attack_start loops, and when it stops is not read
+moment	CloneBottle SpawnEffect	its sound card_epic_giant_skeleton/card_epic_giant_skeleton_bomb_deploy has no plan
+moment	DarkElixir_Bottle SpawnEffect	its sound card_epic_giant_skeleton/card_epic_giant_skeleton_bomb_deploy has no plan
+moment	DarkPrince SpawnEffect	its sound card_epic_dark_prince/card_epic_dark_prince_deploy_end has no plan
+moment	DartBarrell AttackStartEffect	its sound card_rare_flying_machine/card_rare_flying_machine_attack_start has no plan
+moment	DartBarrell DeathEffect	its sound card_rare_flying_machine/card_rare_flying_machine_die has no plan
+moment	DartBarrell MoveEffect	the effect flying_machine_steps loops, and when it stops is not read
+moment	DartBarrell ProjectileEffect	its sound card_common_royal_giant/card_common_royal_giant_projectile_fx has no plan
+moment	DeliveryRecruit AttackStartEffect	the effect recruit_attack_start loops, and when it stops is not read
+moment	DeliveryRecruit MoveEffect	the effect recruit_steps loops, and when it stops is not read
+moment	ElectroDragon DeathEffect	its sound card_epic_baby_dragon/card_epic_baby_dragon_die has no plan
+moment	ElectroWizard MoveEffect	the effect electro_wizard_steps loops, and when it stops is not read
+moment	FireSpirits DeathEffect	its sound card_common_fire_spirit/card_common_fire_spirit_die has no plan
+moment	Firecracker AttackStartEffect	its sound card_common_firecracker/card_common_firecracker_attack_start has no plan
+moment	Firecracker DeathEffect	its sound card_common_firecracker/card_common_firecracker_die has no plan
+moment	Fisherman DeathEffect	its sound card_legendary_fisherman/card_legendary_fisherman_die has no plan
+moment	Ghost AttackStartEffect	the effect ghost_attack_start loops, and when it stops is not read
+moment	Ghost MoveEffect	the effect assassin_steps loops, and when it stops is not read
+moment	GhostOverlay AttackStartEffect	the effect ghost_overlay_attack_start loops, and when it stops is not read
+moment	GhostOverlay MoveEffect	the effect assassin_steps loops, and when it stops is not read
+moment	GiantSkeletonBomb SpawnEffect	its sound card_epic_giant_skeleton/card_epic_giant_skeleton_bomb_deploy has no plan
+moment	Goblin AttackStartEffect	the effect goblins_attack_start loops, and when it stops is not read
+moment	Goblin MoveEffect	the effect goblins_steps loops, and when it stops is not read
+moment	GoblinBrawler AttackStartEffect	the effect goblin_brawler_attack_start loops, and when it stops is not read
+moment	GoblinBrawler MoveEffect	the effect goblin_brawler_steps loops, and when it stops is not read
+moment	GoblinDummy AttackStartEffect	the effect goblins_attack_start loops, and when it stops is not read
+moment	GoblinDummy MoveEffect	the effect goblins_steps loops, and when it stops is not read
+moment	GoblinParty AttackStartEffect	the effect goblins_attack_start loops, and when it stops is not read
+moment	GoblinParty MoveEffect	the effect goblins_steps loops, and when it stops is not read
+moment	Goblin_Stab AttackStartEffect	the effect goblins_attack_start loops, and when it stops is not read
+moment	Goblin_Stab MoveEffect	the effect goblins_steps loops, and when it stops is not read
+moment	HealBottle SpawnEffect	its sound card_epic_giant_skeleton/card_epic_giant_skeleton_bomb_deploy has no plan
+moment	HealSpirit DeathEffect	its sound card_rare_heal_spirit/card_rare_heal_spirit_die has no plan
+moment	IceSpirits DeathEffect	its sound card_common_ice_spirit/card_common_ice_spirit_die has no plan
+moment	IceWizard MoveEffect	the effect ice_wizard_steps loops, and when it stops is not read
+moment	InfernoDragon DeathEffect	its sound card_legendary_inferno_dragon/card_legendary_inferno_dragon_die has no plan
+moment	InvisibilityBottle SpawnEffect	its sound card_epic_giant_skeleton/card_epic_giant_skeleton_bomb_deploy has no plan
+moment	KingTower DeathEffect	its sound card_tower_kingtower/card_tower_kingtower_enemy_die has no plan
+moment	KingTower DeathEffect	its sound card_tower_kingtower/card_tower_kingtower_player_die has no plan
+moment	LavaHound DeathEffect	its sound card_legendary_lava_hound/card_legendary_lava_hound_die has no plan
+moment	LavaPups DeathEffect	its sound card_legendary_lava_hound/card_legendary_lava_hound_pups_die has no plan
+moment	MegaMinion ProjectileEffect	its sound card_rare_megaminion/card_rare_megaminion_attack has no plan
+moment	Miner DeathEffect	its sound card_legendary_miner/card_legendary_miner_die has no plan
+moment	Musketeer AttackStartEffect	its sound card_rare_musketeer/card_rare_musketeer_attack_start has no plan
+moment	Musketeer DeathEffect	its sound card_rare_musketeer/card_rare_musketeer_die has no plan
+moment	RageBarbarianBottle SpawnEffect	its sound card_epic_giant_skeleton/card_epic_giant_skeleton_bomb_deploy has no plan
+moment	RageBottle SpawnEffect	its sound card_epic_giant_skeleton/card_epic_giant_skeleton_bomb_deploy has no plan
+moment	Recruit AttackStartEffect	the effect recruit_attack_start loops, and when it stops is not read
+moment	Recruit MoveEffect	the effect recruit_steps loops, and when it stops is not read
+moment	Recruit_Chess AttackStartEffect	the effect recruit_attack_start loops, and when it stops is not read
+moment	Recruit_Chess MoveEffect	the effect recruit_steps loops, and when it stops is not read
+moment	RoyalGiant DeathEffect	its sound card_common_royal_giant/card_common_royal_giant_die has no plan
+moment	RoyalGiant DeathEffect	its sound card_common_royal_giant/card_common_royal_giant_die_enemy has no plan
+moment	RoyalGiant ProjectileEffect	its sound card_common_royal_giant/card_common_royal_giant_projectile_fx has no plan
+moment	Skeleton AttackStartEffect	the effect skeleton_attack_start loops, and when it stops is not read
+moment	Skeleton MoveEffect	the effect skeleton_steps loops, and when it stops is not read
+moment	SkeletonBalloon MoveEffect	the effect skeleton_balloon_steps loops, and when it stops is not read
+moment	SkeletonDragon DeathEffect	its sound card_common_skeleton_dragon/card_common_skeleton_dragon_die has no plan
+moment	SkeletonDragon ProjectileEffect	its sound card_common_skeleton_dragon/card_common_skeleton_dragon_attack has no plan
+moment	SkeletonKingSkeleton AttackStartEffect	the effect skeleton_attack_start loops, and when it stops is not read
+moment	SkeletonKingSkeleton MoveEffect	the effect skeleton_steps loops, and when it stops is not read
+moment	SkeletonWarrior AttackStartEffect	the effect skeleton_warrior_attack_start loops, and when it stops is not read
+moment	SkeletonWarrior DamageEffect	its sound card_epic_skeleton_warrior/card_epic_skeleton_warrior_hit has no plan
+moment	SkeletonWarrior DeathEffect	its sound card_epic_skeleton_warrior/card_epic_skeleton_warrior_die has no plan
+moment	SkeletonWarrior MoveEffect	the effect skeleton_warrior_steps loops, and when it stops is not read
+moment	SpearGoblin DeathEffect	its sound card_common_spear_goblin/card_common_spear_goblin_die has no plan
+moment	SpearGoblinGiant DeathEffect	its sound card_common_spear_goblin/card_common_spear_goblin_die has no plan
+moment	SuperLavaHound DeathEffect	its sound card_legendary_lava_hound/card_legendary_lava_hound_die has no plan
+moment	SuperLavaHound2 DeathEffect	its sound card_legendary_lava_hound/card_legendary_lava_hound_die has no plan
+moment	TriWizard MoveEffect	the effect chr_wizard_steps loops, and when it stops is not read
+moment	Wallbreaker AttackStartEffect	the effect wall_breaker_attack_start loops, and when it stops is not read
+moment	Wallbreaker DeathEffect	its sound card_common_bomber/card_common_bomber_die has no plan
+moment	Wallbreaker MoveEffect	the effect wall_breaker_steps loops, and when it stops is not read
+moment	Wallbreaker_mini AttackStartEffect	the effect wall_breaker_attack_start loops, and when it stops is not read
+moment	Wallbreaker_mini DeathEffect	its sound card_common_bomber/card_common_bomber_die has no plan
+moment	Wallbreaker_mini MoveEffect	the effect wall_breaker_steps loops, and when it stops is not read
+moment	Wizard MoveEffect	the effect chr_wizard_steps loops, and when it stops is not read
+moment	YetAnotherBat AttackStartEffect	the effect bat_attack_start loops, and when it stops is not read
+moment	YetAnotherBat MoveEffect	the effect bat_steps loops, and when it stops is not read
+moment	YetAnotherSkeleton AttackStartEffect	the effect skeleton_attack_start loops, and when it stops is not read
+moment	YetAnotherSkeleton MoveEffect	the effect skeleton_steps loops, and when it stops is not read
+moment	ZapMachine DeathEffect	its sound card_legendary_zapmachine/card_legendary_zapmachine_die_enemy has no plan
+moment	ZapMachine SpawnEffect	its sound card_legendary_zapmachine/card_legendary_zapmachine_deploy_end has no plan
+moment	ZapMachine SpawnEffect	its sound card_legendary_zapmachine/card_legendary_zapmachine_deploy_end_enemy has no plan

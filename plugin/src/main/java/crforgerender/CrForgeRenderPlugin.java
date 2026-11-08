@@ -1,5 +1,6 @@
 package crforgerender;
 
+import crforgerender.audio.BattleAudio;
 import crforgerender.effects.EffectTable;
 import java.util.function.Consumer;
 import java.util.function.IntPredicate;
@@ -23,6 +24,8 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   private static Consumer<String> nextSceneListener;
 
   private static IntPredicate nextPaintTick;
+
+  private static boolean nextOffline;
 
   private final SubTickClock clock;
 
@@ -48,6 +51,8 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
 
   private Hud hud;
 
+  private final BattleAudio audio;
+
   private BattleStart battle;
 
   private TickFrame previous;
@@ -60,11 +65,13 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     clock = nextClock != null ? nextClock : new SubTickClock.Wall();
     sceneListener = nextSceneListener;
     paintTick = nextPaintTick;
+    audio = new BattleAudio(nextOffline ? cue -> {} : null);
   }
 
   /**
    * An offline run's clock and a listener for each scene's text, for the plugins constructed from
-   * now on: the host constructs a plugin, so a harness cannot hand it them.
+   * now on: the host constructs a plugin, so a harness cannot hand it them. Those plugins work out
+   * their sound and play none: the cues have their own gate, and a run needs no device.
    *
    * @param clock the clock, or null for the wall clock
    * @param sceneListener what hears each scene, or null for nothing
@@ -86,6 +93,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     nextClock = clock;
     nextSceneListener = sceneListener;
     nextPaintTick = paintTick;
+    nextOffline = true;
   }
 
   @Override
@@ -102,6 +110,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       effectTable = ArtLibrary.Baked.effects();
     }
     this.battle = battle;
+    audio.battleStarted(battle);
     units = new Scene.Units(roster, library);
     huds = new Hud.Tracker();
     hud = null;
@@ -118,10 +127,12 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     effects.tick(frame, viewBottomSide);
     hud = huds.of(frame, viewBottomSide);
     clock.ticked();
+    audio.tick(frame);
   }
 
   @Override
   public void present(PresentContext context) {
+    audio.present();
     if (latest != null && context.bottomSide() != viewBottomSide) {
       units.flipView(context.bottomSide());
       effects.flipView(context.bottomSide());
@@ -151,6 +162,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
 
   @Override
   public void close() {
+    audio.close();
     if (renderer != null) {
       renderer.close();
       renderer = null;

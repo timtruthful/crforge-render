@@ -19,5 +19,6 @@ require(fork.resolve("presentation-api").isDirectory) {
 }
 includeBuild(fork)
 
+include("audio")
 include("plugin")
 include("harness")

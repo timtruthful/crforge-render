@@ -6,6 +6,8 @@ plugins {
 val gdxVersion = "1.14.2"
 
 dependencies {
+    implementation(project(":audio"))
+
     // The host provides both at run time.
     compileOnly("org.crforge:presentation-api:1.0-SNAPSHOT")
     compileOnly("com.badlogicgames.gdx:gdx:$gdxVersion")

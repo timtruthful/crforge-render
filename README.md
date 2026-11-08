@@ -28,9 +28,11 @@ docs/provenance/     source -> decision ledger, versioned
 docs/parity/         the living list of what is and is not matched
 docs/renders/        rendered output of a run, for looking at
 plugin/              the renderer plugin (ServiceLoader, libGDX)
+audio/               the sound: cue rules, cue log, offline mix, device output
 harness/             plays a replay through crforge's real host, offscreen, to PNG
-traces/              the fixed replays, and the hashes their scenes must keep
+traces/              the fixed replays, the hashes their scenes must keep, their cue logs, and the sweep's cue hash
 tools/bake/          bakes the 2D roster's art, the HUD and the effects from the raw package, against locks
+tools/audio/         bakes the battle's sound from the raw package, against a lock
 tools/render/        makes the viewable artifacts from harness runs
 run.sh               one command to watch the build in a window
 assets-src/          local-only, git-ignored game assets
@@ -53,7 +55,9 @@ The rest of this section is the individual steps.
 Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `e7eecc41` or later, at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
 
 ```
-./gradlew :plugin:test                 # no game data or display needed
+./gradlew :plugin:test :audio:test     # no game data or display needed
+./gradlew :harness:audioReplay         # holds the sound cues to their logs; no window or audio device
+./gradlew :harness:audioDeviceCheck    # runs the live sound path on the machine's device
 ./gradlew :harness:renderBattle -Pcrforge.renderOut=<dir>   # the multi-unit battle, to PNG
 ./gradlew :harness:renderSlice -Pcrforge.renderOut=<dir>    # the Archer duel, to PNG
 ./gradlew :harness:rosterSweep -Pcrforge.renderOut=<dir>    # every roster trace, gates on
@@ -65,6 +69,7 @@ python3 -I tools/render/make_effects_artifacts.py ...       # see its usage line
 python3 -I tools/bake/test_bake_roster.py                   # the bake's row rules; no Gradle task runs it
 python3 -I tools/bake/test_bake_hud.py                      # the HUD bake's font and bar rules; no Gradle task runs it
 python3 -I tools/bake/test_bake_effects.py                  # the effects bake's rules; no Gradle task runs it
+python3 -I tools/audio/test_viewer_without_bake.py          # the viewer never waits on the sound bake; needs the fork and a JDK
 ```
 
 All but the first need more:
@@ -75,3 +80,9 @@ All but the first need more:
 - **An OpenGL context** for the harness. It uses a hidden window and asks for software GL.
 
 `renderBattle`, `renderSlice` and `rosterSweep` fail if the plugin changes the battle, or if the scenes stop matching the hash committed beside their traces under `traces/`. After reviewing a change that means to alter them, update the hash with `-Pcrforge.updateGolden`. `:harness:writeRosterTraces` writes the roster's traces anew, which also changes those hashes.
+
+The sound needs the raw package and the same Python, and its first bake (`:audio:bake`) fetches the pinned decoder, [vgmstream](https://github.com/vgmstream/vgmstream) (Linux x86-64 only), into `audio/build`. `runWindow` plays whatever sound is baked, and is silent with none; `./run.sh` tries the bake first, and if it fails, on another platform or for any other reason, warns and opens the viewer with the sound baked before, if any, and otherwise silent. `audioReplay` fails if the sound changes the battle or if the cues stop matching `traces/<trace>.cues.txt`; `-Pcrforge.updateGolden` writes them after a review, and `-Pcrforge.mixdown=<dir>` also writes the offline mix. What sounds and what does not: [`docs/parity/audio.md`](docs/parity/audio.md). A listening copy is in [`docs/renders/audio/`](docs/renders/audio/).
+
+## Credits
+
+The sound's samples are decoded offline by vgmstream, copyright its authors under an ISC-style licence, run as a separate program and neither linked nor shipped. The game's banks were authored in FMOD Studio by Firelight Technologies Pty Ltd. The FMOD Engine is not used yet: on the free tier, its credit must read "FMOD Studio" and "Firelight Technologies Pty Ltd" (W-18).

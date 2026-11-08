@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Tests of the audio bake's readers, on bytes built here. Run: python3 -I tools/audio/test_bake_audio.py"""
+
+import contextlib
+import hashlib
+import io
+import os
+import shutil
+import struct
+import sys
+import tempfile
+import unittest
+import zipfile
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import bake_audio as bake  # noqa: E402
+
+
+def chunk(cid, body):
+    return cid + struct.pack("<I", len(body)) + body + (b"\0" if len(body) & 1 else b"")
+
+
+def riff_list(kind, *parts):
+    return chunk(b"LIST", kind + b"".join(parts))
+
+
+def guid(n):
+    return bytes([n]) * 16
+
+
+def inst(owner, gain, semis):
+    return chunk(b"INST", owner + struct.pack("<ff", gain, semis) + b"\0" * 106)
+
+
+def small_bank():
+    """One event whose timeline places a two-sample playlist, and a second placing one waveform."""
+    wave = lambda g, n: chunk(b"WAV ", g + struct.pack("<HIII", 12, 0, n, 0))
+    wait = lambda g, w: riff_list(b"WAIT", chunk(b"WAIB", g + w), inst(b"\0" * 16, -1.0, 0.5))
+    playlist = struct.pack("<IIHH", 2, 1, 5, 20) + guid(11) + struct.pack("<f", 25.0) + guid(12) + struct.pack("<f", 75.0)
+    multi = riff_list(b"MUIT", chunk(b"MUIB", guid(10)), chunk(b"PLST", playlist), inst(guid(5), -6.0, 2.0))
+    timeline = lambda g, i, n: riff_list(
+        b"TMLN",
+        chunk(b"TLNB", g + b"\x01\0\x03\0\x18\0" + i + struct.pack("<II", 96, n) + b"\0" * 6),
+        riff_list(b"TRNS"),
+        chunk(b"CTRO", b"\x01\0"),
+    )
+    event = lambda g, t: riff_list(b"EVNT", chunk(b"EVTB", g + b"\0" * 16 + t + b"\0" * 16), riff_list(b"PRPS"))
+    body = b"".join(
+        [
+            event(guid(1), guid(5)),
+            event(guid(2), guid(6)),
+            timeline(guid(5), guid(10), 480),
+            timeline(guid(6), guid(13), 240),
+            multi,
+            wait(guid(11), guid(21)),
+            wait(guid(12), guid(22)),
+            wait(guid(13), guid(21)),
+            wave(guid(21), 0),
+            wave(guid(22), 3),
+        ]
+    )
+    return chunk(b"RIFF", b"FEV " + body)
+
+
+def small_strings():
+    """A strings bank: root -> `event:/` -> leaves `a` (GUID 0) and `b` (GUID 1)."""
+    pool = b"event:/\0a\0b\0"
+    record = lambda label, ch, child, n: struct.pack("<II", label | (ch << 24), child | (n << 24))
+    nodes = [
+        record(0xFFFFFF, 0, 1, 1),
+        record(0, ord("e"), 2, 2),
+        record(8, ord("a"), 0, 0),
+        record(10, ord("b"), 1, 0),
+    ]
+    body = struct.pack("<II", 1, 0) + b"".join(nodes) + struct.pack("<I", 0) + guid(1) + guid(2)
+    body += struct.pack("<I", len(pool)) + pool
+    return b"\0" * 4 + chunk(b"STDT", body)
+
+
+class Banks(unittest.TestCase):
+    def test_strings_tree(self):
+        names = bake.read_strings(small_strings())
+        self.assertEqual(names[guid(1).hex()], "event:/a")
+        self.assertEqual(names[guid(2).hex()], "event:/b")
+
+    def test_event_to_samples(self):
+        sounds = bake.Sounds.__new__(bake.Sounds)
+        sounds.names = {guid(1).hex(): "event:/x/first", guid(2).hex(): "event:/x/second"}
+        sounds.banks = {}
+        sounds.by_leaf = {}
+        sounds.gaps = []
+        sounds.read_asset = lambda name: small_bank()
+        plan = sounds.resolve("x/first")
+        self.assertEqual(sounds.gaps, [])
+        self.assertEqual(plan["path"], "event:/x/first")
+        self.assertFalse(plan["loops"])
+        part = plan["parts"][0]
+        self.assertEqual((part["start"], part["length"]), (96, 480))
+        # A playlist's gain and pitch add to its entry's, and each entry names its subsound.
+        self.assertEqual(part["choices"], [(25.0, -7.0, 2.5, 0), (75.0, -7.0, 2.5, 3)])
+        plan = sounds.resolve("x/second")
+        self.assertEqual(plan["parts"][0]["choices"], [(100.0, -1.0, 0.5, 0)])
+
+    def test_an_unknown_name_is_a_gap(self):
+        sounds = bake.Sounds.__new__(bake.Sounds)
+        sounds.names = {}
+        sounds.banks = {}
+        sounds.by_leaf = {}
+        sounds.gaps = []
+        sounds.read_asset = lambda name: small_bank()
+        self.assertIsNone(sounds.resolve("x/absent"))
+        self.assertEqual(len(sounds.gaps), 1)
+
+
+class Tables(unittest.TestCase):
+    def test_rows_inherit_and_keep_the_first_value(self):
+        rows = {}
+        bake.read_rows('[CHARACTER.A]\nHitSpeed = 900\nHitSpeed = 1\nName = "x"\n[CHARACTER.B]\nBase = "A"\n', rows)
+        self.assertEqual(rows[("CHARACTER", "A")]["HitSpeed"], 900)
+        self.assertEqual(bake.row_value(rows, "CHARACTER", "B", "HitSpeed"), 900)
+        self.assertIsNone(bake.row_value(rows, "CHARACTER", "B", "Absent"))
+
+    def test_globals_run_across_blank_named_rows(self):
+        table = bake.read_globals("SOUND_START_TIMES,,,,,180,,\n,,,,,60,,\nOTHER,x,,,,,,\n")
+        self.assertEqual(table["SOUND_START_TIMES"], ["180", "60"])
+
+    def test_effects_flatten_with_nested_times(self):
+        effects = {
+            "A": {"RenderableComponents": [{"Sound": "soundbanks/b/s1", "Time": 50}, {"Effect": "B", "Time": 100}]},
+            "B": {"RenderableComponents": [{"Sound": "soundbanks/b/s2", "Time": 25}, {"Effect": "A"}]},
+        }
+        found = []
+        bake.flatten_effect(effects, "A", 0, found, frozenset())
+        self.assertEqual(sorted(found), [(50, "soundbanks/b/s1"), (125, "soundbanks/b/s2")])
+
+    def test_a_negative_time_starts_at_once(self):
+        found = []
+        bake.flatten_effect({"A": {"RenderableComponents": [{"Sound": "soundbanks/b/s", "Time": -40}]}}, "A", 0, found, frozenset())
+        self.assertEqual(found, [(0, "soundbanks/b/s")])
+
+    def test_a_loop_is_seen_through_nesting(self):
+        effects = {"A": {"RenderableComponents": [{"Effect": "B"}]}, "B": {"Loop": True}}
+        self.assertTrue(bake.effect_loops(effects, "A"))
+        self.assertFalse(bake.effect_loops({"C": {}}, "C"))
+
+    def test_a_flying_body_impacts_with_its_death_effect_and_others_with_their_hit(self):
+        rows = {}
+        bake.read_rows(
+            '[PROJECTILE.Arrow]\nHitEffect = "hit"\n'
+            '[PROJECTILE.Log]\nHitEffect = "hit"\nDeathEffect = "roll_end"\nProjectileRange = 1000\n'
+            '[PROJECTILE.Bomb]\nHitEffect = "hit"\nDeathEffect = "boom"\n'
+            '[PROJECTILE.Plain]\nSpeed = 1\n',
+            rows,
+        )
+        self.assertEqual(bake.impact_effect(rows, "Arrow"), ("HitEffect", "hit"))
+        self.assertEqual(bake.impact_effect(rows, "Log"), ("DeathEffect", "roll_end"))
+        self.assertEqual(bake.impact_effect(rows, "Bomb"), ("HitEffect", "hit"))
+        self.assertIsNone(bake.impact_effect(rows, "Plain"))
+
+    def test_a_moment_takes_the_enemy_version_and_a_loop_is_a_gap(self):
+        effects = {"A": {"EnemyVersion": "A_enemy"}, "A_enemy": {}, "L": {"Loop": True}}
+        gaps = []
+        self.assertEqual(
+            bake.moment_effects(effects, "Row", "DeathEffect", "A", gaps),
+            [("DeathEffect", 0, "A"), ("DeathEffect", 1, "A_enemy")],
+        )
+        self.assertEqual(bake.moment_effects(effects, "Row", "ProjectileImpact", "L", gaps, "HitEffect"), [])
+        self.assertEqual(bake.moment_effects(effects, "Row", "DeathEffect", "absent", gaps), [])
+        self.assertEqual([g[1] for g in gaps], ["Row HitEffect", "Row DeathEffect"])
+
+    def test_event_keys(self):
+        self.assertEqual(bake.event_key("soundbanks/card/card_x"), "card/card_x")
+        with self.assertRaises(bake.Refused):
+            bake.event_key("event:/Main/x")
+
+
+class Platform(unittest.TestCase):
+    def test_another_machine_is_refused_plainly_and_nothing_is_written(self):
+        lock = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audio.lock.json")
+        with tempfile.TemporaryDirectory() as folder:
+            out = os.path.join(folder, "out")
+            work = os.path.join(folder, "work")
+            argv = ["bake_audio.py", "--xapk", os.path.join(folder, "package.xapk"), "--lock", lock, "--work", work, "--out", out]
+            told = io.StringIO()
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(sys, "platform", "linux"), mock.patch.object(
+                bake.platform, "machine", return_value="aarch64"
+            ):
+                with contextlib.redirect_stderr(told):
+                    self.assertEqual(bake.main(), 2)
+            self.assertIn("Linux x86-64 only, and this machine is linux aarch64", told.getvalue())
+            self.assertFalse(os.path.exists(out))
+            self.assertFalse(os.path.exists(work))
+
+
+class Decoder(unittest.TestCase):
+    def setUp(self):
+        self.work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.work)
+        self.folder = os.path.join(self.work, "vgmstream-test")
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("vgmstream-cli", b"#!/bin/sh\n")
+        self.archive = archive.getvalue()
+        self.lock = {
+            "decoder": {
+                "version": "test",
+                "url": "https://example.invalid/vgmstream-linux.zip",
+                "sha256": hashlib.sha256(self.archive).hexdigest(),
+            }
+        }
+
+    def served(self, response):
+        return mock.patch.object(bake.urllib.request, "urlopen", return_value=response)
+
+    def assert_fetched_whole(self):
+        with self.served(io.BytesIO(self.archive)):
+            binary = bake.get_decoder(self.lock, self.work)
+        self.assertTrue(os.access(binary, os.X_OK))
+        with open(binary, "rb") as f:
+            self.assertEqual(f.read(), b"#!/bin/sh\n")
+        self.assertEqual(sorted(os.listdir(self.folder)), ["vgmstream-cli", "vgmstream-linux.zip"])
+
+    def test_a_download_that_does_not_match_is_removed_and_the_next_bake_downloads_again(self):
+        with self.served(io.BytesIO(self.archive[:40])):
+            with self.assertRaisesRegex(bake.Refused, r"did not match the lock \(sha256 .*\): it was removed, and the next bake downloads it again"):
+                bake.get_decoder(self.lock, self.work)
+        self.assertEqual(os.listdir(self.folder), [])
+        self.assert_fetched_whole()
+
+    def test_a_download_cut_off_leaves_nothing_in_place(self):
+        part = self.archive[:40]
+
+        class CutOff(io.BytesIO):
+            def read(self, size=-1):
+                if self.tell() >= len(part):
+                    raise TimeoutError("the network dropped")
+                return super().read(len(part))
+
+        with self.served(CutOff(self.archive)):
+            with self.assertRaises(TimeoutError):
+                bake.get_decoder(self.lock, self.work)
+        self.assertNotIn("vgmstream-linux.zip", os.listdir(self.folder))
+        self.assert_fetched_whole()
+
+    def test_an_unpack_cut_off_before_its_execute_bit_leaves_no_binary(self):
+        with self.served(io.BytesIO(self.archive)), mock.patch.object(bake.os, "chmod", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                bake.get_decoder(self.lock, self.work)
+        self.assertNotIn("vgmstream-cli", os.listdir(self.folder))
+        self.assert_fetched_whole()
+
+
+if __name__ == "__main__":
+    unittest.main()
