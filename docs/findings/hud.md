@@ -119,7 +119,7 @@ Label text comes from `csv_client/texts.csv`: `TID_TIME_LEFT` "Time left:", `TID
 ## Unknown
 
 - **The stage's size.** The client takes it from the device. The renderer uses a width of 640, which holds the layout's reach of 289 from the centre.
-- **How the client fits the arena around the panels.** Its tilted camera was not derived, and `REPLAY_BACKGROUND_Y_SIZE` and `REPLAY_BACKGROUND_Y_OFFSET` were not read in use. The renderer's straight-down view keeps the arena on the host's whole rectangle and lays the panels over it.
+- **How the client fits the arena around the panels.** Its tilted camera was not derived, and `REPLAY_BACKGROUND_Y_SIZE` and `REPLAY_BACKGROUND_Y_OFFSET` were not read in use. The renderer's straight-down view lays the panels over the arena: see `hud-layout` in the parity list.
 - **Where the hand's cards sit.** The code reading `cardArea` was not followed. The renderer spreads the hand across the `cardArea` box and the next card in the `nextCard1` box.
 - **A card's look when it cannot be played,** the cost badge's placement, and the hand's animation. The renderer halves the colours of an unplayable hand card's icon.
 - **What drives `bar_tip`, `bar_flow` and `elixirRequirementBar`.** The renderer's choices are in the parity list, `hud-elixir`.
@@ -127,4 +127,4 @@ Label text comes from `csv_client/texts.csv`: `TID_TIME_LEFT` "Time left:", `TID
 - **When a bar shows.** Which of a row's clips shows when a unit is undamaged is inferred from its column names.
 - **The client's text rasterizer,** outlines included.
 
-The API offers one arena rectangle (`PresentContext`), and the host maps clicks and hovers across it as the whole arena. The renderer treats it as the stage as well, so the arena fills it and the panels overlay the arena. On a plain tile map, at 9:16, they cover about 4.25 tiles at the top and 4.44 at the bottom, until real arena art with margins is drawn.
+The API offers one arena rectangle (`PresentContext`), and the host maps clicks and hovers across it as the whole arena. The renderer treats it as the stage as well, and the panels overlay the arena. With no location the arena fills it, and on a plain tile map, at 9:16, the panels cover about 4.25 tiles at the top and 4.44 at the bottom. On the standard arena the location's camera draws the arena inside it, so the host's mapping no longer lines up with what is drawn: `camera` and `hud-layout` in the parity list.

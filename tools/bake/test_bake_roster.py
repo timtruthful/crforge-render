@@ -154,5 +154,74 @@ class CharacterShadows(unittest.TestCase):
             bake_roster.character_shadow(dict(self.COLUMNS, ShadowSkew="lean"), "K", [])
 
 
+class Location(unittest.TestCase):
+    TEXT = """"FileName",,,
+,"SC","ExportName",
+,"string","string",
+,"sc/level_a.sc","a_bgr",
+"Objects",,,
+,"rock",,
+,,"x","y"
+,,"int","int"
+,,500,-1000
+,,-4000,
+,"tree",,
+,,"x","y"
+,,"int","int"
+,,,700
+"Background",,,
+"""
+
+    def test_a_location_is_its_ground_and_its_objects_in_order(self):
+        ground, objects = bake_roster.read_location(self.TEXT)
+        self.assertEqual(ground, ("sc/level_a.sc", "a_bgr"))
+        self.assertEqual(objects, [("rock", 500, -1000), ("rock", -4000, 0), ("tree", 0, 700)])
+
+    def test_a_location_with_no_ground_is_refused(self):
+        with self.assertRaises(Refused):
+            bake_roster.read_location('"Objects",,,\n')
+
+
+class Decos(unittest.TestCase):
+    class Package:
+        """As much of a package as arena_art reads: one location with one rock on it."""
+
+        def __init__(self, layer):
+            self.layer = layer
+
+        def csv_rows(self, apk, name):
+            return {
+                "assets/csv_logic/arenas.csv": [{"Name": bake_roster.ARENA_ROW, "PvpLocation": "L"}],
+                "assets/csv_logic/locations.csv": [{"Name": "L", "FileName": "locations/l.csv"}],
+                "assets/csv_logic/decos.csv": [
+                    {"Name": "rock", "FileName": "sc/d.sc", "ExportName": "rock_e", "Layer": self.layer}
+                ],
+            }[name]
+
+        def read(self, apk, name):
+            return Location.TEXT.split(',"tree"')[0].encode()
+
+    class Sc:
+        def add_export(self, export):
+            return None
+
+    def art(self, layer):
+        return bake_roster.arena_art(self.Package(layer), None, lambda name: self.Sc(), [])
+
+    def test_a_deco_on_any_layer_but_object_is_refused(self):
+        for layer in ("Base", "Ground", "Above"):
+            with self.assertRaises(Refused):
+                self.art(layer)
+
+    def test_an_object_deco_is_placed_by_depth_alone(self):
+        self.assertEqual(
+            self.art("Object")["decos"],
+            [
+                {"name": "rock", "sc": "d", "export": "rock_e", "x": 500, "y": -1000},
+                {"name": "rock", "sc": "d", "export": "rock_e", "x": -4000, "y": 0},
+            ],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
