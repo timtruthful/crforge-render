@@ -4,7 +4,8 @@
 # validation is `staging`, and exits 0 at once on any other branch.
 #
 # On staging, one Gradle job at a time: each scene gate regenerates its hash, then runs again in a
-# fresh JVM without -Pcrforge.updateGolden to confirm it; then the sound cue gate. A failure is
+# fresh JVM without -Pcrforge.updateGolden to confirm it; then the simulation traces twice, held
+# equal; then the sound cue gate. A failure is
 # written as a finding naming the trace to $NO_MISTAKES_FINDINGS_FILE when that is set.
 set -u
 
@@ -49,6 +50,14 @@ for gate in renderSlice:traces/archer-duel.json renderBattle:traces/roster-battl
   run "staging-$name-$task-update" "$trace" "$task: regenerating the scene hash of $trace failed" ":harness:$task" -Pcrforge.renderOut="$out/$task" -Pcrforge.updateGolden
   run "staging-$name-$task-confirm" "$trace" "$task: the regenerated scene hash of $trace does not hold in a fresh JVM" ":harness:$task" -Pcrforge.renderOut="$out/$task"
 done
+# W-20 gate 2 on the simulation, across fresh JVMs: every committed trace's simulation-trace hash,
+# the battle gate on, twice; the two runs must agree. No hash is committed.
+rm -f "$out/sim-1.txt" "$out/sim-2.txt"
+run staging-sim-simTraces-first traces "simTraces: the first run failed" :harness:simTraces -Pcrforge.simOut="$out/sim-1.txt"
+run staging-sim-simTraces-second traces "simTraces: the second run failed" :harness:simTraces -Pcrforge.simOut="$out/sim-2.txt"
+if [ -f "$out/sim-1.txt" ] && [ -f "$out/sim-2.txt" ] && ! cmp -s "$out/sim-1.txt" "$out/sim-2.txt"; then
+  finding staging-sim-simTraces-repeat traces "simTraces: the same traces gave different simulation traces in two fresh JVMs ($(diff "$out/sim-1.txt" "$out/sim-2.txt" | head -c 400))"
+fi
 run staging-cues-audioReplay traces "audioReplay: the sound cues no longer match traces/*.cues.*" :harness:audioReplay
 
 if [ -n "${NO_MISTAKES_FINDINGS_FILE:-}" ] && [ ${#findings[@]} -gt 0 ]; then

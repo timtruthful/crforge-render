@@ -17,12 +17,8 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import org.crforge.core.battle.data.GameTables;
-import org.crforge.desktop.battle.BattleAdapter;
 import org.crforge.desktop.battle.BattleSession;
-import org.crforge.desktop.battle.EntityView;
 import org.crforge.desktop.presentation.HostTicks;
-import org.crforge.desktop.replay.ReplayFile;
-import org.crforge.desktop.replay.ReplayPlayer;
 import org.crforge.presentation.BattleStart;
 
 /**
@@ -30,7 +26,8 @@ import org.crforge.presentation.BattleStart;
  * core, told through the same tick path as the host's, and stops when:
  *
  * <ul>
- *   <li>the battle with the audio attached differs from the same battle alone, on any tick;
+ *   <li>the battle with the audio attached differs from the same battle alone, on any tick, in
+ *       crforge's conformance observation ({@link Lockstep});
  *   <li>the cues differ from the committed {@code <trace>.cues.txt}.
  * </ul>
  *
@@ -108,27 +105,14 @@ public final class AudioReplay {
   private static void play(
       Path file, GameTables tables, AudioManifest manifest, List<Cue> cues, int[] last)
       throws IOException {
-    ReplayFile replay = ReplayFile.read(file, tables);
-    if (!replay.playable()) {
-      throw new IllegalStateException(file + " is refused: " + replay.refusals());
-    }
-    ReplayPlayer shown = new ReplayPlayer(replay, tables);
-    ReplayPlayer alone = new ReplayPlayer(replay, tables);
-    BattleSession session = shown.getSession();
+    Lockstep battles = new Lockstep(file, tables);
+    BattleSession session = battles.shown().getSession();
     BattleAudio audio = new BattleAudio(manifest, cues::add);
     audio.battleStarted(new BattleStart(0, 0, session.tick()));
     HostTicks.follow(session, audio::tick);
-    while (shown.stepOnce()) {
-      if (!alone.stepOnce()) {
-        throw new IllegalStateException(file + ": the battle alone stopped before the shown one");
-      }
-      if (!simState(shown).equals(simState(alone))) {
-        throw new IllegalStateException(
-            file + ": the audio changed the battle at tick " + shown.getSession().tick());
-      }
-    }
-    if (alone.stepOnce()) {
-      throw new IllegalStateException(file + ": the shown battle stopped before the one alone");
+    battles.start();
+    while (battles.step()) {
+      // Lockstep compares the battles after each step.
     }
     session.setStepListener(null);
     audio.close();
@@ -169,26 +153,5 @@ public final class AudioReplay {
     bytes.asShortBuffer().put(mix);
     String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes.array()));
     System.out.println(out.getFileName() + ": PCM sha256 " + sha);
-  }
-
-  /** The battle's visible state, without the view's live handle into it. */
-  private static String simState(ReplayPlayer player) {
-    StringBuilder state = new StringBuilder();
-    for (EntityView view : BattleAdapter.frame(player.getSession()).entities()) {
-      state
-          .append(view.id())
-          .append(' ')
-          .append(view.name())
-          .append(' ')
-          .append(view.x())
-          .append(' ')
-          .append(view.y())
-          .append(' ')
-          .append(view.hitPoints())
-          .append(' ')
-          .append(view.state())
-          .append('\n');
-    }
-    return state.toString();
   }
 }

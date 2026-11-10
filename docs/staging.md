@@ -11,7 +11,9 @@ Rebase the PR onto `staging`, then run no-mistakes. Its test step runs the unit 
 ./gradlew --no-daemon --console=plain :plugin:test :audio:test :harness:test
 ```
 
-It does not bake, render, open a viewer, or check or regenerate scene hashes. A PR does not commit
+It does not bake, render, open a viewer, or check or regenerate scene hashes. `:harness:test` does
+play every committed trace on the battle core, with no window and no art, to hold W-20's battle and
+repeat gates ([`parity/gates.md`](parity/gates.md)); it needs the game tables. A PR does not commit
 `traces/*.scenes.sha256`: only staging regenerates them. On green, the PR merges to `staging`.
 
 ## 2. Staging: the full validation
@@ -27,6 +29,14 @@ the hash, then confirms it in a fresh JVM without the flag:
 ./gradlew --no-daemon --console=plain :harness:renderBattle -Pcrforge.renderOut=<dir>
 ./gradlew --no-daemon --console=plain :harness:rosterSweep  -Pcrforge.renderOut=<dir> -Pcrforge.updateGolden
 ./gradlew --no-daemon --console=plain :harness:rosterSweep  -Pcrforge.renderOut=<dir>
+```
+
+then every committed trace's simulation trace, twice, in fresh JVMs; the two files must be equal
+(W-20 gate 2 on the simulation, [`parity/gates.md`](parity/gates.md)):
+
+```
+./gradlew --no-daemon --console=plain :harness:simTraces -Pcrforge.simOut=<dir>/sim-1.txt
+./gradlew --no-daemon --console=plain :harness:simTraces -Pcrforge.simOut=<dir>/sim-2.txt
 ```
 
 then the sound cue gate:
