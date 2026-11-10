@@ -42,6 +42,9 @@ final class EffectRun {
 
   private final ClipFacts clips;
 
+  /** Where its filter components play: on the unit it is placed at. */
+  private final Looks looks;
+
   private final SplittableRandom random;
 
   /** The effect as named: its side's version for the view is what plays. */
@@ -81,6 +84,23 @@ final class EffectRun {
   private final List<Emitting> emitting = new ArrayList<>();
 
   private final List<Nesting> nested = new ArrayList<>();
+
+  /** Its filter components playing on the unit it is placed at. */
+  private final List<Looks.Running> filtering = new ArrayList<>();
+
+  /**
+   * What its beams reach to (docs/findings/effects-colour.md): an entity, as last told, or a point if
+   * none; null for neither.
+   */
+  private EntityFrame target;
+
+  private float targetX;
+
+  private float targetY;
+
+  private int targetLift;
+
+  private boolean aimed;
 
   private int elapsed;
 
@@ -123,6 +143,7 @@ final class EffectRun {
   EffectRun(
       EffectTable table,
       ClipFacts clips,
+      Looks looks,
       SplittableRandom random,
       Effect named,
       boolean blue,
@@ -139,6 +160,7 @@ final class EffectRun {
       int lift) {
     this.table = table;
     this.clips = clips;
+    this.looks = looks;
     this.random = random;
     this.named = named;
     this.blue = blue;
@@ -158,6 +180,45 @@ final class EffectRun {
     lastY = y;
     this.lift = lift;
     start();
+  }
+
+  /**
+   * Gives it a target: its beams turn to it, and stretch to reach it. It is kept to the entity as it is
+   * told; a nested effect takes its parent's.
+   *
+   * @param entity the entity, or null for a point alone
+   * @param x where along the arena's width
+   * @param y where along its length
+   * @param lift how far above the ground it shows
+   */
+  void aimAt(EntityFrame entity, float x, float y, int lift) {
+    target = entity;
+    targetX = x;
+    targetY = y;
+    targetLift = lift;
+    aimed = true;
+    nested.forEach(one -> one.run().aimAt(entity, x, y, lift));
+  }
+
+  /** The id of the entity its beams reach to, or -1 for none. */
+  int targetId() {
+    return target == null ? -1 : target.id();
+  }
+
+  /**
+   * Keeps its target to the entity as told this tick.
+   *
+   * @param entity the target this tick, or null for not told: it keeps where it was last
+   * @param lift how far above the ground that shows
+   */
+  void followTarget(EntityFrame entity, int lift) {
+    if (entity != null && aimed) {
+      target = entity;
+      targetX = entity.x();
+      targetY = entity.y();
+      targetLift = lift;
+    }
+    nested.forEach(one -> one.run().followTarget(entity, lift));
   }
 
   /** Its own clock, in milliseconds. */
@@ -186,6 +247,8 @@ final class EffectRun {
     playing.clear();
     emitting.forEach(one -> one.run().stop());
     nested.forEach(one -> one.run().stop());
+    filtering.forEach(Looks.Running::stop);
+    filtering.clear();
   }
 
   /**
@@ -256,8 +319,12 @@ final class EffectRun {
         each.remove();
       }
     }
+    // A filter steps with the unit's looks; it is gone here once it ended there.
+    filtering.removeIf(running -> running.done);
     if (effect.forcedMs() > 0 && elapsed >= effect.forcedMs()) {
       playing.clear();
+      filtering.forEach(Looks.Running::stop);
+      filtering.clear();
       if (loops() && !stopped) {
         elapsed = 0;
         next = 0;
@@ -333,11 +400,21 @@ final class EffectRun {
       if (child != null) {
         EffectRun run =
             new EffectRun(
-                table, clips, random.split(), child, blue, partScale, towardX, towardY, view, options.nested(), ownerId,
-                side, at, x, y, lift);
+                table, clips, looks, random.split(), child, blue, partScale, towardX, towardY, view, options.nested(),
+                ownerId, side, at, x, y, lift);
         run.lastX = lastX;
         run.lastY = lastY;
+        if (aimed) {
+          run.aimAt(target, targetX, targetY, targetLift);
+        }
         nested.add(new Nesting(run, index, part));
+      }
+    } else if (part.filter() != null && looks != null) {
+      // A filter recolours the unit the effect is on, looping as its effect does (16.402.20's
+      // component start). An effect at no unit has nothing to recolour.
+      Looks.Running running = looks.start(at.id(), table.filter(part.filter()), loops());
+      if (running != null) {
+        filtering.add(running);
       }
     }
   }
@@ -371,7 +448,7 @@ final class EffectRun {
       return false;
     }
     boolean started = stopped || next >= effect.parts().size();
-    return started && playing.isEmpty() && emitting.isEmpty() && nested.isEmpty();
+    return started && playing.isEmpty() && emitting.isEmpty() && nested.isEmpty() && filtering.isEmpty();
   }
 
   /** What it shows between the last two ticks, in the order it started them. */
@@ -379,7 +456,7 @@ final class EffectRun {
     float atX = lastX + (x - lastX) * share;
     float atY = lastY + (y - lastY) * share;
     for (Clip clip : playing) {
-      out.add(clipPart(clip, atX, atY));
+      out.add(clipPart(clip, atX, atY, bottomSide));
     }
     for (Emitting one : emitting) {
       EmitterRun run = one.run();
@@ -402,7 +479,7 @@ final class EffectRun {
             new Part(
                 ownerId, side, effect.name(), art.sc(), art.export(), particle.frame(clips, art),
                 baseX + px * across, baseY - py * across, raised, particle.scale(run.scale()), particle.angle(turned),
-                particle.ageMs(), particle.alpha(), layer));
+                particle.ageMs(), particle.alpha(), layer, null));
       }
     }
     for (Nesting one : nested) {
@@ -410,14 +487,35 @@ final class EffectRun {
     }
   }
 
-  private Part clipPart(Clip clip, float atX, float atY) {
+  private Part clipPart(Clip clip, float atX, float atY, int bottomSide) {
     EffectTable.Part part = part(clip.index, clip.own);
     int frames = clips.frames(part.sc(), part.export());
     int fps = clips.fps(part.sc(), part.export());
     int frame = (int) ((long) clip.age * fps / 1000);
     frame = loops() ? frame % frames : Math.min(frame, frames - 1);
+    int raised = lift + options.lift();
+    if (part.flashWidth() != 0 && aimed) {
+      return beam(part, frame, atX, atY, raised, clip.age, bottomSide);
+    }
     return new Part(
-        ownerId, side, effect.name(), part.sc(), part.export(), frame, atX, atY, lift + options.lift(), clip.scale, 0,
-        clip.age, 1f, part.layer());
+        ownerId, side, effect.name(), part.sc(), part.export(), frame, atX, atY, raised, clip.scale, 0,
+        clip.age, 1f, part.layer(), null);
+  }
+
+  /**
+   * A beam (16.402.20's clip component with a FlashWidth and a target): its matrix is replaced by a
+   * turn to the target and, for a positive width, a stretch along its x of the distance over the width,
+   * both on screen. Its own scales are not kept, as the client's matrix replaces them. The way to the
+   * target is handed to the painter, which knows how many game units a clip unit covers each way.
+   */
+  private Part beam(EffectTable.Part part, int frame, float atX, float atY, int raised, int age, int bottomSide) {
+    float across = bottomSide == 0 ? 1 : -1;
+    // Adding 0 makes a negative zero positive, so that a scene's text does not hang on its sign.
+    float screenX = (targetX - atX) * across + 0f;
+    // Scene y runs down the screen; lift raises a point up it.
+    float screenY = -(targetY - atY) * across - (targetLift - raised) + 0f;
+    return new Part(
+        ownerId, side, effect.name(), part.sc(), part.export(), frame, atX, atY, raised, 1f, 0, age, 1f,
+        part.layer(), new Reach(screenX, screenY, part.flashWidth()));
   }
 }

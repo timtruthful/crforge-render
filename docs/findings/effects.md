@@ -8,7 +8,7 @@ Assets and tables: client 16.635.7, data 16.635.3. **Code rules: client 16.402.2
 
 **That is not parity.** Nothing here has been compared with the real game, since no recording exists. Every timing and motion rule below was read in 16.402.20 code and applied to 16.635 assets, so each is `approximated`, never `matched`. Particle outcomes are deliberately not the client's: they come from a trace-seeded stream (W-13).
 
-**Deaths, strikes and statuses are the battle's own.** The API tells each death with its place and cause, each attack's own hit with attacker and victim, and each entity's buffs, so none of these is inferred. A buff's colour filter, its mark and its removal effect are still not drawn: [`../parity/effects.md`](../parity/effects.md).
+**Deaths, strikes and statuses are the battle's own.** The API tells each death with its place and cause, each attack's own hit with attacker and victim, and each entity's buffs, so none of these is inferred. A buff's colour filter now recolours its unit ([`effects-colour.md`](effects-colour.md)); its mark and its removal effect are still not drawn: [`../parity/effects.md`](../parity/effects.md).
 
 See it: [`moments.png`](../renders/effects/moments.png). The still and the hashes in its `summary.txt` are from before the review fixes, so they are not the committed scene hashes.
 
@@ -43,7 +43,7 @@ Two corrections to earlier tickets:
 | `MoveEffect` | The run clip passes `action_frame1` or `action_frame2` | W-05's rule, on the derived clip phase |
 | `ContinuousEffect` | A unit's first tick out of deploying, until it leaves, attached to it | Believed (W-05) for the lifetime. Attached: Known (code) for the spawn's arguments, Believed for the flag's meaning |
 | `DamageEffect` | A strike the API tells, at the victim. `DamageEffectSpecial` for a special hit where the row has one, as the client's accessor falls back | Known (sim) for the moment; the position is Believed, as above |
-| Unit and building `DeathEffect` | A death the API tells, at where it died, whatever its cause. A buff's `DeathEffectOverride` replaces it | Known (sim) for the moment. `KamikazeEffect` and `DestroyAtLimitEffect` are not chosen |
+| Unit and building `DeathEffect` | A death the API tells, at where it died, whatever its cause. A buff's `DeathEffectOverride` replaces it | Known (sim) for the moment. A kamikaze's end plays its `KamikazeEffect` and no death effect ([`effects-colour.md`](effects-colour.md)). `DestroyAtLimitEffect` is not chosen |
 | Tower `DeathEffect` | A tower's death the API tells. Its lasting ruin particle is skipped: the arena draws ruins (`fm/crv-arena`) | Known (sim) |
 | A buff's effects | Its row in an entity's statuses appearing and going: below | Known (code) |
 
