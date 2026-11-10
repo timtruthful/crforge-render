@@ -8,9 +8,15 @@ dependencies {
     implementation("org.crforge:presentation-api:1.0-SNAPSHOT")
     implementation("org.crforge:core:1.0-SNAPSHOT")
     implementation("org.crforge:desktop:1.0-SNAPSHOT")
+    // crforge's conformance observation, the simulation trace W-20 gate 1 compares (SimTrace).
+    implementation("org.crforge:conformance:1.0-SNAPSHOT")
     implementation("com.badlogicgames.gdx:gdx:1.14.2")
     implementation("com.badlogicgames.gdx:gdx-backend-lwjgl3:1.14.2")
     implementation("com.fasterxml.jackson.core:jackson-databind:2.22.2")
+
+    testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
+    testImplementation("org.assertj:assertj-core:3.27.7")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 /** The folder of built game tables: crforge's cache, as its build makes them. */
@@ -19,6 +25,31 @@ val gameTables =
         ?: "${System.getProperty("user.home")}/.crforge/tables/16.635.3"
 
 val replay = rootProject.file("traces/archer-duel.json")
+
+// The headless W-20 gates on every committed trace (SimTracesTest): no window, no bake, no sound.
+// They need the game tables; with none at the configured folder the tests are skipped, and say so.
+tasks.test {
+    systemProperty("crforge.gameTables", gameTables)
+    systemProperty("crforgerender.traces", rootProject.file("traces").path)
+    systemProperty("crforgerender.stagingValidation", rootProject.file("tools/staging/validate.sh").path)
+    maxHeapSize = "768m"
+}
+
+// Plays every committed trace with the host's tick path attached, checks the battle against the
+// same battle alone on every tick, and writes each trace's simulation-trace hash to a file. The
+// staging validation runs it twice and holds the two files equal (W-20 gate 2 on the simulation).
+tasks.register<JavaExec>("simTraces") {
+    group = "verification"
+    description = "Writes every committed trace's simulation-trace hash, the battle gate on (no window)."
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("crforgerender.harness.SimTraces")
+    systemProperty("crforge.gameTables", gameTables)
+    maxHeapSize = "768m"
+    args(
+        rootProject.file("traces").path,
+        (findProperty("crforge.simOut") as String?) ?: layout.buildDirectory.file("sim-traces.txt").get().asFile.path,
+    )
+}
 
 // Writes traces/archer-duel.json anew: the Archer duel's fixed replay.
 tasks.register<JavaExec>("writeTrace") {

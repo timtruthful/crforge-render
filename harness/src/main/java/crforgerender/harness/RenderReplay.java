@@ -26,11 +26,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.IntPredicate;
 import org.crforge.core.battle.data.GameTables;
-import org.crforge.desktop.battle.BattleAdapter;
-import org.crforge.desktop.battle.EntityView;
 import org.crforge.desktop.presentation.PresentationHost;
 import org.crforge.desktop.render.BattleRenderer;
-import org.crforge.desktop.replay.ReplayFile;
 import org.crforge.desktop.replay.ReplayPlayer;
 import org.crforge.presentation.PresentContext;
 
@@ -43,7 +40,8 @@ import org.crforge.presentation.PresentContext;
  * {@value #REFRESHES_A_TICK} refreshes a tick, as a 60 Hz display shows a 20 ticks/s battle.
  *
  * <p>Checks, each stopping the run when it fails: the battle with the plugin attached matches the
- * same battle with none, tick by tick (W-20 gate 1), and the scenes of the run hash to the committed
+ * same battle with none, tick by tick, in crforge's conformance observation (W-20 gate 1, {@link
+ * Lockstep}), and the scenes of the run hash to the committed
  * value (gate 2). Pixels are hashed and reported, not held to a value, since they depend on the
  * driver (gate 3).
  *
@@ -258,7 +256,10 @@ public final class RenderReplay extends ApplicationAdapter {
     void run() throws IOException;
   }
 
-  /** Plays one replay through the host, checking the battle against one with no plugin. */
+  /**
+   * Plays one replay through the host, checking the battle against one with no plugin on every tick
+   * ({@link Lockstep}).
+   */
   private int run(
       Path replayFile,
       FixedClock clock,
@@ -267,13 +268,8 @@ public final class RenderReplay extends ApplicationAdapter {
       Refresh onRefresh,
       AfterTick afterTick)
       throws IOException {
-    GameTables tables = GameTables.loadConfigured();
-    ReplayFile replay = ReplayFile.read(replayFile, tables);
-    if (!replay.playable()) {
-      throw new IllegalStateException(replayFile + " is refused: " + replay.refusals());
-    }
-    ReplayPlayer shown = new ReplayPlayer(replay, tables);
-    ReplayPlayer alone = new ReplayPlayer(replay, tables);
+    Lockstep battles = new Lockstep(replayFile, GameTables.loadConfigured());
+    ReplayPlayer shown = battles.shown();
     PresentationHost host = PresentationHost.discover(new BattleRenderer());
     PresentContext context = new PresentContext(0, 0, WIDTH, HEIGHT, bottomSide);
 
@@ -282,6 +278,7 @@ public final class RenderReplay extends ApplicationAdapter {
     host.present(null, null, null, context);
     target.end();
     host.follow(shown.getSession());
+    battles.start();
     while (true) {
       int tick = shown.getSession().tick();
       for (int refresh = 1; refresh <= refreshesATick; refresh++) {
@@ -294,20 +291,12 @@ public final class RenderReplay extends ApplicationAdapter {
         target.end();
       }
       afterTick.run();
-      if (!shown.stepOnce()) {
+      if (!battles.step()) {
         break;
-      }
-      if (!alone.stepOnce()) {
-        throw new IllegalStateException("the battle alone stopped before the shown one");
-      }
-      String withPlugin = simState(shown);
-      String withNone = simState(alone);
-      if (!withPlugin.equals(withNone)) {
-        throw new IllegalStateException(
-            replayFile + ": the plugin changed the battle at tick " + shown.getSession().tick());
       }
     }
     host.close();
+    System.out.println(replayFile.getFileName() + ": sim trace sha256 " + battles.sha256());
     return shown.getSession().tick();
   }
 
@@ -358,27 +347,6 @@ public final class RenderReplay extends ApplicationAdapter {
   private FileHandle frameFile(int tick, int refresh) {
     return new FileHandle(
         out.resolve("frames").resolve(String.format("t%04d-%d.png", tick, refresh)).toFile());
-  }
-
-  /** The battle's visible state, without the view's live handle into it. */
-  private static String simState(ReplayPlayer player) {
-    StringBuilder state = new StringBuilder();
-    for (EntityView view : BattleAdapter.frame(player.getSession()).entities()) {
-      state
-          .append(view.id())
-          .append(' ')
-          .append(view.name())
-          .append(' ')
-          .append(view.x())
-          .append(' ')
-          .append(view.y())
-          .append(' ')
-          .append(view.hitPoints())
-          .append(' ')
-          .append(view.state())
-          .append('\n');
-    }
-    return state.toString();
   }
 
   /** The clock of an offline run. */

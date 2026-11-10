@@ -29,7 +29,7 @@ docs/parity/         the living list of what is and is not matched
 docs/renders/        rendered output of a run, for looking at
 plugin/              the renderer plugin (ServiceLoader, libGDX)
 audio/               the sound: cue rules, cue log, offline mix, device output
-harness/             plays a replay through crforge's real host, offscreen, to PNG
+harness/             plays a replay through crforge's real host, offscreen, to PNG; holds W-20's gates
 traces/              the fixed replays, the hashes their scenes must keep, their cue logs, and the sweep's cue hash
 tools/bake/          bakes the 2D roster's art, the HUD and the effects from the raw package, against locks
 tools/audio/         bakes the battle's sound from the raw package, against a lock
@@ -81,7 +81,7 @@ All but the first need more:
 - **crforge's built tables,** `~/.crforge/tables/16.635.3` by default, or `-Pcrforge.gameTables=<dir>`.
 - **An OpenGL context** for the harness. It uses a hidden window and asks for software GL.
 
-`renderBattle`, `renderSlice` and `rosterSweep` fail if the plugin changes the battle, or if the scenes stop matching the hash committed beside their traces under `traces/`. After reviewing a change that means to alter them, update the hash with `-Pcrforge.updateGolden`. `:harness:writeRosterTraces` writes the roster's traces anew, which also changes those hashes. `renderStills` runs the battle gate but holds its scenes to no hash.
+`renderBattle`, `renderSlice` and `rosterSweep` fail if the plugin changes the battle, or if the scenes stop matching the hash committed beside their traces under `traces/`. After reviewing a change that means to alter them, update the hash with `-Pcrforge.updateGolden`. `:harness:writeRosterTraces` writes the roster's traces anew, which also changes those hashes. `renderStills` runs the battle gate but holds its scenes to no hash. `:harness:test` plays every committed trace with no window, no bake and no sound, and fails if the host's tick path changes the battle or a second play gives another battle; `simTraces` writes each trace's simulation-trace hash. The gates, and what they leave unproven: [`docs/parity/gates.md`](docs/parity/gates.md).
 
 The sound needs the raw package and the same Python, and its first bake (`:audio:bake`) fetches the pinned decoder, [vgmstream](https://github.com/vgmstream/vgmstream) (Linux x86-64 only), into `audio/build`. `runWindow` plays whatever sound is baked, and is silent with none; `./run.sh` tries the bake first, and if it fails, on another platform or for any other reason, warns and opens the viewer with the sound baked before, if any, and otherwise silent. `audioReplay` fails if the sound changes the battle or if the cues stop matching `traces/<trace>.cues.txt`; `-Pcrforge.updateGolden` writes them after a review, and `-Pcrforge.mixdown=<dir>` also writes the offline mix. What sounds and what does not: [`docs/parity/audio.md`](docs/parity/audio.md). A listening copy is in [`docs/renders/audio/`](docs/renders/audio/).
 
