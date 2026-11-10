@@ -47,3 +47,4 @@ Provenance lives in per-area files (e.g. `units.md`, `sounds.md`, `effects.md`).
 - [`hud.md`](hud.md) — the HUD's clips, health bar rows, text fields and fonts, from the asset files, and how the client drives them, from a `libg` code read of 16.402.20.
 - [`projectile-pose.md`](projectile-pose.md) — how a projectile is turned, lifted, framed and shadowed, and how a shot meets a flyer: the client's pose rule from a `libg` code read of 16.402.20, the sim's height and aim from crforge source, and the projectile table census.
 - [`audio.md`](audio.md) — the audio build: the bank walk, the decoder, each sound's rule and the game version it was read on, and the cue gate.
+- [`hiding-buildings.md`](hiding-buildings.md) — how a building that hides is drawn: the Tesla's reproduction on the committed traces, the client's frame rule from a `libg` code read of 16.402.20, the hide counter stepped again from crforge's `HideHandler`, and the bake's two columns.

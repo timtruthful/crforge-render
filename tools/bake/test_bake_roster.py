@@ -154,5 +154,21 @@ class CharacterShadows(unittest.TestCase):
             bake_roster.character_shadow(dict(self.COLUMNS, ShadowSkew="lean"), "K", [])
 
 
+class CharacterHiding(unittest.TestCase):
+    """The columns of a row that hides while it does not attack (docs/findings/hiding-buildings.md)."""
+
+    def test_a_hiding_row_carries_its_two_times(self):
+        row = {"HidesWhenNotAttacking": True, "HideTimeMs": 800, "UpTimeMs": 700}
+        self.assertEqual(bake_roster.character_hiding(row), {"hideTimeMs": 800, "upTimeMs": 700})
+
+    def test_a_row_that_does_not_hide_carries_nothing(self):
+        self.assertIsNone(bake_roster.character_hiding({"HideTimeMs": 800, "UpTimeMs": 800}))
+        self.assertIsNone(bake_roster.character_hiding({"HidesWhenNotAttacking": False}))
+
+    def test_a_present_non_number_is_refused(self):
+        with self.assertRaises(Refused):
+            bake_roster.character_hiding({"HidesWhenNotAttacking": True, "HideTimeMs": "soon"})
+
+
 if __name__ == "__main__":
     unittest.main()

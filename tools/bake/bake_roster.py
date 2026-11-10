@@ -714,6 +714,14 @@ class ScFile:
         }, sorted(textures)
 
 
+def character_hiding(row):
+    """The columns that pick a hiding row's frames, or None for a row that does not hide while it
+    does not attack (docs/findings/hiding-buildings.md)."""
+    if not row.get("HidesWhenNotAttacking"):
+        return None
+    return {"hideTimeMs": number(row, "HideTimeMs"), "upTimeMs": number(row, "UpTimeMs")}
+
+
 def character_shadow(row, name, gaps):
     """The columns of a row's silhouette, or None if the row does not draw one
     (docs/findings/character-shadow.md)."""
@@ -756,6 +764,9 @@ def row_art(rows, name, kind, row, load_sc, gaps):
                 "rotationOnTimeline": bool(row.get("HasRotationOnTimeline")),
             }
         )
+        hiding = character_hiding(row)
+        if hiding:
+            entry["hiding"] = hiding
         shadow = character_shadow(row, name, gaps)
         if shadow:
             entry["shadow"] = shadow

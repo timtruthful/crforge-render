@@ -202,6 +202,14 @@ final class Scene {
 
       int startY;
 
+      /**
+       * The battle's hide counter of a row that hides while it does not attack, stepped again from
+       * the states told (Hiding), and the tick it was last stepped on.
+       */
+      int hideCounterMs;
+
+      int hideTick;
+
       Unit(int directions, int firstTick, SplittableRandom random) {
         this.firstTick = firstTick;
         facing = new Facing(directions);
@@ -239,6 +247,7 @@ final class Scene {
           continue;
         }
         Unit unit = units.get(entity.id());
+        boolean fresh = unit == null;
         if (unit == null) {
           int directions = directions(row, entity.side());
           unit =
@@ -266,10 +275,46 @@ final class Scene {
           unit.stateTick = frame.tick();
         }
         unit.facing.update(entity.headingX(), entity.headingY(), bottomSide, frame.tick());
+        if (row.hiding() != null) {
+          hide(unit, row.hiding(), entity, frame.tick(), fresh);
+        }
         kept.put(entity.id(), unit);
       }
       units.clear();
       units.putAll(kept);
+    }
+
+    /**
+     * Steps a hiding row's counter once for each tick since it was last stepped, in the state the
+     * battle tells now, as the battle steps it once a tick from its state, and holds it in the states
+     * whose visit ends before the battle's hide handler. A tick that says the row is hidden, and not
+     * waiting to deploy, sets it to the hide time, where the battle has it.
+     */
+    private static void hide(Unit unit, Roster.Hide hiding, EntityFrame entity, int tick, boolean fresh) {
+      boolean holds =
+          entity.state() == EntityState.ATTACKING || entity.state() == EntityState.DEPLOYING;
+      // The battle's state visit ends before its hide handler in these (crforge
+      // core/src/main/java/org/crforge/core/pathfinding/state/EntityStateVisit.java @
+      // e7eecc41ca3a1419a5c776d0fefa1aa5e43165ca, steps 3, 10 and 11).
+      boolean skips =
+          entity.state() == EntityState.WAITING_TO_DEPLOY
+              || entity.state() == EntityState.FOLLOWING_REMOVED
+              || entity.state() == EntityState.CLONE_SETUP;
+      int steps = skips ? 0 : fresh ? 1 : Math.max(0, tick - unit.hideTick);
+      for (int step = 0; step < steps; step++) {
+        unit.hideCounterMs =
+            Hiding.visit(unit.hideCounterMs, holds, Hiding.STEP_MS, hiding.hideTimeMs(), hiding.upTimeMs());
+      }
+      if (entity.hidden() && !entity.deploying()) {
+        unit.hideCounterMs = hiding.hideTimeMs();
+      }
+      unit.hideTick = tick;
+    }
+
+    /** A hiding row's counter as last stepped, or 0 for an entity not kept: for tests. */
+    int hideCounter(int id) {
+      Unit unit = units.get(id);
+      return unit == null ? 0 : unit.hideCounterMs;
     }
 
     /**
@@ -488,6 +533,12 @@ final class Scene {
         int full = Facing.bucket(on, clip.frameCount());
         mirrored = full >= clip.frameCount();
         frame = mirrored ? 2 * clip.frameCount() - 1 - full : full;
+        sync = true;
+      } else if (row.hiding() != null && Hiding.has(clip)) {
+        // Rising and hiding by the battle's hide counter, the client's rule
+        // (docs/findings/hiding-buildings.md).
+        frame =
+            Hiding.frame(unit.hideCounterMs, row.hiding().hideTimeMs(), row.hiding().upTimeMs(), clip);
         sync = true;
       } else {
         frame = ClipClock.loopFrame(tick - unit.firstTick, clip.fps(), clip.frameCount());

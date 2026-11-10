@@ -67,6 +67,7 @@ Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `d12a73e1` or la
 python3 -I tools/render/make_artifacts.py <dir> <artifacts dir>
 python3 -I tools/render/make_roster_artifacts.py ...        # see its usage line
 python3 -I tools/render/make_effects_artifacts.py ...       # see its usage line
+python3 -I tools/render/make_hiding_artifacts.py ...        # see its usage line
 python3 -I tools/bake/test_bake_roster.py                   # the bake's row rules; no Gradle task runs it
 python3 -I tools/bake/test_bake_hud.py                      # the HUD bake's font and bar rules; no Gradle task runs it
 python3 -I tools/bake/test_bake_effects.py                  # the effects bake's rules; no Gradle task runs it

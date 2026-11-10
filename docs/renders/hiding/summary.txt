@@ -1,0 +1,19 @@
+The Tesla's frames by the battle's hide counter (docs/findings/hiding-buildings.md).
+
+roster-battle-tesla.png: traces/roster-battle.json, the red Tesla (id 5000008), ticks 300 to 420,
+every 4th tick, from the committed run's frames (:harness:renderBattle). Deploying, ticks 302 to
+320, frame 22 (hide_start, up). Going down, ticks 321 to 335, frames 23 to 37. Hidden, tick 336 to
+its end at 821, frame 38 (hide_end), with nothing in its range. Before this change the same Tesla
+looped its 56 frames at 24 fps from tick 302: up and down again every 47 ticks.
+
+sweep-19-tesla.png: traces/sweep/sweep-19.json played whole (RenderReplay, its hash to a scratch
+file), the red Tesla (id 5000008), ticks 362 to 430, every 2nd tick. Hidden to tick 369, frame 38.
+Rising to attack, ticks 370 to 384, frames 3 to 19 (appear_start to appear_end over UpTimeMs).
+Up while attacking, ticks 385 to 406, frame 22. Going down when its target is gone, ticks 407 to 421,
+frames 23 to 37, then hidden. The Tesla's beam is not drawn (other-columns in docs/parity/effects.md).
+
+Gates on both runs: battle with the plugin = battle alone, every tick.
+roster-battle scenes sha256 c3bd80b735cd174945d9db21988f7eced1b4b7a8dcb8e118f57cc3969b4b03df
+sweep-19 alone scenes sha256 b63a81d0be5d686f05447bf24d784fcf55616cee15ef6c31f6e64f5752ead07c (not committed: the sweep's hash covers it)
+GL llvmpipe (LLVM 21.1.8, 256 bits)
+Made with: python3 -I tools/render/make_hiding_artifacts.py <render dir> 5000008 <first> <last> <every> <out.png>
