@@ -30,7 +30,17 @@ fi
 export JAVA_HOME="${JAVA_HOME:-/home/user/tools/jdk-21.0.12.1+1}"
 export CRFORGE_FORK="${CRFORGE_FORK:-/home/user/firstmate/projects/crforge-fork}"
 out="${CRFORGE_STAGING_OUT:-$(mktemp -d)}"
-gradle=(./gradlew --no-daemon --console=plain)
+CRFORGE_PYTHON="${CRFORGE_PYTHON:-/home/user/firstmate/data/crv-staging-1/bake-venv/bin/python}"
+CRFORGE_XAPK="${CRFORGE_XAPK:-/home/user/firstmate/projects/crforge-render/assets-src/Clash Royale_160635007.xapk}"
+if [ ! -x "$CRFORGE_PYTHON" ] || ! "$CRFORGE_PYTHON" -I -c 'import texture2ddecoder, PIL, zstandard' >/dev/null 2>&1; then
+  echo "staging validation: CRFORGE_PYTHON ($CRFORGE_PYTHON) must be an executable Python that imports texture2ddecoder, PIL and zstandard (a venv with tools/bake/requirements.txt); set CRFORGE_PYTHON to one" >&2
+  exit 1
+fi
+if [ ! -f "$CRFORGE_XAPK" ]; then
+  echo "staging validation: CRFORGE_XAPK ($CRFORGE_XAPK) is not a file; set CRFORGE_XAPK to the raw game package (.xapk)" >&2
+  exit 1
+fi
+gradle=(./gradlew --no-daemon --console=plain "-Pcrforge.python=$CRFORGE_PYTHON" "-Pcrforge.xapk=$CRFORGE_XAPK")
 findings=()
 
 finding() { # id, file, description
