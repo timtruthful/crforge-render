@@ -99,6 +99,7 @@ public final class CueRules {
     int runTicks = -1;
     boolean continuing;
     List<String> buffs = List.of();
+    final Map<String, Integer> buffSince = new HashMap<>();
   }
 
   /** Rules over a manifest. */
@@ -307,12 +308,14 @@ public final class CueRules {
         if (track.buffs.contains(buff)) {
           continue;
         }
+        track.buffSince.put(buff, tick);
         sounds(tick, buff, "BUFF.Effect", entity.side(), entity.id(), cues);
         for (String moment : BUFF_LASTING) {
           held(tick, buff, moment, entity.side(), entity.id(), buff, cues);
         }
       }
     }
+    track.buffSince.keySet().retainAll(now);
     track.buffs = List.copyOf(now);
   }
 
@@ -488,6 +491,12 @@ public final class CueRules {
       EntityFrame owner = told.get(due.ownerId());
       if (owner == null || (due.ownerBuff() != null && !holds(owner, due.ownerBuff()))) {
         return;
+      }
+      if (due.ownerBuff() != null) {
+        Track track = tracks.get(due.ownerId());
+        if (track == null || !Integer.valueOf(due.startTick()).equals(track.buffSince.get(due.ownerBuff()))) {
+          return;
+        }
       }
     }
     emit(due, cues);

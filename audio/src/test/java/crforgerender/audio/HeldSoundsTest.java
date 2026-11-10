@@ -39,6 +39,7 @@ class HeldSoundsTest {
           "moment\tCurse\tBUFF.Effect\t0\t0\tc/cast",
           "moment\tCurse\tBUFF.ContinuousEffect\t0\t0\tc/aura",
           "moment\tCurse\tBUFF.TopEffect\t0\t100\tc/top",
+          "moment\tRage\tBUFF.ContinuousEffect\t0\t0\tr/loop\t1000",
           "override\tCurse",
           "moment\tCurse\tBUFF.DeathEffectOverride\t0\t0\tc/transform",
           "override\tSilentCurse",
@@ -49,7 +50,8 @@ class HeldSoundsTest {
           event("c/cast"),
           event("c/aura"),
           event("c/top"),
-          event("c/transform"));
+          event("c/transform"),
+          event("r/loop"));
 
   private static String event(String key) {
     return "event\t" + key + "\t0\tevent:/" + key + "\nchoice\t" + key + "\t0\t0\t100\t100\t-6\t0\ts/" + key
@@ -166,6 +168,23 @@ class HeldSoundsTest {
     assertThat(sounds(rules.tick(frame(5, cursed)))).containsExactly("c/cast", "c/aura");
     assertThat(sounds(rules.tick(frame(6, cursed)))).isEmpty();
     assertThat(sounds(rules.tick(frame(7, cursed)))).containsExactly("c/top");
+  }
+
+  @Test
+  void aRepeatingBuffThatGoesAndReturnsBeforeItsNextRepeatKeepsOneChain() throws IOException {
+    CueRules rules = rules();
+    EntityFrame knight = entity(7, EntityKind.TROOP, "Knight", false);
+    rules.tick(frame(1, knight));
+    EntityFrame raged = entity(7, EntityKind.TROOP, "Knight", false, "Rage");
+    assertThat(sounds(rules.tick(frame(2, raged)))).containsExactly("r/loop");
+    assertThat(sounds(rules.tick(frame(3, knight)))).isEmpty();
+    assertThat(sounds(rules.tick(frame(4, raged)))).containsExactly("r/loop");
+    List<String> later = new ArrayList<>();
+    for (int tick = 5; tick < 44; tick++) {
+      later.addAll(sounds(rules.tick(frame(tick, raged))));
+    }
+    // One chain: repeats at tick 4 + 20 and 4 + 40, not also at 2 + 20.
+    assertThat(later).containsExactly("r/loop", "r/loop");
   }
 
   @Test
