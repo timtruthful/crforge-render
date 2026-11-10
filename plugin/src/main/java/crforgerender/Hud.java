@@ -2,6 +2,7 @@ package crforgerender;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ToIntFunction;
 import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.SideFrame;
 import org.crforge.presentation.TickFrame;
@@ -15,13 +16,53 @@ import org.crforge.presentation.TickFrame;
  * @param overtime whether the match is in overtime
  * @param elixirRate the elixir rate, a multiple of the opening rate
  * @param rateAgeTicks how many ticks ago the rate last changed, from which its clip's frame follows
+ * @param overtimeAgeTicks how many ticks ago overtime began, from which the clock's move between its
+ *     clips follows
+ * @param banner the screen banner playing, or null
  * @param panels the side at the bottom of the view, then the other
  */
 record Hud(
-    int tick, int secondsLeft, boolean overtime, int elixirRate, int rateAgeTicks, List<Panel> panels) {
+    int tick,
+    int secondsLeft,
+    boolean overtime,
+    int elixirRate,
+    int rateAgeTicks,
+    int overtimeAgeTicks,
+    Banner banner,
+    List<Panel> panels) {
 
   /** The most elixir a bar holds, in the frame's ten-thousandths. */
   static final int FULL_ELIXIR = 100_000;
+
+  /** The client's HUD clips run at 30 frames a second, against 50 ms a tick. */
+  static final float CLIP_FRAMES_A_TICK = 1.5f;
+
+  /** Settled: as if a change happened long before the first frame this run saw. */
+  static final int LONG_AGO = Integer.MAX_VALUE / 4;
+
+  /** The banner at 60 seconds left (a code read of 16.402.20). */
+  static final String BANNER_60 = "print_60secondsLeft_overtime";
+
+  /** The banner at 30 seconds left. */
+  static final String BANNER_30 = "print_30secondsLeft";
+
+  /** The banner of a new elixir rate. */
+  static final String BANNER_RATE = "print_elixir_speed";
+
+  /**
+   * A screen banner, played once from its first frame.
+   *
+   * @param clip its export in sc/ui.sc
+   * @param ageTicks how many ticks ago it started
+   * @param rate the elixir rate it announces, for the rate's banner; 0 otherwise
+   */
+  record Banner(String clip, int ageTicks, int rate) {
+
+    /** The clip's frame now. */
+    int frame() {
+      return (int) (ageTicks * CLIP_FRAMES_A_TICK);
+    }
+  }
 
   /**
    * One side's panel.
@@ -46,6 +87,15 @@ record Hud(
     return secondsLeft / 60 + ":" + (secondsLeft % 60 < 10 ? "0" : "") + secondsLeft % 60;
   }
 
+  /**
+   * How many ticks ago the multiplier's clip started. Moving into overtime, the client hides the
+   * clock's old clip and shows the new one's, which plays from its first frame (a code read of
+   * 16.402.20).
+   */
+  int multiplierAgeTicks() {
+    return overtime ? Math.min(rateAgeTicks, overtimeAgeTicks) : rateAgeTicks;
+  }
+
   /** The multiplier's text, or null at the opening rate, where the client hides its clip. */
   String multiplier() {
     return elixirRate > 1 ? "x" + elixirRate : null;
@@ -60,7 +110,12 @@ record Hud(
             .append(" rate ")
             .append(elixirRate)
             .append(" age ")
-            .append(rateAgeTicks);
+            .append(rateAgeTicks)
+            .append(" overtime-age ")
+            .append(overtimeAgeTicks);
+    if (banner != null) {
+      out.append(" banner ").append(banner.clip).append(' ').append(banner.ageTicks).append(' ').append(banner.rate);
+    }
     for (Panel panel : panels) {
       out.append(" | ")
           .append(panel.side)
@@ -79,12 +134,41 @@ record Hud(
     return out.append('\n').toString();
   }
 
-  /** Follows a battle's frames, for what a single frame does not tell: when the rate changed. */
+  /**
+   * Follows a battle's frames, for what a single frame does not tell: when the rate changed, when
+   * overtime began, and which banner plays. The banners follow the client's HUD update (a code read
+   * of 16.402.20, docs/findings/hud.md): crossing 60 or 30 seconds left within a section starts its
+   * banner, and a new rate's banner waits until the banner before it has played out. One banner plays
+   * at a time, and a new one replaces the one before.
+   */
   static final class Tracker {
+
+    private final ToIntFunction<String> clipFrames;
+
+    private int lastTick = Integer.MIN_VALUE;
 
     private int rate = -1;
 
     private int changedAt;
+
+    private boolean overtime;
+
+    private int overtimeAt;
+
+    private int secondsLeft;
+
+    private String banner;
+
+    private int bannerAt;
+
+    private int bannerRate;
+
+    private boolean ratePending;
+
+    /** @param clipFrames a banner clip's frame count, from which it is known to have played out */
+    Tracker(ToIntFunction<String> clipFrames) {
+      this.clipFrames = clipFrames;
+    }
 
     /**
      * The HUD of a frame, or null outside a match.
@@ -96,10 +180,10 @@ record Hud(
       if (frame.sides().isEmpty()) {
         return null;
       }
-      if (frame.elixirRate() != rate) {
-        // The first frame is no change: the clip shows settled, not arriving.
-        changedAt = rate < 0 ? Integer.MIN_VALUE / 2 : frame.tick();
-        rate = frame.elixirRate();
+      int seconds = Math.ceilDiv(frame.sectionLeftMs(), 1000);
+      if (frame.tick() != lastTick) {
+        follow(frame, seconds);
+        lastTick = frame.tick();
       }
       List<Panel> panels = new ArrayList<>(frame.sides().size());
       for (int want : new int[] {bottomSide, 1 - bottomSide}) {
@@ -116,13 +200,64 @@ record Hud(
           }
         }
       }
+      Banner playing =
+          banner == null || playedOut(frame.tick()) ? null : new Banner(banner, frame.tick() - bannerAt, bannerRate);
       return new Hud(
           frame.tick(),
-          Math.ceilDiv(frame.sectionLeftMs(), 1000),
+          seconds,
           frame.overtime(),
           frame.elixirRate(),
-          frame.tick() - changedAt,
+          age(frame.tick(), changedAt),
+          age(frame.tick(), overtimeAt),
+          playing,
           List.copyOf(panels));
+    }
+
+    private void follow(TickFrame frame, int seconds) {
+      int tick = frame.tick();
+      if (rate < 0) {
+        // The first frame is no change: what it shows is settled, not arriving.
+        rate = frame.elixirRate();
+        changedAt = Integer.MIN_VALUE;
+        overtime = frame.overtime();
+        overtimeAt = Integer.MIN_VALUE;
+        secondsLeft = seconds;
+        return;
+      }
+      boolean sameSection = frame.overtime() == overtime;
+      if (frame.overtime() && !overtime) {
+        overtimeAt = tick;
+      }
+      if (sameSection && seconds <= 30 && secondsLeft > 30) {
+        start(BANNER_30, tick, 0);
+      } else if (sameSection && seconds <= 60 && secondsLeft > 60) {
+        start(BANNER_60, tick, 0);
+      }
+      if (frame.elixirRate() != rate) {
+        changedAt = tick;
+        ratePending = frame.elixirRate() > 0;
+      }
+      if (ratePending && (banner == null || playedOut(tick))) {
+        start(BANNER_RATE, tick, frame.elixirRate());
+        ratePending = false;
+      }
+      rate = frame.elixirRate();
+      overtime = frame.overtime();
+      secondsLeft = seconds;
+    }
+
+    private void start(String clip, int tick, int announced) {
+      banner = clip;
+      bannerAt = tick;
+      bannerRate = announced;
+    }
+
+    private boolean playedOut(int tick) {
+      return (int) ((tick - bannerAt) * CLIP_FRAMES_A_TICK) >= clipFrames.applyAsInt(banner);
+    }
+
+    private static int age(int tick, int at) {
+      return at == Integer.MIN_VALUE ? LONG_AGO : tick - at;
     }
   }
 }

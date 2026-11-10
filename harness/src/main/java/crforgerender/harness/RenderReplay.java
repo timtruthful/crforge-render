@@ -20,8 +20,11 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
+import java.util.function.IntPredicate;
 import org.crforge.core.battle.data.GameTables;
 import org.crforge.desktop.battle.BattleAdapter;
 import org.crforge.desktop.battle.EntityView;
@@ -48,6 +51,10 @@ import org.crforge.presentation.PresentContext;
  * replays are a sweep: the gates run on each, a scene is made for every tick, one tick in {@value
  * #SWEEP_PAINT_EVERY} is painted and none written, and what the scenes showed is reported
  * ({@link Coverage}).
+ *
+ * <p>Given a replay and the system property {@code crforgerender.ticks}, a list of ticks, it is a
+ * stills run: the battle gate still runs on every tick, but only those ticks are painted and
+ * written, each once, and the scenes are not held to a hash.
  */
 public final class RenderReplay extends ApplicationAdapter {
 
@@ -68,6 +75,20 @@ public final class RenderReplay extends ApplicationAdapter {
   private final int bottomSide;
 
   private Throwable failure;
+
+  /** The ticks a stills run writes, or null for every one. */
+  private final IntPredicate stills = stills(System.getProperty("crforgerender.ticks"));
+
+  static IntPredicate stills(String ticks) {
+    if (ticks == null || ticks.isBlank()) {
+      return null;
+    }
+    Set<Integer> wanted = new HashSet<>();
+    for (String tick : ticks.split(",")) {
+      wanted.add(Integer.parseInt(tick.strip()));
+    }
+    return wanted::contains;
+  }
 
   private RenderReplay(Path replayPath, Path out, Path golden, int bottomSide) {
     this.replayPath = replayPath;
@@ -108,7 +129,7 @@ public final class RenderReplay extends ApplicationAdapter {
     Files.createDirectories(out.resolve("frames"));
     FixedClock clock = new FixedClock();
     List<String> scenes = new ArrayList<>();
-    CrForgeRenderPlugin.offline(clock, scenes::add);
+    CrForgeRenderPlugin.offline(clock, scenes::add, stills);
     MessageDigest scenesHash = MessageDigest.getInstance("SHA-256");
     MessageDigest pixels = MessageDigest.getInstance("SHA-256");
     FrameBuffer target = new FrameBuffer(Pixmap.Format.RGBA8888, WIDTH, HEIGHT, false);
@@ -122,6 +143,9 @@ public final class RenderReplay extends ApplicationAdapter {
               REFRESHES_A_TICK,
               target,
               (tick, refresh) -> {
+                if (stills != null && !(stills.test(tick) && refresh == REFRESHES_A_TICK)) {
+                  return;
+                }
                 Pixmap image = read();
                 pixels.update(image.getPixels().duplicate());
                 PixmapIO.writePNG(frameFile(tick, refresh), image, 1, false);
@@ -159,7 +183,7 @@ public final class RenderReplay extends ApplicationAdapter {
             + "\n";
     Files.writeString(out.resolve("summary.txt"), summary);
     System.out.print(summary);
-    if (bottomSide == 0) {
+    if (bottomSide == 0 && stills == null) {
       checkGolden(scenesSha);
     }
   }

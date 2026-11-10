@@ -76,9 +76,23 @@ final class Scene {
   record Placeholder(
       int id, EntityKind kind, String name, int side, float x, float y, int lift, int radius, float hp) {}
 
-  /** An entity's health bar, in game units. */
+  /**
+   * An entity's health bar, in game units.
+   *
+   * @param level the entity's level, counted from 1 as the match counts a card's level, or {@link
+   *     EntityFrame#NO_LEVEL} for a frame that tells none
+   */
   record Bar(
-      int id, String name, EntityKind kind, int side, float x, float y, int lift, int hitPoints, int maxHitPoints) {}
+      int id,
+      String name,
+      EntityKind kind,
+      int side,
+      float x,
+      float y,
+      int lift,
+      int hitPoints,
+      int maxHitPoints,
+      int level) {}
 
   /**
    * A body's clip drawn again as a shape on the ground (docs/findings/character-shadow.md). Its
@@ -686,11 +700,11 @@ final class Scene {
         units.sprites(entity, latest.tick(), x, y, from, alpha, paint);
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {
           int lift = units.lift(entity);
-          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, entity.hitPoints(), entity.maxHitPoints()), null));
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
         }
       } else {
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE && entity.kind() != EntityKind.AREA_EFFECT) {
-          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, entity.hitPoints(), entity.maxHitPoints()), null));
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
         }
         if (overlay != null && overlay.drawsArea(entity)) {
           continue;
