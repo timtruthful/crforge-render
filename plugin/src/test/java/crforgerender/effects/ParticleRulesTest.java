@@ -112,8 +112,8 @@ class ParticleRulesTest {
     String fall =
         ",\"ParticleCount\":1,\"ParticleMinSpeed\":100,\"ParticleMaxSpeed\":100,\"Inertia\":100,"
             + "\"ParticleStartZ\":10,\"ParticleGravity\":-10000";
-    Particle bounced = new Particle(emitter(fall + ",\"NoBounce\":true"), new SplittableRandom(1), 0, 1, 1f, 0, false, 0, 0, 0);
-    Particle falling = new Particle(emitter(fall), new SplittableRandom(1), 0, 1, 1f, 0, false, 0, 0, 0);
+    Particle bounced = new Particle(emitter(fall), new SplittableRandom(1), 0, 1, 1f, 0, false, 0, 0, 0);
+    Particle falling = new Particle(emitter(fall + ",\"NoBounce\":true"), new SplittableRandom(1), 0, 1, 1f, 0, false, 0, 0, 0);
     // z = 1 - 0.0005 t², which reaches the floor at 0 in the third 16 ms step.
     for (int step = 0; step < 3; step++) {
       bounced.step(16);
@@ -129,5 +129,26 @@ class ParticleRulesTest {
       falling.step(16);
       assertThat((bounced.x - fromX) / (falling.x - fromFalling)).isCloseTo(0.65f, within(0.0001f));
     }
+  }
+
+  @Test
+  void a_row_without_no_bounce_lands_on_the_ground_and_a_no_bounce_row_falls_through() {
+    // The Archer's death burst, Death_elixir_burst1, has no NoBounce: its pieces fall back to the
+    // ground and stay on it rather than sinking below it, which on screen drifts them down the field.
+    String fall =
+        ",\"ParticleCount\":1,\"ParticleMinSpeed\":0,\"ParticleMaxSpeed\":0,\"ParticleStartZ\":39,"
+            + "\"ParticleMinVelocityZ\":600,\"ParticleMaxVelocityZ\":600,\"ParticleGravity\":-1700";
+    Particle landing = new Particle(emitter(fall), new SplittableRandom(1), 0, 1, 1f, 0, false, 0, 0, 0);
+    Particle sinking =
+        new Particle(emitter(fall + ",\"NoBounce\":true"), new SplittableRandom(1), 0, 1, 1f, 0, false, 0, 0, 0);
+    float lowest = Float.MAX_VALUE;
+    for (int tick = 0; tick < 40; tick++) {
+      landing.step(50);
+      sinking.step(50);
+      lowest = Math.min(lowest, landing.z);
+    }
+    // z = 3.9 + (60 - 0.085 t) t / 1000 would be far below 0 by 2 s without a floor.
+    assertThat(lowest).isGreaterThanOrEqualTo(0f);
+    assertThat(sinking.z).isLessThan(-100f);
   }
 }

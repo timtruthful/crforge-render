@@ -79,7 +79,7 @@ W-16 left how a particle moves unread. **Known (code, 16.402.20)**, in the const
 | Speed | `ParticleMinSpeed` plus a draw × the effect's scale. **Falls by `Inertia × dt × 0.001`, and stops at 0** |
 | Position | Starts at radius `(min + draw) / 2` along the direction, plus `ParticleStartX × 0.1` and an area offset. Moves by `speed × direction × dt × 0.0001` |
 | Height | `ParticleStartZ × 0.1 + (vz + g × t / 2) × t × 0.001`, with `vz = VelocityZ × 0.1` and `g = ParticleGravity × 0.0001` |
-| Floor | **Only `NoBounce` rows have one, at 0: others fall through.** The name misleads, and this is as read. Landing multiplies the direction and height velocity by 0.65, **not the speed**, so under `Inertia` the speed still falls from its own value. `StopOnBounce` stops all instead. Either restarts the height clock |
+| Floor | **Every row lands at 0 except `NoBounce` rows, which fall through.** The client's `NoBounce` accessor returns the flag negated, and the particle constructor drops the floor to −1,000,000 only when that is false. An earlier read missed the negation and had it the other way round, so death, deploy and tower debris sank below the ground and drifted down the screen (issue #28). Landing multiplies the direction and height velocity by 0.65, **not the speed**, so under `Inertia` the speed still falls from its own value. `StopOnBounce` stops all instead. Either restarts the height clock |
 | Size | `(1 + RandomScale draw) × 0.01 × scale × (StartScale + age × (EndScale − StartScale) / life)` |
 | Opacity | `age / FadeInDuration`, times the share left of `FadeOutDuration` at the end of life |
 | Turn | `RotateToDirection`: the direction, plus `RotateSpeed × 0.01` degrees per step |
