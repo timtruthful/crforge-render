@@ -17,6 +17,7 @@ package crforgerender.effects;
  * @param timeMs how long it has run, for its children's clocks
  * @param alpha how opaque it is, 0 to 1
  * @param layer the scene layer
+ * @param reach a beam's way to its target, or null for none: the painter turns and stretches it
  */
 public record Part(
     int id,
@@ -32,4 +33,5 @@ public record Part(
     float angle,
     int timeMs,
     float alpha,
-    String layer) {}
+    String layer,
+    Reach reach) {}

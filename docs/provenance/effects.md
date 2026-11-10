@@ -119,3 +119,92 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - version: not version-bound.
 - method: `Scene`'s paint groups take one call; other increments' files are untouched.
 - confidence: Known.
+
+## Colour channel: tints, hits, kamikaze and beams
+
+Findings: [`../findings/effects-colour.md`](../findings/effects-colour.md). Same code source and capture as above, read through a private copy of `~/tools/cr-ghidra-proj` and `python3 -I` scans with capstone of the same `libg.decrypted.so`.
+
+### colour-channel: the colour on a sprite
+- decision: `Scene.Sprite` carries a `Look`, a colour transform and a clip-space matrix; the painter passes the colour as the clip's parent colour and composes the matrix before the placement. A sprite with none prints as before.
+- source:
+    - libg: the filter update combines into each render part of the owner, multiplies multiplied over 255 and adds summed and held to 255 [`FUN_0092ebdc`, filter vtable `PTR_FUN_0198c318` slot 3]
+    - findings: the art's own colour composition in `SceneRenderer.compose`, unchanged
+- version: 16.402.20
+- method: decompile read; `ColourTest`, `SceneTest`.
+- confidence: Known for the combination; the alpha skip on the owner's virtual `+0x170` is not applied (Believed off).
+
+### colour-filter: the filter object
+- decision: a filter's frame is its clock's share of its length over its frames; one that does not loop ends as its clock reaches its length, a looping one wraps; its first child's colour, and matrix where asked, is what it applies. The bake writes each filter clip's first child per frame, keeping the last placed on a frame that does not place it.
+- source:
+    - libg: constructor [`FUN_0092ea34`]: owner, clip by file and export, loop, transform flag, length (`-1` is frame time × frames × 1000); update [`FUN_0092ebdc`]
+    - asset: `sc/effects.sc` filter exports, e.g. `filter_cold` (60 fps, 29 frames, add (0, 53→8, 163), alpha 253)
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `tools/bake/test_bake_effects.py`, `ColourTest`.
+- confidence: Known; Believed for keeping an unplaced child's last transform.
+
+### colour-buff-filter: status tints
+- decision: a buff row's `FilterFile` and `FilterExportName` loop on the unit while the API tells the buff.
+- source:
+    - libg: the buff graphics object's constructor makes a filter from the row's two accessors [`FUN_009348c8`, `FUN_00edae3c`, `FUN_00edae44`], looping unless a byte at row `+0x139` is set, the transform flag from `+0x138`
+    - table: `character_buffs*.toml`: 32 reached rows with a filter, e.g. Freeze, ZapFreeze and IceWizardSlowDown `filter_cold`, Poison `filter_poison`, Rage `filter_rage`, Invisibility `filter_invisible`, HealSpiritBuff `filter_heal`
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `ColourTest`.
+- confidence: Known for the filter; Believed that the two flags are unset on 16.635 rows (their columns were not named); Believed that it ends with the buff (the destructor was not read).
+
+### colour-clone: the clone look
+- decision: an entity the API tells as a clone loops `filter_hologram_character`, or its row's `CustomCloneFilter`, from `sc/effects.sc`.
+- source:
+    - libg: the character graphics update builds the name, replaces it with the row's string at `+0x758` if set, and makes a looping filter when the object's virtual `+0x140` holds [function at `0x0093a750`]; the projectile graphics update does the same [`FUN_009554b0`]
+    - asset: `filter_hologram_character`: alpha 218, add (0, 100, 100 to 150)
+    - table: `CustomCloneFilter` on 1 reached row, `SkeletonKingSkeleton`
+    - crforge: presentation-api `EntityFrame.isClone`
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `ColourTest`.
+- confidence: Known for the filter; Believed that `+0x140` is the clone test (it is the test the API's `isClone` answers) and that the file is `sc/effects.sc` (a run-time global names it).
+
+### colour-hit-nudge: a hit moves its victim
+- decision: on each strike told, the victim row's `DamageExportName` clip for the push on screen from the attacker to the victim (`_down`, `_left`, `_up`, `_right` by quarters) plays from its start; only its first child's matrix is applied.
+- source:
+    - libg: the character graphics constructor appends `_down`, `_left`, `_up`, `_right` to the row's string at `+0x800` [`FUN_00936e58`, accessor `FUN_00ee0560`]; the hit routine picks by `((angle + 315 or 135) mod 360) / 90` and resets the clock [`0x0093e3d8`, graphics vtable `0x0198cd18` slot 32]; the update advances the clock and drops the clip past its frames [function at `0x00939dec`]; the matrix is composed and identity colour written [`FUN_0093d2e0`]; the angle routine [`FUN_013946d4`]
+    - asset: `filter_damage_*`, `filter_damage_wobble_*` in `sc/effects.sc`
+    - table: `DamageExportName` on 255 rows
+- version: 16.402.20; data 16.635.3
+- method: decompile read, capstone disassembly of the hit routine; `ColourTest`.
+- confidence: Known for the clips, the choice by quarters, the clock and that no colour is applied; Believed for the vector (the routine's caller is virtual and was not found): taken as away from the attacker.
+
+### colour-effect-filter: an effect's Filter component
+- decision: a `Filter` component recolours the entity its effect is placed at, looping with a looping effect, and ends as its effect stops.
+- source:
+    - libg: the component starter's type 1 makes a filter on the effect's owner with the effect's loop flag [`FUN_0092c58c`]; the component loader names the types [`FUN_00f65a8c`]
+    - table: `legacy_vfx/effects.json`: 16 reached components
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `ColourTest`.
+- confidence: Known for the start; Believed for the owner being the entity it is placed at, and for its end with its effect.
+
+### colour-kamikaze: a kamikaze's end
+- decision: on a death told with cause `KAMIKAZE` of a row with `Kamikaze`, play its `KamikazeEffect`, if any, and no death effect.
+- source:
+    - libg: the kamikaze path of the attack's fire routine sets the object's flag `+0x171` and hands `KamikazeEffect` (character `+0x518`) to the graphics [`FUN_01083018`, called from `FUN_010c619c`]; the death effect getter returns nothing once `+0x171` is set, before a buff's override [`FUN_01082898`]
+    - table: `KamikazeEffect` on 3 reached rows; `Kamikaze` on 13
+    - crforge: presentation-api `DeathFrame.cause`
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `ColourTest`.
+- confidence: Known for the rule; the moment is the death told, not the fire.
+
+### colour-beams: a beam's turn and stretch
+- decision: a clip component with a `FlashWidth` and a target replaces its matrix by a turn to the target and a stretch along x of the screen distance over the width (a turn only for a negative width).
+- source:
+    - libg: the loader keeps `FlashWidth` at component `+0xb8` [`FUN_00f65a8c`], the starter passes it [`FUN_00f22064`, `FUN_0092a360`], the clip component's update builds the matrix [`FUN_0092a994`]
+    - table: 10 reached clip components with a width, e.g. `Tesla_beam` 80, `inferno_beam_lvl1` 170
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `ColourTest`.
+- confidence: Known for the matrix; the pivot offset, height correction and the plugin's straight-down screen are not the client's.
+
+### colour-beam-moments: when a beam has a target
+- decision: `TargetedHitEffect` (or `TargetedHitEffectSpecial` for a special hit) at the attacker on each strike, aimed at the victim; `AttackStartEffect` aimed at what the unit targets; `TargettedDamageEffect1` to `3` lasting from the first strike on a victim while the attack holds, its stage by the battle's window walk on the derived attack timer.
+- source:
+    - libg: the loader's stores, `TargetedHitEffect` `+0x220`, `TargetedHitEffectSpecial` `+0x228`, `TargettedDamageEffect` per stage at `+0xb0` of each stage's entry [`0xee2148`, `0xedefb0`]; their readers were not traced
+    - crforge: `core/.../battle/unit/AttackSequence.java` `windowAt`; presentation-api `StrikeFrame`, `EntityFrame.hasTarget`, `targetX`, `targetY`
+- version: 16.402.20; data 16.635.3
+- method: loader scan; `ColourTest`.
+- confidence: Believed for the moments, from the columns' names and the beams' source and target.

@@ -15,8 +15,10 @@ Writes under <out>:
   sc/fx_<file>_<n>.png  which it never touches, so that the two can be baked in either order
   effects-manifest.json versions, every source's hash, every output's hash, and what was not baked
 
-Sound-only components are dropped here: sound is the audio bake's. Prefab, Filter and text components
-are not drawn, and are counted in the manifest's "notDrawn" (docs/parity/effects.md). The output is
+Sound-only components are dropped here: sound is the audio bake's. Prefab and text components are not
+drawn, and are counted in the manifest's "notDrawn" (docs/parity/effects.md). A filter is not art: its clip
+recolours, and for a hit nudges, the unit it is on, so it is baked as its first child's colour and matrix on
+each frame (docs/findings/effects-colour.md). The output is
 deterministic, and the source hashes must equal the lock's or the bake is refused.
 
 Usage: bake_effects.py --xapk <file> --out <dir> --work <dir> --lock <file> [--write-lock]
@@ -31,7 +33,22 @@ import zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bake_roster as roster  # noqa: E402
-from bake_roster import Refused, Rows, ScFile, number, read_sc, read_sctx, sc_path, short_sha, unpack, write_json  # noqa: E402
+from bake_roster import (  # noqa: E402
+    IDENTITY_COLOR,
+    IDENTITY_MATRIX,
+    NO_INDEX,
+    Refused,
+    Rows,
+    ScFile,
+    number,
+    read_sc,
+    read_sctx,
+    round_float,
+    sc_path,
+    short_sha,
+    unpack,
+    write_json,
+)
 
 # Rows a battle always has, which no card reaches.
 TOWER_ROWS = ("PrincessTower", "KingTower")
@@ -39,7 +56,8 @@ TOWER_ROWS = ("PrincessTower", "KingTower")
 COLUMNS = {
     "CHARACTER": (
         "SpawnEffect", "DeathEffect", "AttackStartEffect", "ProjectileEffect", "DamageEffect", "DamageEffectSpecial",
-        "MoveEffect", "ContinuousEffect",
+        "MoveEffect", "ContinuousEffect", "KamikazeEffect", "TargetedHitEffect", "TargetedHitEffectSpecial",
+        "TargettedDamageEffect1", "TargettedDamageEffect2", "TargettedDamageEffect3",
     ),
     "PROJECTILE": ("HitEffect", "TrailEffect", "DeathEffect"),
     "AEO": ("ScaledEffect", "LoopingEffect", "OneShotEffect"),
@@ -52,6 +70,15 @@ BUFF_NUMBERS = (
     "TopEffectVerticalOffset",
 )
 BUFF_FLAGS = ("LoopContinuousEffect",)
+# A character's numbers its effects read: the inferno's beam stages (docs/findings/effects-colour.md).
+CHARACTER_NUMBERS = ("LoadTime", "VariableDamageTime1", "VariableDamageTime2")
+# The file the client's own filters are in: a unit's hit nudge and the clone look (Believed: the client
+# names the file through a run-time global; these exports are only in this one).
+FILTER_FILE = "sc/effects.sc"
+# The clone look when a row names none (16.402.20's character graphics).
+CLONE_FILTER = "filter_hologram_character"
+# A hit's nudge: the row's DamageExportName with each direction, in the client's order.
+HIT_DIRECTIONS = ("_down", "_left", "_up", "_right")
 # A particle living this long is a tower's lasting ruin, which the arena draws (W-16).
 RUIN_LIFE_MS = 100000
 # The emitter fields the runtime reads, with the default a row without one means.
@@ -78,7 +105,7 @@ class Bake:
 
     def __init__(self, rows, emitters, load_sc):
         self.rows, self.source_emitters, self.load_sc = rows, emitters, load_sc
-        self.effects, self.emitters = {}, {}
+        self.effects, self.emitters, self.filters = {}, {}, {}
         self.gaps, self.not_drawn = [], {}
 
     def note(self, what):
@@ -142,7 +169,11 @@ class Bake:
             sc = self.art(component["FileName"], component["ExportName"], effect_name)
             if sc is None:
                 return None
-            return {"sc": sc, "export": component["ExportName"], "timeMs": at, "layer": layer, "scale": scale}
+            part = {"sc": sc, "export": component["ExportName"], "timeMs": at, "layer": layer, "scale": scale}
+            flash_width = number(component, "FlashWidth")
+            if flash_width:
+                part["flashWidth"] = flash_width  # a beam: stretched and turned to a target
+            return part
         if kind == "ParticleEmitter":
             name = component.get("ParticleEmitterName")
             if component.get("EmitterReplaceType"):
@@ -155,8 +186,33 @@ class Bake:
             if not name or not self.effect(name):
                 return None
             return {"effect": name, "timeMs": at, "layer": layer, "scale": scale}
-        self.note(str(kind))  # Filter and Prefab
+        if kind == "Filter":
+            key = self.filter(component.get("FileName"), component.get("ExportName"), effect_name)
+            if key is None:
+                return None
+            return {"filter": key, "timeMs": at, "layer": layer, "scale": scale}
+        self.note(str(kind))  # Prefab
         return None
+
+    def filter(self, file_name, export, where):
+        """Takes a filter clip; its key, or None and a gap."""
+        if not file_name or not export:
+            return None
+        name = sc_path(file_name)
+        key = "%s:%s" % (name[3:-3], export)
+        if key in self.filters:
+            return key if self.filters[key] is not None else None
+        self.filters[key] = None
+        try:
+            sc = self.load_sc(name).sc
+        except KeyError:
+            sc = None
+        clip_id = None if sc is None else sc["exports"].get(export)
+        if clip_id is None or clip_id not in sc["clips"] or not sc["clips"][clip_id]["fps"]:
+            self.gaps.append({"where": where, "filter": export, "file": name, "why": "no such filter clip"})
+            return None
+        self.filters[key] = {"fps": sc["clips"][clip_id]["fps"], "frames": filter_frames(sc, clip_id)}
+        return key
 
     def emitter(self, name):
         """Takes an emitter; False if it has nothing to spawn."""
@@ -192,6 +248,23 @@ class Bake:
         return True
 
 
+def filter_frames(sc, clip_id):
+    """A filter clip's first child's colour (multiply RGBA, add RGB) and matrix on each frame. The client reads
+    them from that child as each frame is set; a frame that does not place it keeps the last (Believed)."""
+    clip = sc["clips"][clip_id]
+    matrices, colors = sc["banks"][clip["bank"]]
+    color, matrix, out, at = IDENTITY_COLOR, IDENTITY_MATRIX, [], clip["offset"]
+    for count, _ in clip["frames"]:
+        for i in range(count):
+            child, m, c = sc["elements"][at + 3 * i : at + 3 * i + 3]
+            if child == 0:
+                matrix = tuple(matrices[m]) if m != NO_INDEX else IDENTITY_MATRIX
+                color = tuple(int(v) for v in colors[c]) if c != NO_INDEX else IDENTITY_COLOR
+        at += 3 * count
+        out.append(list(color) + [round_float(v) for v in matrix])
+    return out
+
+
 def is_ruin(emitter):
     return emitter.get("ParticleMinLife", 0) >= RUIN_LIFE_MS and emitter.get("ParticleCount") == 1
 
@@ -225,11 +298,27 @@ def row_value(rows, bake_state, name):
         if section == "PROJECTILE" and number(row, "ProjectileRange"):
             entry["flyingBody"] = True
         if section == "BUFF":
+            key = bake_state.filter(row.get("FilterFile"), row.get("FilterExportName"), name)
+            if key:
+                entry["filter"] = key
             numbers = {field: number(row, field) for field in BUFF_NUMBERS if row.get(field)}
             numbers.update({field: 1 for field in BUFF_FLAGS if row.get(field)})
             if found and numbers:
                 entry["numbers"] = numbers
         if section in ("CHARACTER", "BUILDING"):
+            if row.get("Kamikaze"):
+                entry["kamikaze"] = True
+            damage = row.get("DamageExportName")
+            if isinstance(damage, str) and damage:
+                keys = [bake_state.filter(FILTER_FILE, damage + way, name) for way in HIT_DIRECTIONS]
+                if all(keys):
+                    entry["hitFilter"] = damage
+            clone = row.get("CustomCloneFilter")
+            if isinstance(clone, str) and clone and bake_state.filter(FILTER_FILE, clone, name):
+                entry["cloneFilter"] = clone
+            numbers = {field: number(row, field) for field in CHARACTER_NUMBERS if row.get(field)}
+            if numbers and any(c.startswith("TargettedDamageEffect") for c in found):
+                entry["numbers"] = numbers
             projectile = row.get("Projectile")
             if isinstance(projectile, str) and projectile:
                 entry["projectile"] = projectile.split(".")[-1]
@@ -267,6 +356,8 @@ def run_bake(args, apk):
         return sc_files[name]
 
     state = Bake(rows, emitters, load_sc)
+    if not state.filter(FILTER_FILE, CLONE_FILTER, "clone"):
+        raise Refused("no clone filter %s in %s" % (CLONE_FILTER, FILTER_FILE))
     table = {}
     for name in reached_rows(rows):
         value = row_value(rows, state, name)
@@ -325,6 +416,9 @@ def run_bake(args, apk):
             "effects": drawn_effects,
             "emitters": drawn_emitters,
             "ruins": sorted(name for name, value in drawn_emitters.items() if is_ruin(value)),
+            "filters": {name: value for name, value in sorted(state.filters.items()) if value is not None},
+            "filterFile": FILTER_FILE[3:-3],
+            "cloneFilter": CLONE_FILTER,
         },
         compact=True,
     )
