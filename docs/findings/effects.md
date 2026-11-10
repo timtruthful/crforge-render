@@ -79,12 +79,14 @@ W-16 left how a particle moves unread. **Known (code, 16.402.20)**, in the const
 | Speed | `ParticleMinSpeed` plus a draw × the effect's scale. **Falls by `Inertia × dt × 0.001`, and stops at 0** |
 | Position | Starts at radius `(min + draw) / 2` along the direction, plus `ParticleStartX × 0.1` and an area offset. Moves by `speed × direction × dt × 0.0001` |
 | Height | `ParticleStartZ × 0.1 + (vz + g × t / 2) × t × 0.001`, with `vz = VelocityZ × 0.1` and `g = ParticleGravity × 0.0001` |
-| Floor | **Only `NoBounce` rows have one, at 0: others fall through.** The name misleads, and this is as read. Landing multiplies speed and height velocity by 0.65, or stops all with `StopOnBounce`, and restarts the height clock |
+| Floor | **Only `NoBounce` rows have one, at 0: others fall through.** The name misleads, and this is as read. Landing multiplies the direction and height velocity by 0.65, **not the speed**, so under `Inertia` the speed still falls from its own value. `StopOnBounce` stops all instead. Either restarts the height clock |
 | Size | `(1 + RandomScale draw) × 0.01 × scale × (StartScale + age × (EndScale − StartScale) / life)` |
 | Opacity | `age / FadeInDuration`, times the share left of `FadeOutDuration` at the end of life |
 | Turn | `RotateToDirection`: the direction, plus `RotateSpeed × 0.01` degrees per step |
 | Frame | `LoopParticleClip`: its own rate, looping. `PlayParticleClipOnce`: its own rate, held. **Otherwise spread over the particle's life** |
 | Step | With `Inertia`, fixed 16 ms steps with the remainder carried, three a tick. Without it, one 50 ms step (W-16, W-13's delta) |
+| Live cap | `ParticleCount`, at most 100: **an emitter without one spawns nothing**. Even angles spread over this cap, not the row's count. On the client's lowest device tier, without `NoLowEndOptimization`, the cap is a quarter, at least one, so there a row without a count spawns one at a time; that tier is not drawn here |
+| Spawn | The emitter steps its particles, then spawns while it lives, then ages. **A step either counts the wait down by its time or spawns, never both**: with the wait at 0 or below it spawns, steps the new particle by the time the wait ran over (without a bounce), adds `ParticleMinInterval` plus a draw to the wait, and spawns again while that is still at 0 or below and there is room. With no room the wait goes back to 0. The first spawn is at the emitter's start |
 
 A first emitter frame label also makes the clip play; that label's string is not in the capture's static data, so it is a gap. Between ticks a particle tweens as an entity does, and its clip frame holds.
 

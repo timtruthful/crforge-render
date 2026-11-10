@@ -38,6 +38,8 @@ final class EmitterRun {
     this.scale = scale;
     int minLife = Math.max(emitter.get("MinLife"), 1);
     life = minLife + Particle.draw(random, emitter.get("MaxLife") - minLife);
+    // The client's cap on live particles: none without a ParticleCount. On its lowest device tier it
+    // would take a quarter, at least one, unless NoLowEndOptimization: that tier is not drawn here.
     limit = Math.min(emitter.get("ParticleCount"), MOST_LIVE);
   }
 
@@ -62,22 +64,35 @@ final class EmitterRun {
         each.remove();
       }
     }
-    spawn(x, y, lift, parentAngle, field);
+    if (!stopped && age < life && !emitter.clips().isEmpty()) {
+      spawn(ms, x, y, lift, parentAngle, field);
+    }
     age += ms;
-    waitMs -= ms;
   }
 
-  private void spawn(float x, float y, int lift, float parentAngle, boolean field) {
-    if (stopped || age >= life || emitter.clips().isEmpty()) {
+  /**
+   * The client's spawn rule (16.402.20): a tick either counts the wait down or spawns, never both. A
+   * spawn whose wait has run over steps its new particle by the time over, and spawns again while the
+   * next wait is still over and there is room. With no room, the wait starts again from nothing.
+   */
+  private void spawn(int ms, float x, float y, int lift, float parentAngle, boolean field) {
+    if (waitMs >= 1) {
+      waitMs -= ms;
+      return;
+    }
+    if (particles.size() >= limit) {
+      waitMs = 0;
       return;
     }
     int minInterval = emitter.get("ParticleMinInterval");
     int range = emitter.get("ParticleMaxInterval") - minInterval;
-    while (waitMs <= 0 && particles.size() < limit) {
-      particles.add(new Particle(emitter, random, spawned, scale, parentAngle, field, x, y, lift));
+    do {
+      Particle particle = new Particle(emitter, random, spawned, limit, scale, parentAngle, field, x, y, lift);
+      particle.catchUp(-waitMs);
+      particles.add(particle);
       spawned++;
       waitMs += minInterval + Particle.draw(random, range);
-    }
+    } while (particles.size() < limit && waitMs <= 0);
   }
 
   boolean finished() {

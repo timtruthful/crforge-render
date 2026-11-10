@@ -547,7 +547,7 @@ class EffectsTest {
              "StartScale":100,"EndScale":200,"FadeInDuration":100,"FadeOutDuration":200}}}
             """);
     Particle particle =
-        new Particle(table.emitter("e"), new java.util.SplittableRandom(1), 0, 1f, 0f, false, 0f, 0f, 0);
+        new Particle(table.emitter("e"), new java.util.SplittableRandom(1), 0, 1, 1f, 0f, false, 0f, 0f, 0);
     assertThat(particle.step(50)).isFalse();
     // Three 16 ms steps, 2 ms carried: speed falls 1.6 a step, and x moves speed x 16 x 0.0001.
     float expected = (98.4f + 96.8f + 95.2f) * 16 * 0.0001f;

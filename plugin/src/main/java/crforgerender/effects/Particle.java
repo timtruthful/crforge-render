@@ -89,6 +89,7 @@ final class Particle {
       Emitter emitter,
       SplittableRandom random,
       int index,
+      int count,
       float scale,
       float parentAngle,
       boolean field,
@@ -102,7 +103,7 @@ final class Particle {
     this.baseLift = baseLift;
     clipIndex = draw(random, emitter.clips().size());
     clip = emitter.clips().get(clipIndex);
-    float angle = angle(emitter, random, index) + parentAngle;
+    float angle = angle(emitter, random, index, count) + parentAngle;
     turn = emitter.is("RotateToDirection") ? angle : 0;
     double radians = StrictMath.toRadians(angle);
     float cos = (float) StrictMath.cos(radians);
@@ -141,15 +142,15 @@ final class Particle {
     lastZ = z;
   }
 
-  private static float angle(Emitter emitter, SplittableRandom random, int index) {
+  /** @param count its emitter's cap on live particles, over which the client spreads even angles */
+  private static float angle(Emitter emitter, SplittableRandom random, int index, int count) {
     int min = emitter.get("ParticleMinAngle");
     int range = emitter.get("ParticleMaxAngle") - min;
     if (emitter.is("ParticleRandomAngle")) {
       return min + draw(random, range);
     }
-    int count = Math.max(1, emitter.get("ParticleCount"));
     int even = Math.max(1, range);
-    return min + (index * even / count) % even;
+    return min + (count == 0 ? 0 : index * even / count) % even;
   }
 
   /** The client's draw from a range: 0 for an empty one. */
@@ -162,13 +163,28 @@ final class Particle {
     lastX = x;
     lastY = y;
     lastZ = z;
+    return advance(ms, true);
+  }
+
+  /**
+   * The client's step of a new particle by the time its emitter's wait ran over, made without its
+   * emitter, so a landing in it does not bounce. It shows from where this leaves it.
+   */
+  void catchUp(int ms) {
+    advance(ms, false);
+    lastX = x;
+    lastY = y;
+    lastZ = z;
+  }
+
+  private boolean advance(int ms, boolean bounce) {
     if (emitter.get("Inertia") == 0) {
-      return fixedStep(ms);
+      return fixedStep(ms, bounce);
     }
     // The client's fixed steps for an Inertia row, with the remainder carried.
     carry += ms;
     while (carry >= INERTIA_STEP_MS) {
-      if (fixedStep(INERTIA_STEP_MS)) {
+      if (fixedStep(INERTIA_STEP_MS, bounce)) {
         return true;
       }
       carry -= INERTIA_STEP_MS;
@@ -176,7 +192,7 @@ final class Particle {
     return false;
   }
 
-  private boolean fixedStep(int ms) {
+  private boolean fixedStep(int ms, boolean bounce) {
     flightMs += ms;
     float t = Math.max(flightMs, 0);
     speed -= emitter.get("Inertia") * ms * 0.001f;
@@ -193,6 +209,10 @@ final class Particle {
     }
     if (z <= floor && floor < before) {
       startZ = floor;
+    }
+    if (bounce && z <= floor && floor < before) {
+      // The client scales the direction, not the speed: under Inertia the speed still falls from its
+      // own value, so the two differ.
       flightMs = 0;
       if (emitter.is("StopOnBounce")) {
         dirX = 0;
