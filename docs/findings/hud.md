@@ -24,7 +24,8 @@ Fields on the fork's `main`, as their Javadoc describes them. That each stands f
 | Hand and next card | `SideFrame.hand`, `next`, each a `CardFrame` with `name` and `cost`. `CardFrame.NONE` is an empty slot |
 | Next card's countdown | `SideFrame.nextCardCooldownLeftMs` |
 | HP bars and tower HP | `EntityFrame.hitPoints`, `maxHitPoints`, `shield`, `maxShield` |
-| Level on a bar | Nothing for an entity. `CardFrame.level` is per card, so this is an open gap |
+| Level on a bar | `EntityFrame.level`, counted from 1 across rarities, on the fork's `main` from `d12a73e1`. `EntityFrame.NO_LEVEL` (0) for a frame built without one |
+| Player and clan names, `clan_icon` | Nothing. A replay's file holds each side's `avatar<n>.name` and no clan, and the API passes neither to a plugin: `BattleStart` holds only the arena's size and the tick |
 
 ## Clips
 
@@ -41,6 +42,8 @@ From `sc/ui.sc`: 2,091 exports, 4,896 clips, 6 atlases (`ui_0.sctx` to `ui_5.sct
 | Opponent's name | `HUD_topLeft` | `enemyName`, `enemyClan`, `enemyTrophies`, `enemyRankedRating`, `enemyRankedLeague`, `clan_icon`, `darken` |
 
 **Elixir bar.** `elixir_bar` holds `bar_bg`, `ghost`, `bar_end`, `bar_body`, `elixirBarLeft`, `elixirBarLeftNumbers`, `elixirRequirementBar` (11 frames), dividers `d1` to `d9` and, in the player's version, `bar_refund`. The replay version also holds `bar_tip` (25 frames) and `bar_flow` (30 frames). The player's and replay's bars are different clips with different widths. In the replay bar, **Known** for the frames: `bar_tip` fades out over frames 0 to 23, its art left of its origin, and frame 24 is empty. `bar_flow` crosses the whole bar over its 30 frames. `elixirRequirementBar`'s frame 0 is empty and frame n reaches n elixir. What drives the three is under [Unknown](#unknown). `elixir_warning` holds the text field `TID_MANA_BAR_FULL_NOTIFICATION_vcenter`.
+
+**Banners.** Exports `print_60secondsLeft_overtime` (71 frames), `print_30secondsLeft` (80), `print_elixir_speed` (80), `print_extra_time` (139), `print_60secondsLeft`, `print_endTimer`, `print_tiebreaker`, all at 30 frames a second. Their words are text fields named for `texts.csv` rows: `TID_60` "60", `TID_30` "30", `TID_SECONDS` "Seconds", `TID_LEFT` "Left", and `TID_ELIXIR_MULTIPLIER` "X<num> Elixir" for the rate's `txt`. **Known** for the clips and rows.
 
 **2x and 3x.** The clip `elixirRegen` has 40 frames and holds a shape and a nested `elixir` clip. Icon exports `icon_mode_2x_elixir` and `icon_mode_3x_elixir` also exist, but they are named for game modes. The client shows the multiplier in `elixirRegen`, 3x included, by the rule under [How the client drives it](#how-the-client-drives-it).
 
@@ -101,7 +104,14 @@ Label text comes from `csv_client/texts.csv`: `TID_TIME_LEFT` "Time left:", `TID
 | Which layout | In a replay, side 0's panel is `Replay_HUD_player_bottomMiddle` and side 1's is `Replay_HUD_enermy_topMiddle`. Otherwise `HUD_player`. crforge plays replays, so the renderer takes the replay layout |
 | Anchors, `W` and `H` the stage's size | Bottom panel at (W/2, H), top panel at (W/2, 0), `HUD_topRight_replay` and its overtime clip at (W/2, 0) in a 1v1, `HUD_rightMiddle` at (W, H/2) |
 | Timer text | `TID_TIME_M_S`, the seconds zero-padded below 10 |
-| Timer and overtime clips | Moving into overtime plays `out_start` to `out_end` on the normal clip and `in_start` to `in_end` on the overtime clip |
+| Timer and overtime clips | Moving into overtime plays `out_start` to `out_end` on the normal clip and `in_start` to `in_end` on the overtime clip, both 15 frames at 30 a second. At that moment the normal clip's `elixirRegen` is hidden and the overtime clip's takes its place, hidden too, so the same update shows it again and it plays from frame 0 |
+| Seconds on the clock | `(end - now + 999) / 1000`, clamped at 0: rounded up |
+| Level badge | When a unit's or tower's bar is made, its `level` text is set to the entity's level index plus its rarity's offset plus 1: a level counted from 1 across rarities. When a second field of the entity is above 0, the text is restyled and recoloured `0xffffdb16`. What that field is was not read |
+| 60 and 30 seconds left | When the clock's seconds cross from above 60 to 60 or below within one section, `print_60secondsLeft_overtime` plays, unless a timeline flag is set. Crossing 30 plays `print_30secondsLeft`, and wins when both cross at once. Each is placed at a point the camera code computes from the arena's size, believed to be the arena's middle on screen |
+| A new elixir rate | A change of the rate value marks a banner due. It plays as `print_elixir_speed`, whose `txt` reads `TID_ELIXIR_MULTIPLIER` with `<num>` the value over 10, once no extra-time banner and no other banner is still playing |
+| One banner at a time | The 60, 30 and rate banners share one slot: a new one deletes the one before |
+| Overtime's start | `print_extra_time` is made when the match moves into overtime, unless a timeline field is 0 |
+| The hand's places | `cardArea`'s box is split in eighths: the four cards are centred at 1/8, 3/8, 5/8 and 7/8 of its width and at half its height, each scaled to the box's height over a card's height. On creation each is given a delay of 0.6, 0.78, 0.96 and 1.14 |
 | Multiplier | `elixirRegen` is hidden at a rate value of 10 or below. Otherwise its `elixir` text is `x%d` of the value over 10, or `x%d.%d` for a fraction, and the clip plays from frame 0 to its last, once |
 | Rate value | `ElixirRateVisible` in `csv_logic/battle_timelines.csv`: 10, 20, 30 on `Default` (**Known data**). So 3x is shown, as `x3` |
 | Health bar frame | `(1 - hp / max) * (frames - 1)`, clamped, so frame 0 is full. `hpNumber` shows the hit points |
@@ -112,19 +122,22 @@ Label text comes from `csv_client/texts.csv`: `TID_TIME_LEFT` "Time left:", `TID
 **Believed:**
 
 - The bar's share is the elixir over 10. The setter was read, and its caller was not.
-- A clock's seconds round up. The accessor returning seconds was not read.
 - `d1` to `d9` are placed at tenths of the bar. Their authored positions span about 45 units of a bar over 400 wide, so they are moved at run time, but that code was not read.
 - Text is vertically centred in its box, and the `align` byte's low bits mean 0 left, 1 right, 2 centre. The flag's bit 2 means outlined.
 
 ## Unknown
 
 - **The stage's size.** The client takes it from the device. The renderer uses a width of 640, which holds the layout's reach of 289 from the centre.
-- **How the client fits the arena around the panels.** Its tilted camera was not derived, and `REPLAY_BACKGROUND_Y_SIZE` and `REPLAY_BACKGROUND_Y_OFFSET` were not read in use. The renderer's straight-down view keeps the arena on the host's whole rectangle and lays the panels over it.
-- **Where the hand's cards sit.** The code reading `cardArea` was not followed. The renderer spreads the hand across the `cardArea` box and the next card in the `nextCard1` box.
-- **A card's look when it cannot be played,** the cost badge's placement, and the hand's animation. The renderer halves the colours of an unplayable hand card's icon.
+- **How the client fits the arena around the panels.** Its tilted camera was not derived, and `REPLAY_BACKGROUND_Y_SIZE` and `REPLAY_BACKGROUND_Y_OFFSET` were not read in use. The renderer's straight-down view lays the panels over the arena: see `hud-layout` in the parity list.
+- **The hand's size.** The renderer's four cells put the cards' centres where the client does (above), but fit each icon to its cell rather than to the box's height over a card's height. The next card sits in the `nextCard1` box, whose reading code was not followed.
+- **A card's look when it cannot be played,** the cost badge's placement, and the hand's motion. The renderer halves the colours of an unplayable hand card's icon. The card items' class was read for its creation, its staggered delays, its drag and its release back to its place (16.402.20, vtable at `0x019996c0`), but the per-frame update that moves a card when it is played and the next one takes its slot was not found. No rule for a card-play transition is established, so none is drawn.
+- **Which part of `print_extra_time` plays, and where.** It has 139 frames: 0 to 58, labelled `suddendeath_start` to `suddendeath_end`, show `TID_SUDDEN_DEATH` and `TID_NEXT_STAR_WINS`; 59 to 138 show `TID_60S` ("+60s"), `TID_EXTRA` and `TID_TIME`. The client makes it by name with the generic banner maker and its placement and segment are set by code not followed, so it is not drawn.
+- **Where the rate's banner goes, and every banner's scale.** The 60 and 30 seconds' banners are placed at the arena's middle (above) with a scale from a field not read. The rate's banner is made with no placement in the code read. The renderer puts all three at the stage's middle, centred along x on what each draws, at scale 1.
+- **`print_endTimer`, `print_tiebreaker`, `finalScore`.** The final count's frame follows the time left past a threshold read from a field not resolved, and its show and hide depend on two battle flags not identified. Not drawn.
+- **The level badge's gold restyle.** Its condition is a field of the entity the API does not carry.
 - **What drives `bar_tip`, `bar_flow` and `elixirRequirementBar`.** The renderer's choices are in the parity list, `hud-elixir`.
 - **When a bar shows for a hidden or deploying unit.** The renderer draws the bar by the same rule as any other, see `health-bar` in the parity list.
 - **When a bar shows.** Which of a row's clips shows when a unit is undamaged is inferred from its column names.
 - **The client's text rasterizer,** outlines included.
 
-The API offers one arena rectangle (`PresentContext`), and the host maps clicks and hovers across it as the whole arena. The renderer treats it as the stage as well, so the arena fills it and the panels overlay the arena. On a plain tile map, at 9:16, they cover about 4.25 tiles at the top and 4.44 at the bottom, until real arena art with margins is drawn.
+The API offers one arena rectangle (`PresentContext`), and the host maps clicks and hovers across it as the whole arena. The renderer treats it as the stage as well, and the panels overlay the arena. With no location the arena fills it, and on a plain tile map, at 9:16, the panels cover about 4.25 tiles at the top and 4.44 at the bottom. On the standard arena the location's camera draws the arena inside it, so the host's mapping no longer lines up with what is drawn: `camera` and `hud-layout` in the parity list.

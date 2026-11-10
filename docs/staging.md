@@ -41,7 +41,10 @@ and the game tables. Review the regenerated `traces/*.scenes.sha256` and commit 
 ## 3. Staging to main
 
 Green staging merges to main, with no-mistakes' full run: review plus the same unit tests, then the
-staging validation above as a command gate.
+staging validation above as a command gate. That gate is a deliberate no-op on a task branch, so
+the staging-to-main run does not validate again: the full validation is run locally on the staging
+snapshot by the staging task (`CRFORGE_STAGING_FORCE=1`), and its green log is what a PR into main
+cites.
 
 ## How no-mistakes runs both
 
@@ -54,7 +57,10 @@ staging-to-main run use the same file:
   script finds the branch with `git rev-parse --abbrev-ref HEAD`; in a detached run worktree it
   falls back to `$NO_MISTAKES_BRANCH`, then to whether `HEAD` is the tip of `staging` or
   `origin/staging`. On any branch but `staging` it exits 0 at once; `CRFORGE_STAGING_FORCE=1`
-  runs it anyway.
+  runs it anyway. The gate stays a no-op on every other branch, including the staging-to-main
+  run from a task branch; its pass there is not a second validation. The full validation is run
+  locally on the staging snapshot (`CRFORGE_STAGING_FORCE=1`) and its green log is what a PR into
+  main cites.
 - On staging, each failing gate becomes a finding naming its trace, printed to stderr, and the
   script exits non-zero. no-mistakes 1.84 judges the gate by its exit code and hands its output to
   the fixing agent. It sets no `$NO_MISTAKES_FINDINGS_FILE`; if a later version does, the script
@@ -67,3 +73,13 @@ staging-to-main run use the same file:
 
 JDK and fork default to `/home/user/tools/jdk-21.0.12.1+1` and
 `/home/user/firstmate/projects/crforge-fork` unless `JAVA_HOME` and `CRFORGE_FORK` are set.
+
+The script passes the bake's Python and the raw package to every Gradle call as
+`-Pcrforge.python` and `-Pcrforge.xapk`. `CRFORGE_PYTHON` defaults to
+`/home/user/firstmate/data/crv-staging-1/bake-venv/bin/python` (a venv with
+`tools/bake/requirements.txt`) and `CRFORGE_XAPK` to
+`/home/user/firstmate/projects/crforge-render/assets-src/Clash Royale_160635007.xapk`. Before any
+gate it exits 1 naming the missing input and how to supply it, if the Python is not executable or
+cannot import `texture2ddecoder`, `PIL` and `zstandard`, or the package is not a file.
+`ORG_GRADLE_PROJECT_crforge.*` environment variables do not work, because gradlew's `sh` drops
+dotted names; that is why the script takes `CRFORGE_PYTHON` and `CRFORGE_XAPK`.

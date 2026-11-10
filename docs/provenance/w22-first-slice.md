@@ -57,7 +57,7 @@ Findings: [`../findings/first-slice-render.md`](../findings/first-slice-render.m
 - method: a first version with the angle running the other way aimed up-right at a target up-left, seen in a rendered frame. After the change, scene text and frames were checked at ticks 330 to 372: mirrored for the unit right of its target, straight up for the unit almost below its target.
 - confidence: Known for the bucket table on the old build; Believed for the angle's direction and the view pairing, which this inference fixes from the art alone.
 
-### w22-placement: where and how big
+### w22-placement: where and how big (on the standard arena, its scale and framing replaced by `arena-camera` in [`w22-arena-towers.md`](w22-arena-towers.md))
 - decision: clip origin on the entity's position, 40 game units per clip unit × row `Scale`, straight-down camera.
 - source:
     - table: archer.toml `Scale` = 87
@@ -73,7 +73,7 @@ Findings: [`../findings/first-slice-render.md`](../findings/first-slice-render.m
 - method: read from the row.
 - confidence: Known.
 
-### w22-placeholders: stand-ins for what has no art
+### w22-placeholders: stand-ins for what has no art (on the standard arena, the ground and the default towers replaced by `arena-layout` and `tower-art` in [`w22-arena-towers.md`](w22-arena-towers.md))
 - decision: ground, towers, projectiles and other entities are visible stand-ins, and art is never borrowed. Order is depth by the arena's length, with health bars last.
 - source:
     - crforge: desktop/src/main/java/org/crforge/desktop/render/BattleArenaRenderer.java:111, how a river row is found

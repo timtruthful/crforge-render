@@ -38,12 +38,15 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   private EffectTable effectTable;
 
   private EffectsHook effects;
+  private Arena arena;
 
   private final ArtLibrary library = new ArtLibrary.Baked();
 
   private SceneRenderer renderer;
 
   private Scene.Units units;
+
+  private Stage stage;
 
   private HudData hudData;
 
@@ -112,7 +115,21 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     this.battle = battle;
     audio.battleStarted(battle);
     units = new Scene.Units(roster, library);
-    huds = new Hud.Tracker();
+    // The location's art is laid out for the standard arena; any other shows the stand-in ground.
+    if (battle.arenaWidthUnits() == Arena.WIDTH && battle.arenaHeightUnits() == Arena.LENGTH) {
+      if (arena == null) {
+        arena = ArtLibrary.Baked.arena();
+      }
+      stage = new Stage(arena, library);
+    } else {
+      stage = null;
+    }
+    huds =
+        new Hud.Tracker(
+            clip -> {
+              ScArt.Clip banner = library.art(HudPainter.UI).export(clip);
+              return banner == null ? 0 : banner.frameCount();
+            });
     hud = null;
     effects = new EffectsHook(effectTable, roster, library, units);
     previous = null;
@@ -125,6 +142,9 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     latest = frame;
     units.tick(frame, viewBottomSide);
     effects.tick(frame, viewBottomSide);
+    if (stage != null) {
+      stage.tick(frame, viewBottomSide);
+    }
     hud = huds.of(frame, viewBottomSide);
     clock.ticked();
     audio.tick(frame);
@@ -136,13 +156,16 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     if (latest != null && context.bottomSide() != viewBottomSide) {
       units.flipView(context.bottomSide());
       effects.flipView(context.bottomSide());
+      if (stage != null) {
+        stage.flipView(context.bottomSide());
+      }
       hud = huds.of(latest, context.bottomSide());
     }
     viewBottomSide = context.bottomSide();
     if (latest == null) {
       return;
     }
-    Scene scene = Scene.of(previous, latest, clock.alpha(), units, context.bottomSide(), effects);
+    Scene scene = Scene.of(previous, latest, clock.alpha(), units, stage, context.bottomSide(), effects);
     if (sceneListener != null) {
       sceneListener.accept(hud == null ? scene.text() : scene.text() + hud.text());
     }

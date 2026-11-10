@@ -1,0 +1,11 @@
+Stills of traces/sweep/sweep-19.json, :harness:renderStills -Pcrforge.ticks=300,2425,2470,3601,3604,3607,3640,4875,5425
+ticks 0..6000, 9 refreshes, 720x1280
+battle with the plugin = battle alone, every tick
+scenes sha256 4e8833ed38c1ff7c027fc992220c226790d5ea7006155e06084f2670ecfcdbd7
+pixels sha256 ff82ad99169ec973528cf896f3d741f3ffcd9294dc9fff86324db2e96422ccdd
+GL llvmpipe (LLVM 21.1.8, 256 bits)
+
+level-badges.png         tick 300, upper-left of the arena at 2x: each unit's, building's and tower's bar shows its level (11)
+banners.png              ticks 2425, 2470, 4875, 5425: "60 Seconds Left", then "X2 Elixir" once it has played out; "X3 Elixir" in overtime; "30 Seconds Left"
+overtime-clock-move.png  ticks 3601, 3604, 3607, 3640: the normal clock moves out as the overtime clock moves in, then holds; the multiplier replays on the new clip
+double-elixir.png, overtime-triple-elixir.png  from the earlier HUD change, unchanged

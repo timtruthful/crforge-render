@@ -32,8 +32,20 @@ final class ScArt {
    * @param children the object of each child slot
    * @param blends the blend of each child slot, empty for all normal
    * @param frames each frame's placed children: child slot, matrix index and colour index, in turn
+   * @param namedSlots the child slots the plugin looks up by name
    */
-  record Clip(int fps, Map<String, Integer> labels, int[] children, int[] blends, int[][] frames) {
+  record Clip(
+      int fps,
+      Map<String, Integer> labels,
+      int[] children,
+      int[] blends,
+      int[][] frames,
+      Map<String, Integer> namedSlots) {
+
+    /** A clip with no named slots, for code written against the earlier five-component shape. */
+    Clip(int fps, Map<String, Integer> labels, int[] children, int[] blends, int[][] frames) {
+      this(fps, labels, children, blends, frames, Map.of());
+    }
 
     int frameCount() {
       return frames.length;
@@ -47,6 +59,11 @@ final class ScArt {
     /** The frame of a label, or -1 for none. */
     int label(String name) {
       return labels.getOrDefault(name, -1);
+    }
+
+    /** The child slot of a name, or -1 for none. */
+    int named(String name) {
+      return namedSlots.getOrDefault(name, -1);
     }
 
     int blend(int slot) {
@@ -181,12 +198,20 @@ final class ScArt {
     for (JsonValue frame : value.get("frames")) {
       frames[index++] = frame.asIntArray();
     }
+    Map<String, Integer> named = new HashMap<>();
+    JsonValue slots = value.get("named");
+    if (slots != null) {
+      for (JsonValue slot : slots) {
+        named.put(slot.name(), slot.asInt());
+      }
+    }
     return new Clip(
         value.getInt("fps"),
         Map.copyOf(labels),
         value.get("children").asIntArray(),
         value.get("blend").asIntArray(),
-        frames);
+        frames,
+        Map.copyOf(named));
   }
 
   /**

@@ -52,7 +52,7 @@ The script checks for JDK 21, the fork, the baked art (it bakes from `assets-src
 
 The rest of this section is the individual steps.
 
-Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `e7eecc41` or later, at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
+Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `d12a73e1` or later, at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
 
 ```
 ./gradlew :plugin:test :audio:test     # no game data or display needed
@@ -62,15 +62,20 @@ Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `e7eecc41` or la
 ./gradlew :harness:renderSlice -Pcrforge.renderOut=<dir>    # the Archer duel, to PNG
 ./gradlew :harness:rosterSweep -Pcrforge.renderOut=<dir>    # every roster trace, gates on
 ./gradlew :harness:rosterSheet -Pcrforge.renderOut=<dir>    # every row drawn alone
+./gradlew :harness:renderStills -Pcrforge.trace=<replay> -Pcrforge.ticks=<a,b,...> -Pcrforge.renderOut=<dir>  # chosen ticks of a replay, to PNG
 ./gradlew :harness:runWindow           # crforge's replay viewer, drawn by the plugin
 python3 -I tools/render/make_artifacts.py <dir> <artifacts dir>
+python3 -I tools/render/make_arena_artifacts.py <dir> <artifacts dir>   # towers against the battle
 python3 -I tools/render/make_roster_artifacts.py ...        # see its usage line
 python3 -I tools/render/make_effects_artifacts.py ...       # see its usage line
+python3 -I tools/render/make_hiding_artifacts.py ...        # see its usage line
 python3 -I tools/bake/test_bake_roster.py                   # the bake's row rules; no Gradle task runs it
 python3 -I tools/bake/test_bake_hud.py                      # the HUD bake's font and bar rules; no Gradle task runs it
 python3 -I tools/bake/test_bake_effects.py                  # the effects bake's rules; no Gradle task runs it
 python3 -I tools/audio/test_viewer_without_bake.py          # the viewer never waits on the sound bake; needs the fork and a JDK
 ```
+
+A full render writes gigabytes of frames: every refresh of the replay, once it is hashed. Nothing reads them after the artifacts are made.
 
 All but the first need more:
 
@@ -79,7 +84,7 @@ All but the first need more:
 - **crforge's built tables,** `~/.crforge/tables/16.635.3` by default, or `-Pcrforge.gameTables=<dir>`.
 - **An OpenGL context** for the harness. It uses a hidden window and asks for software GL.
 
-`renderBattle`, `renderSlice` and `rosterSweep` fail if the plugin changes the battle, or if the scenes stop matching the hash committed beside their traces under `traces/`. After reviewing a change that means to alter them, update the hash with `-Pcrforge.updateGolden`. `:harness:writeRosterTraces` writes the roster's traces anew, which also changes those hashes.
+`renderBattle`, `renderSlice` and `rosterSweep` fail if the plugin changes the battle, or if the scenes stop matching the hash committed beside their traces under `traces/`. After reviewing a change that means to alter them, update the hash with `-Pcrforge.updateGolden`. `:harness:writeRosterTraces` writes the roster's traces anew, which also changes those hashes. `renderStills` runs the battle gate but holds its scenes to no hash.
 
 The sound needs the raw package and the same Python, and its first bake (`:audio:bake`) fetches the pinned decoder, [vgmstream](https://github.com/vgmstream/vgmstream) (Linux x86-64 only), into `audio/build`. `runWindow` plays whatever sound is baked, and is silent with none; `./run.sh` tries the bake first, and if it fails, on another platform or for any other reason, warns and opens the viewer with the sound baked before, if any, and otherwise silent. `audioReplay` fails if the sound changes the battle or if the cues stop matching `traces/<trace>.cues.txt`; `-Pcrforge.updateGolden` writes them after a review, and `-Pcrforge.mixdown=<dir>` also writes the offline mix. What sounds and what does not: [`docs/parity/audio.md`](docs/parity/audio.md). A listening copy is in [`docs/renders/audio/`](docs/renders/audio/).
 

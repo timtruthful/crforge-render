@@ -76,9 +76,23 @@ final class Scene {
   record Placeholder(
       int id, EntityKind kind, String name, int side, float x, float y, int lift, int radius, float hp) {}
 
-  /** An entity's health bar, in game units. */
+  /**
+   * An entity's health bar, in game units.
+   *
+   * @param level the entity's level, counted from 1 as the match counts a card's level, or {@link
+   *     EntityFrame#NO_LEVEL} for a frame that tells none
+   */
   record Bar(
-      int id, String name, EntityKind kind, int side, float x, float y, int lift, int hitPoints, int maxHitPoints) {}
+      int id,
+      String name,
+      EntityKind kind,
+      int side,
+      float x,
+      float y,
+      int lift,
+      int hitPoints,
+      int maxHitPoints,
+      int level) {}
 
   /**
    * A body's clip drawn again as a shape on the ground (docs/findings/character-shadow.md). Its
@@ -124,10 +138,27 @@ final class Scene {
 
   private final List<Item> items;
 
-  Scene(int tick, int bottomSide, List<Item> items) {
+  /** The location shown, or null for the stand-in ground and the host's rectangle as the camera. */
+  private final String location;
+
+  /** The King towers' poses, by entity id. */
+  private final Map<Integer, Stage.KingPose> poses;
+
+  Scene(int tick, int bottomSide, List<Item> items, String location, Map<Integer, Stage.KingPose> poses) {
     this.tick = tick;
     this.bottomSide = bottomSide;
     this.items = List.copyOf(items);
+    this.location = location;
+    this.poses = Map.copyOf(poses);
+  }
+
+  String location() {
+    return location;
+  }
+
+  /** How a King tower is posed, or null. */
+  Stage.KingPose pose(int id) {
+    return poses.get(id);
   }
 
   int tick() {
@@ -144,14 +175,24 @@ final class Scene {
 
   /** Every value of the scene, one line an item. */
   String text() {
-    StringBuilder out = new StringBuilder("scene tick=" + tick + " bottom=" + bottomSide + "\n");
+    StringBuilder out = new StringBuilder("scene tick=" + tick + " bottom=" + bottomSide);
+    if (location != null) {
+      out.append(" location=").append(location);
+    }
+    out.append('\n');
+    new TreeMap<>(poses).forEach((id, pose) -> out.append(id).append(' ').append(pose).append('\n'));
     for (Item item : items) {
-      out.append(
-          item.sprite != null
-              ? item.sprite
-              : item.placeholder != null
-                  ? item.placeholder
-                  : item.bar != null ? item.bar : item.silhouette);
+      if (item.sprite != null && item.sprite.id() < 0) {
+        // All that can change of the location's art: its clock, and where it falls in the paint order.
+        out.append('d').append(-1 - item.sprite.id()).append(' ').append(item.sprite.timeMs());
+      } else {
+        out.append(
+            item.sprite != null
+                ? item.sprite
+                : item.placeholder != null
+                    ? item.placeholder
+                    : item.bar != null ? item.bar : item.silhouette);
+      }
       out.append('\n');
     }
     return out.toString();
@@ -187,6 +228,14 @@ final class Scene {
       int startX;
 
       int startY;
+
+      /**
+       * The battle's hide counter of a row that hides while it does not attack, stepped again from
+       * the states told (Hiding), and the tick it was last stepped on.
+       */
+      int hideCounterMs;
+
+      int hideTick;
 
       Unit(int directions, int firstTick, SplittableRandom random) {
         this.firstTick = firstTick;
@@ -225,6 +274,7 @@ final class Scene {
           continue;
         }
         Unit unit = units.get(entity.id());
+        boolean fresh = unit == null;
         if (unit == null) {
           int directions = directions(row, entity.side());
           unit =
@@ -252,10 +302,46 @@ final class Scene {
           unit.stateTick = frame.tick();
         }
         unit.facing.update(entity.headingX(), entity.headingY(), bottomSide, frame.tick());
+        if (row.hiding() != null) {
+          hide(unit, row.hiding(), entity, frame.tick(), fresh);
+        }
         kept.put(entity.id(), unit);
       }
       units.clear();
       units.putAll(kept);
+    }
+
+    /**
+     * Steps a hiding row's counter once for each tick since it was last stepped, in the state the
+     * battle tells now, as the battle steps it once a tick from its state, and holds it in the states
+     * whose visit ends before the battle's hide handler. A tick that says the row is hidden, and not
+     * waiting to deploy, sets it to the hide time, where the battle has it.
+     */
+    private static void hide(Unit unit, Roster.Hide hiding, EntityFrame entity, int tick, boolean fresh) {
+      boolean holds =
+          entity.state() == EntityState.ATTACKING || entity.state() == EntityState.DEPLOYING;
+      // The battle's state visit ends before its hide handler in these (crforge
+      // core/src/main/java/org/crforge/core/pathfinding/state/EntityStateVisit.java @
+      // e7eecc41ca3a1419a5c776d0fefa1aa5e43165ca, steps 3, 10 and 11).
+      boolean skips =
+          entity.state() == EntityState.WAITING_TO_DEPLOY
+              || entity.state() == EntityState.FOLLOWING_REMOVED
+              || entity.state() == EntityState.CLONE_SETUP;
+      int steps = skips ? 0 : fresh ? 1 : Math.max(0, tick - unit.hideTick);
+      for (int step = 0; step < steps; step++) {
+        unit.hideCounterMs =
+            Hiding.visit(unit.hideCounterMs, holds, Hiding.STEP_MS, hiding.hideTimeMs(), hiding.upTimeMs());
+      }
+      if (entity.hidden() && !entity.deploying()) {
+        unit.hideCounterMs = hiding.hideTimeMs();
+      }
+      unit.hideTick = tick;
+    }
+
+    /** A hiding row's counter as last stepped, or 0 for an entity not kept: for tests. */
+    int hideCounter(int id) {
+      Unit unit = units.get(id);
+      return unit == null ? 0 : unit.hideCounterMs;
     }
 
     /**
@@ -475,6 +561,12 @@ final class Scene {
         mirrored = full >= clip.frameCount();
         frame = mirrored ? 2 * clip.frameCount() - 1 - full : full;
         sync = true;
+      } else if (row.hiding() != null && Hiding.has(clip)) {
+        // Rising and hiding by the battle's hide counter, the client's rule
+        // (docs/findings/hiding-buildings.md).
+        frame =
+            Hiding.frame(unit.hideCounterMs, row.hiding().hideTimeMs(), row.hiding().upTimeMs(), clip);
+        sync = true;
       } else {
         frame = ClipClock.loopFrame(tick - unit.firstTick, clip.fps(), clip.frameCount());
       }
@@ -652,12 +744,40 @@ final class Scene {
    * @return the scene
    */
   static Scene of(TickFrame previous, TickFrame latest, float alpha, Units units, int bottomSide) {
-    return of(previous, latest, alpha, units, bottomSide, null);
+    return of(previous, latest, alpha, units, null, bottomSide, null);
   }
 
   /** As the other, with what paints over the entities, or null for nothing. */
   static Scene of(
       TickFrame previous, TickFrame latest, float alpha, Units units, int bottomSide, Overlay overlay) {
+    return of(previous, latest, alpha, units, null, bottomSide, overlay);
+  }
+
+  /**
+   * The scene of a refresh, in an arena.
+   *
+   * @param stage the arena and its towers, or null for stand-ins
+   * @see #of(TickFrame, TickFrame, float, Units, int)
+   */
+  static Scene of(
+      TickFrame previous, TickFrame latest, float alpha, Units units, Stage stage, int bottomSide) {
+    return of(previous, latest, alpha, units, stage, bottomSide, null);
+  }
+
+  /**
+   * The scene of a refresh, in an arena if there is one, with what paints over the entities.
+   *
+   * @param stage the arena and its towers, or null for stand-ins
+   * @param overlay what paints over the entities, or null for nothing
+   */
+  static Scene of(
+      TickFrame previous,
+      TickFrame latest,
+      float alpha,
+      Units units,
+      Stage stage,
+      int bottomSide,
+      Overlay overlay) {
     Map<Integer, EntityFrame> before = new TreeMap<>();
     if (previous != null) {
       for (EntityFrame entity : previous.entities()) {
@@ -677,20 +797,42 @@ final class Scene {
           return byDepth != 0 ? byDepth : Integer.compare(p.id(), q.id());
         });
     Paint paint = new Paint();
+    Map<Integer, Stage.KingPose> poses = new TreeMap<>();
+    List<Sprite> decos = List.of();
+    if (stage != null) {
+      stage.under(bottomSide, latest.tick()).forEach(sprite -> paint.add(GROUND, sprite));
+      decos = stage.decos(bottomSide, latest.tick());
+    }
+    int nextDeco = 0;
     for (EntityFrame entity : ordered) {
+      // The decos go among what walks, by the same depth: what flies is over them.
+      while (nextDeco < decos.size()
+          && (entity.air() || isFurther(decos.get(nextDeco).y(), entity.y(), bottomSide))) {
+        paint.add(OBJECT, decos.get(nextDeco++));
+      }
+      if (stage != null && stage.ruined(entity)) {
+        continue;
+      }
       EntityFrame from = before.get(entity.id());
       float x = lerp(from == null ? entity.x() : from.x(), entity.x(), alpha);
       float y = lerp(from == null ? entity.y() : from.y(), entity.y(), alpha);
       float hp = entity.maxHitPoints() > 0 ? (float) entity.hitPoints() / entity.maxHitPoints() : -1;
-      if (units.hasArt(entity)) {
+      if (stage != null && stage.shows(entity)) {
+        stage.tower(entity, latest.tick(), x, y, bottomSide).forEach(sprite -> paint.add(OBJECT, sprite));
+        Stage.KingPose pose = stage.pose(entity, bottomSide);
+        if (pose != null) {
+          poses.put(entity.id(), pose);
+        }
+        paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, stage.barLift(), entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+      } else if (units.hasArt(entity)) {
         units.sprites(entity, latest.tick(), x, y, from, alpha, paint);
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {
           int lift = units.lift(entity);
-          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, entity.hitPoints(), entity.maxHitPoints()), null));
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
         }
       } else {
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE && entity.kind() != EntityKind.AREA_EFFECT) {
-          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, entity.hitPoints(), entity.maxHitPoints()), null));
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
         }
         if (overlay != null && overlay.drawsArea(entity)) {
           continue;
@@ -717,12 +859,20 @@ final class Scene {
                     null));
       }
     }
+    while (nextDeco < decos.size()) {
+      paint.add(OBJECT, decos.get(nextDeco++));
+    }
     if (overlay != null) {
       overlay.paint(alpha, bottomSide, (layer, sprite) -> paint.add(Units.group(layer), sprite));
     }
     List<Item> items = new ArrayList<>();
     paint.groups.forEach(items::addAll);
-    return new Scene(latest.tick(), bottomSide, items);
+    return new Scene(latest.tick(), bottomSide, items, stage == null ? null : stage.location(), poses);
+  }
+
+  /** Whether a point on the arena's length is as far from the viewer as another, or further. */
+  private static boolean isFurther(float y, int than, int bottomSide) {
+    return bottomSide == 0 ? y >= than : y <= than;
   }
 
   private static float lerp(int from, int to, float alpha) {
