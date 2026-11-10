@@ -77,6 +77,31 @@ final class Scene {
       int id, EntityKind kind, String name, int side, float x, float y, int lift, int radius, float hp) {}
 
   /**
+   * A 3D actor at a frame of an ASM state's clip (docs/findings/3d-first-actor.md), in game units.
+   * What the pose is follows from these values and the bake, so a scene's text holds the pose.
+   *
+   * @param state the ASM state shown
+   * @param clip the state's clip
+   * @param frame the clip's frame
+   * @param yaw the actor's turn about the vertical, in degrees, counter-clockwise seen from above, in
+   *     the camera's space
+   * @param lift how far above the ground it shows, in game units
+   * @param alpha how opaque it is, 0 to 1
+   */
+  record Actor(
+      int id,
+      int side,
+      String name,
+      String state,
+      String clip,
+      int frame,
+      float yaw,
+      float x,
+      float y,
+      int lift,
+      float alpha) {}
+
+  /**
    * An entity's health bar, in game units.
    *
    * @param level the entity's level, counted from 1 as the match counts a card's level, or {@link
@@ -130,7 +155,11 @@ final class Scene {
   }
 
   /** One item to paint: exactly one of the fields is set. */
-  record Item(Sprite sprite, Placeholder placeholder, Bar bar, Silhouette silhouette) {}
+  record Item(Sprite sprite, Placeholder placeholder, Bar bar, Silhouette silhouette, Actor actor) {
+    Item(Sprite sprite, Placeholder placeholder, Bar bar, Silhouette silhouette) {
+      this(sprite, placeholder, bar, silhouette, null);
+    }
+  }
 
   private final int tick;
 
@@ -191,7 +220,9 @@ final class Scene {
                 ? item.sprite
                 : item.placeholder != null
                     ? item.placeholder
-                    : item.bar != null ? item.bar : item.silhouette);
+                    : item.bar != null
+                        ? item.bar
+                        : item.silhouette != null ? item.silhouette : item.actor);
       }
       out.append('\n');
     }
@@ -778,6 +809,23 @@ final class Scene {
       Stage stage,
       int bottomSide,
       Overlay overlay) {
+    return of(previous, latest, alpha, units, stage, Actors3d.none(), bottomSide, overlay);
+  }
+
+  /**
+   * As the other, with the 3D actors: an entity one draws is drawn by it, not by the 2D roster.
+   *
+   * @param actors the 3D actors' states
+   */
+  static Scene of(
+      TickFrame previous,
+      TickFrame latest,
+      float alpha,
+      Units units,
+      Stage stage,
+      Actors3d actors,
+      int bottomSide,
+      Overlay overlay) {
     Map<Integer, EntityFrame> before = new TreeMap<>();
     if (previous != null) {
       for (EntityFrame entity : previous.entities()) {
@@ -817,6 +865,7 @@ final class Scene {
       float x = lerp(from == null ? entity.x() : from.x(), entity.x(), alpha);
       float y = lerp(from == null ? entity.y() : from.y(), entity.y(), alpha);
       float hp = entity.maxHitPoints() > 0 ? (float) entity.hitPoints() / entity.maxHitPoints() : -1;
+      Actor shown = actors.scene(entity, latest.tick(), x, y, bottomSide);
       if (stage != null && stage.shows(entity)) {
         stage.tower(entity, latest.tick(), x, y, bottomSide).forEach(sprite -> paint.add(OBJECT, sprite));
         Stage.KingPose pose = stage.pose(entity, bottomSide);
@@ -824,6 +873,11 @@ final class Scene {
           poses.put(entity.id(), pose);
         }
         paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, stage.barLift(), entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+      } else if (shown != null) {
+        paint.groups.get(OBJECT).add(new Item(null, null, null, null, shown));
+        if (hp >= 0) {
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, actors.lift(entity), entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+        }
       } else if (units.hasArt(entity)) {
         units.sprites(entity, latest.tick(), x, y, from, alpha, paint);
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {

@@ -1,0 +1,256 @@
+package crforgerender;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
+
+import java.util.List;
+import java.util.Map;
+import org.crforge.presentation.EntityFrame;
+import org.crforge.presentation.EntityKind;
+import org.crforge.presentation.EntityState;
+import org.crforge.presentation.TickFrame;
+import org.junit.jupiter.api.Test;
+
+/** The 3D actor's data, pose, state, frame and turn, on a small actor checked by hand. */
+class Actor3dTest {
+
+  /** A quarter turn's quaternion part; before ACTOR, which uses it. */
+  private static final float QUARTER = (float) Math.sqrt(0.5);
+
+  /**
+   * A root, a bone a unit up, a head on it and a lip in front of the head, along -y. One joint, the
+   * bone, holds three vertices. The attack clip turns the bone a quarter about z on its frame 1.
+   */
+  private static final String ACTOR =
+      """
+      {"name":"Giantling",
+       "row":{"prefab":"p","flyingHeight":3000,"hitSpeedMs":1700,"loadTimeMs":900,"deployTimeMs":1000},
+       "prefab":{"pos":[0,0.25,0],"scl":[0.75,0.75,0.75]},
+       "material":{"diffuseSrgb":true},
+       "nodes":[
+        {"name":"CHARACTER","parent":-1,"t":[0,0,0],"r":[0,0,0,1],"s":[1,1,1]},
+        {"name":"bone","parent":0,"t":[0,0,1],"r":[0,0,0,1],"s":[1,1,1]},
+        {"name":"head_s","parent":1,"t":[0,0,1],"r":[0,0,0,1],"s":[1,1,1]},
+        {"name":"uplip_a_s","parent":2,"t":[0,-1,0],"r":[0,0,0,1],"s":[1,1,1]}],
+       "joints":[1],
+       "inverseBind":[1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,-1,1],
+       "mesh":{"positions":[1,0,1, 0,1,1, 0,0,2],"normals":[0,0,1, 0,0,1, 0,0,1],
+        "uvs":[0,0, 1,0, 0,1],"joints":[0,0,0,0, 0,0,0,0, 0,0,0,0],
+        "weights":[1,0,0,0, 1,0,0,0, 1,0,0,0],"indices":[0,1,2]},
+       "clips":{
+        "c/idle":{"fps":30,"frames":3,"nodes":[]},
+        "c/walk":{"fps":30,"frames":5,"nodes":[]},
+        "c/attack":{"fps":30,"frames":32,"nodes":[{"node":1,"trs":%s}]}},
+       "asm":{"default":"Idle","states":{
+        "Idle":{"clip":"c/idle","loop":false,"markers":{}},
+        "Walk":{"clip":"c/walk","loop":true,"markers":{"action_frame1":1}},
+        "Attack":{"clip":"c/attack","loop":false,"markers":{"action_frame":13}}}},
+       "remap":{"0":"Walk","1":"Idle","2":"Attack","5":"Deploy"},
+       "face":{"head":[0,0,2],"lip":[0,-1,2]},
+       "bounds":{"reach":1,"low":0,"high":2},
+       "camera":{"forward":[0,-0.6,-0.8],"up":[0,-0.8,0.6]},
+       "light":{"direction":[0,0,-1],"intensity":2,"color":[255,255,255],"ambient":[132,115,106]},
+       "texture":"Giantling_diffuse.png"}
+      """
+          .formatted(attackTrack());
+
+  /** The bone at rest on every frame but 1, where it turns a quarter about z. */
+  private static String attackTrack() {
+    StringBuilder out = new StringBuilder("[");
+    for (int frame = 0; frame < 32; frame++) {
+      String rotation = frame == 1 ? "0,0," + QUARTER + "," + QUARTER : "0,0,0,1";
+      out.append(frame == 0 ? "" : ",").append("0,0,1,").append(rotation).append(",1,1,1");
+    }
+    return out.append("]").toString();
+  }
+
+  private static Actor3d actor() {
+    return Actor3d.parse(ACTOR);
+  }
+
+  private static EntityFrame giantling(int id, int side, EntityState state, boolean deploying, int hx, int hy) {
+    return new EntityFrame(
+        id, EntityKind.TROOP, side, "Giantling", 3000, 9000, 750, 50, 100, 0, 0, true, false, state,
+        deploying, false, false, 0, 0, hx, hy, 0, 0, 0, List.of(), false, 3);
+  }
+
+  private static TickFrame tick(int tick, EntityFrame... entities) {
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0);
+  }
+
+  @Test
+  void restPoseKeepsTheMeshWhereTheModelNodePlacesAndScalesIt() {
+    Actor3d actor = actor();
+    float[] positions = new float[9];
+    float[] normals = new float[9];
+    Pose3d.skin(actor, Pose3d.world(actor, actor.clips.get("c/idle"), 0), 0, positions, normals);
+    assertThat(positions).containsExactly(new float[] {0.75f, 0.25f, 0.75f, 0, 1f, 0.75f, 0, 0.25f, 1.5f}, within(1e-6f));
+    assertThat(normals).containsExactly(new float[] {0, 0, 1, 0, 0, 1, 0, 0, 1}, within(1e-6f));
+  }
+
+  @Test
+  void aClipFrameTurnsTheVerticesItsJointHolds() {
+    Actor3d actor = actor();
+    float[] positions = new float[9];
+    float[] normals = new float[9];
+    Pose3d.skin(actor, Pose3d.world(actor, actor.clips.get("c/attack"), 1), 0, positions, normals);
+    // (1, 0, 0) from the bone turns to (0, 1, 0): (0, 1, 1) in the model, then placed and scaled.
+    assertThat(positions[0]).isCloseTo(0f, within(1e-5f));
+    assertThat(positions[1]).isCloseTo(1.0f, within(1e-5f));
+    assertThat(positions[2]).isCloseTo(0.75f, within(1e-5f));
+  }
+
+  @Test
+  void yawTurnsTheWholePoseAboutTheVertical() {
+    Actor3d actor = actor();
+    float[] positions = new float[9];
+    float[] normals = new float[9];
+    Pose3d.skin(actor, Pose3d.world(actor, null, 0), 90, positions, normals);
+    // (0.75, 0.25) a quarter turn counter-clockwise is (-0.25, 0.75).
+    assertThat(positions[0]).isCloseTo(-0.25f, within(1e-5f));
+    assertThat(positions[1]).isCloseTo(0.75f, within(1e-5f));
+  }
+
+  @Test
+  void aFrameOutsideTheClipIsRefused() {
+    Actor3d actor = actor();
+    assertThatThrownBy(() -> Pose3d.world(actor, actor.clips.get("c/idle"), 3))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void theFaceTurnsToTheHeadingThroughTheCamera() {
+    Actor3d actor = actor();
+    // The camera stands on +y and looks to -y: away from the viewer is -y, the viewer's right -x.
+    assertThat(Pose3d.yaw(actor, 0, 1)).isCloseTo(0f, within(1e-3f));
+    assertThat(Pose3d.yaw(actor, 0, -1)).isCloseTo(180f, within(1e-3f));
+    assertThat(Pose3d.yaw(actor, 1, 0)).isCloseTo(270f, within(1e-3f));
+    assertThat(Pose3d.yaw(actor, -1, 0)).isCloseTo(90f, within(1e-3f));
+  }
+
+  @Test
+  void aBattleStateReachesItsAsmStateThroughTheRemapping() {
+    Actor3d actor = actor();
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.MOVING, false, 0, 1))).isEqualTo("Walk");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.INGAME_PATHFIND, false, 0, 1))).isEqualTo("Walk");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.ATTACKING, false, 0, 1))).isEqualTo("Attack");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.STANDING, false, 0, 1))).isEqualTo("Idle");
+  }
+
+  @Test
+  void aStateTheAsmLacksFallsBackToItsDefault() {
+    // Slot 5, deploy, remaps to Deploy, which this ASM has not.
+    assertThat(Actors3d.state(actor(), giantling(1, 0, EntityState.DEPLOYING, true, 0, 1))).isEqualTo("Idle");
+  }
+
+  @Test
+  void aLoopingStateWrapsAtItsLastKeysTime() {
+    Actor3d actor = actor();
+    Actor3d.State walk = actor.states.get("Walk");
+    // 1.5 frames a tick at 30 fps, over 4 frames' length.
+    assertThat(Actors3d.frame(actor, walk, "run1", 0)).isZero();
+    assertThat(Actors3d.frame(actor, walk, "run1", 1)).isEqualTo(1);
+    assertThat(Actors3d.frame(actor, walk, "run1", 2)).isEqualTo(3);
+    assertThat(Actors3d.frame(actor, walk, "run1", 3)).isZero();
+  }
+
+  @Test
+  void aStateWithNoLoopPlaysOnceAndHolds() {
+    Actor3d actor = actor();
+    Actor3d.State idle = actor.states.get("Idle");
+    assertThat(Actors3d.frame(actor, idle, "idle1", 1)).isEqualTo(1);
+    assertThat(Actors3d.frame(actor, idle, "idle1", 40)).isEqualTo(2);
+  }
+
+  @Test
+  void anAttackShowsItsActionFrameOnTheTickItsTimerReachesTheHit() {
+    Actor3d actor = actor();
+    Actor3d.State attack = actor.states.get("Attack");
+    // The timer starts at the load time and counts a tick in the tick it starts: 900 + 16 * 50 = 1700.
+    assertThat(Actors3d.frame(actor, attack, "attack1", 15)).isEqualTo(13);
+    assertThat(Actors3d.frame(actor, attack, "attack1", 0)).isZero();
+  }
+
+  @Test
+  void aSceneDrawsTheActorAtItsFlyingHeightInsteadOfAStandIn() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor()));
+    Scene.Units units = new Scene.Units(Roster.parse("{\"rows\":{}}"), null);
+    TickFrame frame = tick(10, giantling(7, 0, EntityState.MOVING, false, 0, 1));
+    actors.tick(frame);
+    Scene scene = Scene.of(null, frame, 1f, units, null, actors, 0, null);
+    assertThat(scene.items()).noneMatch(item -> item.placeholder() != null);
+    Scene.Actor shown =
+        scene.items().stream().map(Scene.Item::actor).filter(a -> a != null).findFirst().orElseThrow();
+    assertThat(shown.state()).isEqualTo("Walk");
+    assertThat(shown.lift()).isEqualTo(1500);
+    assertThat(shown.yaw()).isCloseTo(0f, within(1e-3f));
+    Scene.Bar bar = scene.items().stream().map(Scene.Item::bar).filter(b -> b != null).findFirst().orElseThrow();
+    assertThat(bar.lift()).isEqualTo(1500);
+    assertThat(scene.text()).contains("Actor[id=7").contains("state=Walk");
+  }
+
+  @Test
+  void theOtherSidesViewSeesTheActorFromTheOtherWay() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor()));
+    EntityFrame entity = giantling(7, 0, EntityState.MOVING, false, 0, 1);
+    actors.tick(tick(10, entity));
+    assertThat(actors.scene(entity, 10, 0, 0, 0).yaw()).isCloseTo(0f, within(1e-3f));
+    assertThat(actors.scene(entity, 10, 0, 0, 1).yaw()).isCloseTo(180f, within(1e-3f));
+  }
+
+  @Test
+  void anActorKeepsItsLastHeadingWhenTheBattleTellsNone() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor()));
+    actors.tick(tick(10, giantling(7, 0, EntityState.MOVING, false, 1, 0)));
+    EntityFrame still = giantling(7, 0, EntityState.STANDING, false, 0, 0);
+    actors.tick(tick(11, still));
+    assertThat(actors.scene(still, 11, 0, 0, 0).yaw()).isCloseTo(270f, within(1e-3f));
+  }
+
+  @Test
+  void aStateRestartsItsClipOnlyWhenTheAsmStateChanges() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor()));
+    actors.tick(tick(10, giantling(7, 0, EntityState.MOVING, false, 0, 1)));
+    EntityFrame path = giantling(7, 0, EntityState.INGAME_PATHFIND, false, 0, 1);
+    actors.tick(tick(11, path));
+    // Both are Walk: the clip runs on from tick 10.
+    assertThat(actors.scene(path, 11, 0, 0, 0).frame()).isEqualTo(1);
+  }
+
+  @Test
+  void onlyATroopWithABakedRowIsAnActor() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor()));
+    EntityFrame building =
+        new EntityFrame(
+            8, EntityKind.BUILDING, 0, "Giantling", 0, 0, 750, 50, 100, 0, 0, false, false, EntityState.NONE,
+            false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, 3);
+    assertThat(actors.draws(building)).isFalse();
+    assertThat(Actors3d.none().draws(giantling(7, 0, EntityState.MOVING, false, 0, 1))).isFalse();
+  }
+
+  @Test
+  void theImageHoldsEveryVertexAndTheViewLooksAlongTheCamera() {
+    Actor3d actor = actor();
+    // reach 1 and height 2 at scale 0.75, and the model node a quarter off the origin.
+    assertThat(ActorPainter.halfSide(actor)).isCloseTo((float) Math.sqrt(5) * 0.75f + 0.25f, within(1e-5f));
+    float[] view = ActorPainter.view(actor, 2);
+    // A point along the camera's forward goes deeper, not across.
+    float[] f = actor.cameraForward;
+    assertThat(view[0] * f[0] + view[4] * f[1] + view[8] * f[2]).isCloseTo(0f, within(1e-6f));
+    assertThat(view[2] * f[0] + view[6] * f[1] + view[10] * f[2]).isCloseTo(0.5f, within(1e-6f));
+  }
+
+  @Test
+  void meshArraysThatDisagreeAreRefused() {
+    assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace("\"uvs\":[0,0, 1,0, 0,1]", "\"uvs\":[0,0]")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void aStateNamingAClipNotBakedIsRefused() {
+    assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace("\"clip\":\"c/idle\"", "\"clip\":\"c/none\"")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+}

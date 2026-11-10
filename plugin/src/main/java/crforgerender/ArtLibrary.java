@@ -1,11 +1,14 @@
 package crforgerender;
 
+import com.badlogic.gdx.utils.JsonReader;
+import com.badlogic.gdx.utils.JsonValue;
 import crforgerender.effects.EffectTable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Where a scene and its painter get art. The plugin's reads the bake's output from the classpath, a
@@ -19,6 +22,11 @@ interface ArtLibrary {
 
   /** The bytes of an atlas. */
   byte[] atlas(String file);
+
+  /** The bytes of a 3D actor's texture, as the 3D bake wrote it. */
+  default byte[] actorTexture(String file) {
+    throw new IllegalStateException("no 3D textures in this library: " + file);
+  }
 
   /** The bake's output on the classpath. */
   final class Baked implements ArtLibrary {
@@ -42,6 +50,35 @@ interface ArtLibrary {
     /** The HUD bake's tables. */
     static HudData hud() {
       return HudData.parse(new String(resource(ROOT + "hud.json"), StandardCharsets.UTF_8));
+    }
+
+    /**
+     * The 3D bake's actors, by row name, or none when it has not run: those rows then draw as
+     * stand-ins (docs/parity/README.md, 3d-forms), and the plugin says so once.
+     */
+    static Map<String, Actor3d> actors() {
+      Map<String, Actor3d> actors = new TreeMap<>();
+      try (InputStream in = Baked.class.getResourceAsStream(ROOT + "3d-manifest.json")) {
+        if (in == null) {
+          System.err.println(
+              "crforge-render: no 3D bake, so 3D forms draw as stand-ins: run ./gradlew :plugin:bake3d");
+          return actors;
+        }
+        JsonValue manifest = new JsonReader().parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        for (String name : manifest.get("actors").asStringArray()) {
+          actors.put(
+              name,
+              Actor3d.parse(new String(resource(ROOT + "3d/" + name + ".json"), StandardCharsets.UTF_8)));
+        }
+      } catch (IOException e) {
+        throw new IllegalStateException("cannot read the 3D bake", e);
+      }
+      return actors;
+    }
+
+    @Override
+    public byte[] actorTexture(String file) {
+      return resource(ROOT + "3d/" + file);
     }
 
     static EffectTable effects() {
