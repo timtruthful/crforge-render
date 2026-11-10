@@ -1,0 +1,46 @@
+tick  side  troops' clip and frame on that tick (action_frame of these clips is 26)
+ 298     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@27'}
+ 314     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@16'}
+ 330     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@6'}
+ 346     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@25'}
+ 362     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@14'}
+ 378     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@3'}
+ 394     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@22'}
+ 410     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@12'}
+ 426     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@1'}
+ 442     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@20'}
+ 458     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@9'}
+ 474     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@28'}
+ 490     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@18'}
+ 506     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@7'}
+ 522     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@26'}
+ 538     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@15'}
+ 554     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@4'}
+ 570     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@24'}
+ 586     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@13'}
+ 602     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@2'}
+ 618     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@21'}
+ 634     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@10'}
+ 650     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@0'}
+ 878     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@3'}
+ 894     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@22'}
+1018     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@21'}
+1034     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@10'}
+1050     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@0'}
+1066     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@19'}
+1082     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@8'}
+1098     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@27'}
+1114     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@16'}
+1130     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@6'}
+1146     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@25'}
+1162     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@14'}
+1178     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@3'}
+1194     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@22'}
+1210     0  {5000001: 'princess_tower_attack1_1@26', 5000002: 'princess_tower_idle1_1@12'}
+1281     0  {5000002: 'princess_tower_attack1_6@26'}
+1297     0  {5000002: 'princess_tower_attack1_6@26'}
+1313     0  {5000002: 'princess_tower_attack1_6@26'}
+1329     0  {5000002: 'princess_tower_attack1_6@26'}
+1345     0  {5000002: 'princess_tower_attack1_6@26'}
+1361     0  {5000002: 'princess_tower_attack1_6@26'}
+44 of 44 arrows are told on a tick a troop on their side shows action_frame

@@ -1,0 +1,107 @@
+# Provenance: W-22 step 4, the arena and the towers
+
+Findings: [`../findings/arena-towers.md`](../findings/arena-towers.md). Gaps: [`../parity/README.md`](../parity/README.md). Asset hashes are in [`tools/bake/roster.lock.json`](../../tools/bake/roster.lock.json). Game version throughout: data 16.635.3, client 16.635.7.
+
+CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `findings/sprite-animation.md`, read on its older client, and re-read here from this package where this says so.
+
+### arena-default: which arena is drawn
+- decision: `arenas.csv` row `Arena1`, whose `PvpLocation` is `PvP_goblin`, always. It is the bake's constant `ARENA_ROW`.
+- source:
+    - crforge: presentation-api/src/main/java/org/crforge/presentation/BattleStart.java, which holds the arena's size and start tick only
+    - crforge: core/src/main/java/org/crforge/core/battle/replay/ReplayFormat.java: a replay's header holds `arena` and its players' `trl`, and neither reaches the plugin
+    - table: `csv_logic/arenas.csv`:`PvpLocation`
+    - findings: W-11's coverage-inventory provenance: the slice uses `PvP_goblin`'s `.sc` files as its one arena
+- version: 16.635.3
+- method: read the API for a cosmetic field; there is none, so the brief's "documented default" applies, and it is W-11's choice.
+- confidence: Known that the plugin cannot see an arena. The choice is a default, not a finding.
+- notes: tracked as `arena-choice`. The other 32 Ladder arenas are tracked as `arena-themes`.
+
+### arena-layout: where the location's art goes
+- decision: `locations.csv` `FileName` names a location file, whose `FileName` section is the ground's file and export and whose `Objects` section lists decos with their points. Each deco is a `decos.csv` row. Points are game units with y down from the arena's far edge. In a view, the location does not turn: `(x, y)` is `(x, 32000 - y)` of the arena with side 0 at the bottom, and `(18000 - x, y)` with side 1. A blank coordinate is 0. Each export holds its one frame, and its children run on the tick clock, `tick * 50` ms, so that the river moves the same way in any run of a trace.
+- source:
+    - table: `csv_logic/locations.csv`:`FileName`; `locations/goblin_arena.csv`; `csv_logic/decos.csv`:`FileName`, `ExportName`, `Layer`
+    - findings: CRRL `arena-art-location-layers`, `arena-art-location-y-down`, confirmed on this package by `Grassland_bush1`'s four points at the river's ends
+    - asset: `sc/level_goblin_arena.sc` `goblin_bgr`: one frame, with looping children on slots 84 to 93, read from the bake
+- version: 16.635.3
+- method: parsed in `read_location`; composed and looked at on the fitted grid.
+- confidence: Known for the tables. Believed for a blank coordinate (`goblin_tree4`, once) and for the location staying upright in side 1's view, which follows from its blue and red stands being tied to the screen rather than a side (no client read).
+- notes: The four `foldable*Frame` rows are left out and listed in the manifest's gaps: they lie outside any view this camera shows, in a file of their own.
+
+### arena-camera: art units against game units
+- decision: a clip unit is one art unit, and `art_x = (x - 9000) * 0.0298`, `art_y = (32000 - y) * 0.024125` with side 0 at the bottom. All art, units included, draws at that one scale. It replaced the first slice's 40 game units per clip unit, chosen by eye, so a unit's art is about 25 percent smaller on screen: at 720 by 1280, 1.21 pixels a clip unit against 1.6. The camera shows at least 20,000 by 36,000 game units around the arena's centre. It only applies to an 18,000 by 32,000 arena; any other, such as `RosterSheet`'s, keeps the stand-in ground and the host's rectangle.
+- source:
+    - asset: `sc/level_goblin_arena.sc` `goblin_bgr`: the checker, river rows and bridge columns against a grid drawn at these factors
+    - findings: CRRL `arena-art-logic-to-art`, whose hypothesis gave the factors
+    - crforge: built `tilemaps/tilemap.csv`: water and bridge cells, as in `w22-placeholders`
+- version: 16.635.3
+- method: drew the export with a 18 by 32 grid over it. Every grid line lies on the art's checker edges, the river is on rows 15 and 16, the left bridge's art spans 2.52 to 4.54 tiles against the map's 2.5 to 4.5, and the princess and King pads are centred on (3500, 6500) and (9000, 3000).
+- confidence: Known that the factors fit this one export. Believed that a clip unit is an art unit: no game source was read for it (Ghidra's world-to-screen was not found by CRRL), and it is kept because towers then sit on their pads and units on their tiles. The amount shown is chosen.
+- notes: tracked as `camera`. The two factors differ, so a game unit is longer across than along. Sprites hold their shape: only positions take the difference, and with them lifts, bars and stand-ins, as all go through the one projection. So a part fitted to a radius (`roster-area-effects`) reaches 0.839 of it across and 1.036 along, and an angle worked out in game units (`w22-facing`, `roster-projectile-pose`, `king-tower`) can be up to about 6 degrees off its path on screen. Both are recorded, not corrected, as the client's camera was not read. The host maps hovers and clicks across its whole rectangle as the arena, which this camera draws inside it: at 720 by 1280 the arena is drawn at about pixels x 36 to 684 and y 174 to 1106, so a hover at its drawn far edge maps about 4,350 game units off along the arena and one at its drawn side about 900 off across (`hud-layout`). The art is not stretched to fit; a follow-up task is filed for the plugin to report its camera to the host.
+
+### arena-layers: paint order
+- decision: ground, then the ruins, then the ground effects; then the decos among what walks, by depth, ties to the deco; then what flies; then `Above` parts; then bars. All 278 decos of this location are on the `Object` layer, and `arena_art` refuses any other, so a later arena cannot be mis-ordered silently: of `decos.csv`'s rows, 186 are on `Above`, `Ground` or `Base`, and none is placed here.
+- source:
+    - table: `csv_logic/decos.csv`:`Layer`
+    - findings: W-16's layer table (`docs/findings/effects-composition.md`, "Layers")
+- version: 16.635.3; `libg` 16.402.20
+- method: W-16's order, with the depth sort the renderer already holds for entities.
+- confidence: Known for the groups' order; Believed for depth among decos, W-16's G1. `SortValue` is not read: no deco of this location sets one.
+- notes: tracked as `z-order`.
+
+### tower-art: the towers' clips
+- decision: each tower's export pair comes from its row: `BlueExportName`, `RedExportName`, `BlueTopExportName`, `RedTopExportName`, in `FileName`. A princess tower paints base, troop, top. Tower skins and prestige are not baked: this is the `Default` set.
+- source:
+    - table: `csv_logic/characters/princesstower.toml`, `king_tower.toml`
+    - findings: CRRL `arena-art-tower-skins`
+- version: 16.635.3
+- method: read from the rows by `tower_art`; looked at on the composite.
+- confidence: Known for the exports. Believed for base, troop, top, CRRL's hypothesis in `arena-art-troop-attach`, unread in code.
+
+### tower-troop: the troop on a princess tower
+- decision: `AttachedCharacter` (`TowerPrincess`) in `sc/chr_princess.sc`, directional clips by W-05's rule on where it looks: the target it holds, or the heading told. `attack1` while the tower's state is `ATTACKING`, on the tower's own `HitSpeed` and `LoadTime`, by the first slice's `attackFrame` rule, so a child as long as the clip and on for all of it shows the scheduled frame (`roster-nested`). It is lifted half its row's `AttachedCharacterHeight` in game units.
+- source:
+    - table: `csv_logic/characters/princesstower.toml`:`BUILDING.PrincessTower`, `CHARACTER.TowerPrincess`
+    - asset: `sc/chr_princess.sc`, `princess_tower_attack1_*`: 40 frames at 24 fps, `action_frame` 26
+    - crforge: desktop/src/main/java/org/crforge/desktop/battle/BattleAdapter.java, a tower's state, target and heading
+- version: 16.635.3
+- method: measured against the battle: `tools/render/make_arena_artifacts.py` writes `tower-alignment.txt`. The lift was chosen by eye, so that the troop stands in the deck behind the top.
+- confidence: see the findings for the measure. Lift: chosen.
+- notes: tracked as `tower-troop-attach` and `attack-timer`.
+
+### king-tower: the King's frames, turret and ruler
+- decision: frame `idle` while asleep; from the first tick the row's condition holds, `start` to `stop` at the clip's 30 fps, then `stop`. The clip's child `turret` shows the frame of its aim over a half turn of its 36 frames, mirrored for the other half. Asleep it looks at the other side. The child `king_dummy` is replaced by `King_blue` or `King_red` in `sc/chr_king.sc`, at the tower's frame. These frames are scheduled, so a child as long as the clip and on for all of it, in either clip, shows the frame, and any other runs from the wake (`roster-nested`).
+- source:
+    - table: `csv_logic/characters/king_tower.toml`: `Condition`, `ActionDuration` 3300, `HasRotationOnTimeline`
+    - asset: `sc/building_tower.sc` `KingTower_blue`, `KingTower_red`: labels `idle` 0, `start` 1, `stop` 97; child names `turret`, `king_dummy` (read by the bake)
+    - asset: `sc/chr_king.sc` `King_blue`, `King_red`: 98 frames, the same labels
+    - crforge: core/src/main/java/org/crforge/core/battle/unit/BattleExpressionEnvironment.java, the condition's answers: its own king below maximum, or its side down to fewer than two princess towers
+    - crforge: core/src/main/java/org/crforge/core/battle/unit/TowerEntity.java: the first two ticks' visits, and the first visit seventy ticks after the condition, which the turret waits for, one tick more as measured on the committed battle
+    - findings: CRRL `arena-art-king-composition`, for the swap at `king_dummy`; `sprite-animation-turret-child`, for frames over a half turn
+- version: 16.635.3; CRRL's code addresses are of its 7.1.1 read, and were not re-read
+- method: drew frames 0 to 97 and turret frames across both colours. The turret runs from up through right to down: 97 frames at 30 fps is 3233 ms against the row's 3300 ms.
+- confidence: Known for the art and the condition as the battle answers it. The wake is derived from a tick's frame; the API gives no activation. Mirroring the turret alone is Believed: CRRL's `sprite-animation-turret-aim` is open.
+- notes: tracked as `king-activation`, `turret-aim`, `king-attack`. No child of these clips is moved by `roster-nested` on this art: read from the bake, `turret` and `king_dummy` are replaced when painted, and `King_blue`'s and `King_red`'s child is on for only part of the clip.
+
+### tower-ruin: what a destroyed tower leaves
+- decision: from the tick a tower leaves the frame, or is told with no hit points as a king tower is, the death effect's lasting particle at the tower's place, under what walks: `Tower_destroyed_ground1` or `Tower_destroyed_ground2`.
+- source:
+    - table: `legacy_vfx/effects.json`: `TowerExplode`, `King_player_die`, `King_enemy_die`
+    - table: `legacy_vfx/emitters.json`: `Tower_destroyed_ground`, `KingTower_destroyed_ground`, one particle living 800,000 ms
+    - crforge: core/src/main/java/org/crforge/core/battle/unit/TowerEntity.java: a king tower stays in the list dead
+    - findings: W-16 ("`MaxLife` of 800,000 ms means permanent"); CRRL `arena-art-tower-ruins`
+- version: 16.635.3
+- method: resolved by `tower_ruin`, which refuses two different ruins for one effect.
+- confidence: Known for the art and that a removal is on the battle's tick. Believed that the particle stays for the rest of a battle.
+- notes: tracked as `tower-destruction`.
+
+### tower-bar-offsets: where the client puts a tower's bar
+- decision: none yet; recorded as the tracked gap `tower-bars-under-panels`. The renderer keeps the HUD's one chosen lift for every bar.
+- source:
+    - libg: client 7.1.1 (the analysed Ghidra project), `FUN_00ee5388`, the character row loader, storing `HealthBarOffsetY`, `HealthBarOffsetYBlue`, `HealthBarOffsetYRed`, `HealthBarOffsetY2v2Blue` and `HealthBarOffsetY2v2Red` at 0x55c to 0x56c; `FUN_00ee1688`, which returns the first plus Blue or Red by a flag, and the 2v2 one by another; its one caller `FUN_00936e58`, which adds the result to the y of a point read from the entity's sprite by a virtual call, then places the bar
+    - table: `csv_logic/characters/king_tower.toml` (`HealthBarOffsetYBlue` 170, `HealthBarOffsetYRed` -30), `princesstower.toml` (62, -12)
+    - table: `csv_client/client_globals.csv`: `REPLAY_BACKGROUND_Y_SIZE` 1200, `REPLAY_BACKGROUND_Y_OFFSET` 250, `BATTLE_HUD_TRANSPERANCY_PERCENT` 50, none of whose strings has a direct reference in the binary
+    - findings: CRRL `cr-t098-hud.md` §1 and §2, which named the loader and the columns
+- version: data 16.635.3; code 7.1.1, so the rule is from an older client
+- method: Ghidra queries over a private copy of the analysed project: FIND on the column and global names, IMM on the field offsets, DECOMPILE of the getter and its caller.
+- confidence: Known for the sum and the side it picks, on 7.1.1; that the flag means the viewer's own side is Believed, from its use in choosing the blue or red art in the same caller. Unknown for the point read from the sprite and for the replay framing.
+

@@ -5,8 +5,8 @@ Usage: make_roster_artifacts.py <battle render> <sheet render> <sweep render> <m
          <roster.json> <artifacts dir> <parity table file>
 
 Writes into the artifacts dir:
-  roster-battle.gif  the multi-unit battle's last 700 ticks in real time: every second tick, 10 frames a
-                     second, at 270x480
+  roster-battle.gif  the multi-unit battle's last 300 ticks in real time: every second tick, 10 frames a
+                     second, at 216x384
   overview.png       the whole arena at moments of that battle, labelled by tick
   roster-*.png       every row of the roster drawn alone, labelled
 and the parity table: one line per form and per row, saying what shows and what is missing.
@@ -81,10 +81,10 @@ def main():
         draw.text((x + 2, y + 3), "tick %d" % t, fill=FG)
     overview.save(os.path.join(out, "overview.png"), optimize=True)
 
-    # Every second tick of the part with most on it, kept small.
-    start = max(0, last - 700)
+    # Every second tick of the part with most on it, kept small. A tower falls in it.
+    start = max(0, last - 300)
     images = [
-        frame(battle, t).resize((270, 480), Image.BILINEAR).quantize(64, dither=Image.NONE)
+        frame(battle, t).resize((216, 384), Image.BILINEAR).quantize(48, dither=Image.NONE)
         for t in range(start, last, 2)
     ]
     images[0].save(
@@ -178,12 +178,12 @@ def summary(clips):
 
 def why_stand_in(name, kind, no_art, rows):
     if kind == "TOWER":
-        return "towers are not in this increment"
+        return "a tower troop whose art is not baked (docs/parity/README.md, tower-troops)"
     if name in no_art:
         return no_art[name] + (" (particle emitters or nothing)" if kind == "AREA_EFFECT" else "")
     if name in rows:
         return "row baked, but with nothing drawn"
-    return "not reached by a 2D form: a 3D form, or a tower's"
+    return "not reached by a 2D form: a 3D form's"
 
 
 if __name__ == "__main__":

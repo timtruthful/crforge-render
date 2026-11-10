@@ -65,6 +65,7 @@ Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `d12a73e1` or la
 ./gradlew :harness:renderStills -Pcrforge.trace=<replay> -Pcrforge.ticks=<a,b,...> -Pcrforge.renderOut=<dir>  # chosen ticks of a replay, to PNG
 ./gradlew :harness:runWindow           # crforge's replay viewer, drawn by the plugin
 python3 -I tools/render/make_artifacts.py <dir> <artifacts dir>
+python3 -I tools/render/make_arena_artifacts.py <dir> <artifacts dir>   # towers against the battle
 python3 -I tools/render/make_roster_artifacts.py ...        # see its usage line
 python3 -I tools/render/make_effects_artifacts.py ...       # see its usage line
 python3 -I tools/render/make_hiding_artifacts.py ...        # see its usage line
@@ -73,6 +74,8 @@ python3 -I tools/bake/test_bake_hud.py                      # the HUD bake's fon
 python3 -I tools/bake/test_bake_effects.py                  # the effects bake's rules; no Gradle task runs it
 python3 -I tools/audio/test_viewer_without_bake.py          # the viewer never waits on the sound bake; needs the fork and a JDK
 ```
+
+A full render writes gigabytes of frames: every refresh of the replay, once it is hashed. Nothing reads them after the artifacts are made.
 
 All but the first need more:
 

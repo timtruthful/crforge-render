@@ -7,7 +7,7 @@ Writes:
   overview.png     the whole arena at moments of the battle, labelled by tick
   attack-cycle.png one Archer's attack, tick by tick, with the tick the arrow is told marked
   tween.png        one Archer walking, refresh by refresh: frames between ticks
-  archer-duel.gif  the fight at 20 frames a second, at half size
+  archer-duel.gif  the fight in real time at 10 frames a second, at 270x480
   alignment.txt    for each arrow the battle fires, the shooter's clip frame on that tick
 """
 import os
@@ -70,7 +70,10 @@ def sheet(cells, columns, cell_size):
 
 def crop_around(image, x, y, half=90):
     """A square of the 720x1280 frame around a point in game units, with side 0 at the bottom."""
-    px, py = x * 720 / 18000, 1280 - y * 1280 / 32000 - 25
+    # The renderer's camera at this size: SceneRenderer's art units, with the arena in the middle.
+    pixels_per_art = 720 / (20000 * 0.0298)
+    px = 360 + (x - 9000) * 0.0298 * pixels_per_art
+    py = 640 - (y - 16000) * 0.024125 * pixels_per_art - 20
     box = (int(px - half), int(py - half), int(px + half), int(py + half))
     return image.crop(box)
 
@@ -101,7 +104,7 @@ def main():
     moments = sorted({0, 195, 260, first_shot, first_shot + 25, arrows[-1][0], last})
     size = (270, 480)
     cells = [(frame(root, t).resize(size, Image.LANCZOS), "tick %d" % t, False) for t in moments]
-    sheet(cells, 4, size).save(os.path.join(out, "overview.png"), optimize=True)
+    sheet(cells, 4, size).quantize(128, dither=Image.NONE).save(os.path.join(out, "overview.png"), optimize=True)
 
     # One Archer's first attack cycle, every tick, marking the arrow's tick.
     shooter = next(i for i, s in sprites[first_shot].items() if s[4] == 0 and "attack1" in s[0])
@@ -125,14 +128,15 @@ def main():
             cells.append((image, "t%d %d/3 f%d" % (t, refresh, sprites[t][walker][1]), False))
     sheet(cells, 6, (120, 120)).save(os.path.join(out, "tween.png"), optimize=True)
 
-    # The fight at real time: one frame a tick, 50 ms each.
-    gif_ticks = range(max(0, first_shot - 140), min(last, arrows[-1][0] + 40) + 1)
-    images = [frame(root, t).resize((360, 640), Image.BILINEAR).quantize(64, dither=Image.NONE) for t in gif_ticks]
+    # The fight at real time: one frame every second tick, 100 ms each. The arena's art is too rich
+    # for a small file at more.
+    gif_ticks = range(max(0, first_shot - 40), min(last, arrows[-1][0] + 40) + 1, 2)
+    images = [frame(root, t).resize((270, 480), Image.BILINEAR).quantize(48, dither=Image.NONE) for t in gif_ticks]
     images[0].save(
         os.path.join(out, "archer-duel.gif"),
         save_all=True,
         append_images=images[1:],
-        duration=50,
+        duration=100,
         loop=0,
         optimize=True,
     )
