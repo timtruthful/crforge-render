@@ -49,6 +49,20 @@ MOMENTS = (
     "ProjectileEffect",
 )
 ROW_KINDS = ("CHARACTER", "BUILDING")
+# What a unit holds while it is out of deploying: an effect that lasts as long as its owner, so its
+# sounds play while the owner is there (docs/provenance/audio.md, audio-018).
+CONTINUOUS = "ContinuousEffect"
+# An area effect's columns, each run from the area's first tick until it leaves (audio-017). Each is
+# baked as `AEO.<column>`, so that no name a unit row also has can collide.
+AREA_KIND = "AEO"
+AREA_MOMENTS = ("ScaledEffect", "LoopingEffect", "OneShotEffect")
+# A buff's columns as the 16.402.20 buff graphics object plays them (audio-019): `Effect` once as it
+# appears, and the rest held until it goes. Baked as `BUFF.<column>`.
+BUFF_KIND = "BUFF"
+BUFF_ONCE = "Effect"
+BUFF_LASTING = ("PreContinuousEffect", "ContinuousEffect", "TopEffect")
+# A buff's replacement for its holder's `DeathEffect` (audio-020).
+DEATH_OVERRIDE = "DeathEffectOverride"
 # A projectile row's one moment, as it leaves: its `DeathEffect` when it has one and sets
 # `ProjectileRange` (a flying body), else its `HitEffect` (docs/provenance/audio.md, audio-012).
 PROJECTILE_KIND = "PROJECTILE"
@@ -375,15 +389,18 @@ def unpack(data):
     return data
 
 
-ROW_HEADER = re.compile(r"^\[([A-Z_]+)\.([^\].]+)\]\s*$")
-SCALAR = re.compile(r'^([A-Za-z0-9_]+)\s*=\s*("([^"]*)"|-?\d+)\s*$')
+# Keys and headers may be indented: 155 of the 302 row files indent theirs, and a reader that wanted
+# them at the line's start read those rows as empty, so units such as Berserker made no sound.
+ROW_HEADER = re.compile(r"^\s*\[([A-Z_]+)\.([^\].]+)\]\s*$")
+# A boolean is read as 1 or 0: `LoopMoveEffect = true` was not read at all before.
+SCALAR = re.compile(r'^\s*([A-Za-z0-9_]+)\s*=\s*("([^"]*)"|-?\d+|true|false)\s*$')
 
 
 def read_rows(text, rows):
     """A row file's scalar columns, first value kept, as W-06 read its repeated keys."""
     current = None
     for line in text.splitlines():
-        if line.startswith("["):
+        if line.lstrip().startswith("["):
             match = ROW_HEADER.match(line)
             current = None
             if match:
@@ -393,7 +410,14 @@ def read_rows(text, rows):
             continue
         match = SCALAR.match(line)
         if match and match.group(1) not in current:
-            current[match.group(1)] = match.group(3) if match.group(3) is not None else int(match.group(2))
+            value = match.group(2)
+            if match.group(3) is not None:
+                value = match.group(3)
+            elif value in ("true", "false"):
+                value = 1 if value == "true" else 0
+            else:
+                value = int(value)
+            current[match.group(1)] = value
 
 
 def row_value(rows, kind, name, column, depth=0):
@@ -426,32 +450,42 @@ def read_globals(text):
     return values
 
 
-def flatten_effect(effects, name, delay, sounds, seen):
-    """An effect's sounds as (delay in ms, sound): components start at `Time`, nested ones add theirs."""
+def flatten_effect(effects, name, delay, sounds, seen, repeat=0, cutoff=None, force_loop=False):
+    """An effect's sounds as (delay in ms, sound, repeat in ms), on W-16's effect clock (16.402.20).
+
+    A component starts once elapsed reaches its `Time`, a negative one at once, and a nested effect's
+    components count from its own start. With `ForcedLength` the effect ends at that length, and a
+    component due at or after it never starts, nor does anything nested past it. A `Loop` effect
+    with `ForcedLength` restarts at that length, so its sounds come again every `ForcedLength` ms
+    for as long as its owner keeps it (`repeat`); a `Loop` effect without one never restarts, so
+    each sound starts once. `force_loop` is a buff's `LoopContinuousEffect`, which loops the effect
+    whatever its row says. Returns False when a repeat sits inside another, which no rule here
+    places: the caller makes that a gap.
+    """
     if name in seen or name not in effects:
-        return
+        return True
     seen = seen | {name}
-    for component in effects[name].get("RenderableComponents", []):
+    effect = effects[name]
+    forced = int(effect.get("ForcedLength", 0) or 0)
+    whole = True
+    if forced > 0:
+        end = delay + forced
+        cutoff = end if cutoff is None else min(cutoff, end)
+        if effect.get("Loop") or force_loop:
+            if repeat:
+                return False
+            repeat = forced
+    for component in effect.get("RenderableComponents", []):
         at = delay + max(0, int(component.get("Time", 0) or 0))
+        if cutoff is not None and at >= cutoff:
+            continue
         sound = component.get("Sound")
         if sound:
-            sounds.append((at, sound))
+            sounds.append((at, sound, repeat))
         nested = component.get("Effect")
         if nested:
-            flatten_effect(effects, nested, at, sounds, seen)
-
-
-def effect_loops(effects, name, seen=frozenset()):
-    """Whether an effect, or one nested in it, loops: those sounds stop on rules no read has found."""
-    if name in seen or name not in effects:
-        return False
-    if effects[name].get("Loop"):
-        return True
-    for component in effects[name].get("RenderableComponents", []):
-        nested = component.get("Effect")
-        if nested and effect_loops(effects, nested, seen | {name}):
-            return True
-    return False
+            whole = flatten_effect(effects, nested, at, sounds, seen, repeat, cutoff) and whole
+    return whole
 
 
 # --- Clips -----------------------------------------------------------------------------------------
@@ -728,10 +762,10 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
                 )
     shutil.rmtree(bank_dir, ignore_errors=True)
 
-    moment_lines = [m for m in moments if m.split("\t")[5] in plans]
+    moment_lines = [m for m in moments if m.startswith("override\t") or m.split("\t")[5] in plans]
     for m in moments:
         fields = m.split("\t")
-        if fields[5] not in plans:
+        if fields[0] == "moment" and fields[5] not in plans:
             gaps.append(("moment", fields[1] + " " + fields[2], "its sound %s has no plan" % fields[5]))
     global_lines = [g for g in global_lines if g.split("\t")[2] in plans or g.split("\t")[2] == "-"]
 
@@ -765,7 +799,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
     shutil.move(staging, args.out)
     print(
         "baked %d events, %d samples, %d moments, %d gaps; output %s"
-        % (len(plans), len(samples), len(moment_lines), len(set(gaps)), output_sha)
+        % (len(plans), len(samples), sum(1 for m in moment_lines if m.startswith("moment\t")), len(set(gaps)), output_sha)
     )
 
 
@@ -792,7 +826,7 @@ def music_rows(text):
 
 
 def walk_rows(rows, effects, read_asset):
-    """Every unit row's numbers, clip timing and moment sounds, as manifest lines."""
+    """Every unit row's numbers, clip timing and moment sounds, and the area and buff rows' sounds."""
     keys = set()
     moments = []
     row_lines = []
@@ -803,7 +837,17 @@ def walk_rows(rows, effects, read_asset):
             impact = impact_effect(rows, name)
             if impact is not None:
                 found = moment_effects(effects, name, IMPACT, impact[1], gaps, impact[0])
-                add_moments(effects, name, found, keys, moments)
+                add_moments(effects, name, found, keys, moments, gaps)
+            continue
+        if kind == AREA_KIND:
+            for column in AREA_MOMENTS:
+                effect = row_value(rows, kind, name, column)
+                if isinstance(effect, str) and effect:
+                    found = moment_effects(effects, name, kind + "." + column, effect, gaps)
+                    add_moments(effects, name, found, keys, moments, gaps, lasting=True)
+            continue
+        if kind == BUFF_KIND:
+            walk_buff(rows, effects, name, keys, moments, gaps)
             continue
         if kind not in ROW_KINDS:
             continue
@@ -813,7 +857,11 @@ def walk_rows(rows, effects, read_asset):
             if not isinstance(effect, str) or not effect:
                 continue
             found.extend(moment_effects(effects, name, column, effect, gaps))
-        if not found:
+        continuous = row_value(rows, kind, name, CONTINUOUS)
+        held = []
+        if isinstance(continuous, str) and continuous:
+            held = moment_effects(effects, name, CONTINUOUS, continuous, gaps)
+        if not found and not held:
             continue
         hit, load, deploy = (row_value(rows, kind, name, c) for c in ROW_NUMBERS)
         attack, run = clips_of(rows, kind, name, read_asset, clip_files, gaps)
@@ -832,8 +880,42 @@ def walk_rows(rows, effects, read_asset):
                 projectile if isinstance(projectile, str) and projectile else "-",
             )
         )
-        add_moments(effects, name, found, keys, moments)
+        add_moments(effects, name, found, keys, moments, gaps)
+        add_moments(effects, name, held, keys, moments, gaps, lasting=True)
     return keys, moments, row_lines, gaps
+
+
+def walk_buff(rows, effects, name, keys, moments, gaps):
+    """A buff's sounds: `Effect` once, the lasting columns held, and a death override's."""
+    once = row_value(rows, BUFF_KIND, name, BUFF_ONCE)
+    if isinstance(once, str) and once:
+        found = moment_effects(effects, name, BUFF_KIND + "." + BUFF_ONCE, once, gaps)
+        add_moments(effects, name, found, keys, moments, gaps)
+    before = row_value(rows, BUFF_KIND, name, "PreContinuousEffect")
+    for column in BUFF_LASTING:
+        effect = row_value(rows, BUFF_KIND, name, column)
+        if not isinstance(effect, str) or not effect:
+            continue
+        found = moment_effects(effects, name, BUFF_KIND + "." + column, effect, gaps)
+        if column == "ContinuousEffect" and isinstance(before, str) and before and has_sound(effects, effect):
+            # It follows the PreContinuousEffect once that effect's art ends, which the audio does
+            # not know; no reached buff has both with a sound in the second.
+            gaps.append(("moment", name + " " + column, "it follows a PreContinuousEffect, whose end is its art's"))
+            continue
+        loop = column == "ContinuousEffect" and bool(row_value(rows, BUFF_KIND, name, "LoopContinuousEffect"))
+        add_moments(effects, name, found, keys, moments, gaps, lasting=True, force_loop=loop)
+    override = row_value(rows, BUFF_KIND, name, DEATH_OVERRIDE)
+    if isinstance(override, str) and override:
+        # Listed even when silent: the override replaces the holder's death sound with its own.
+        moments.append("override\t%s" % name)
+        found = moment_effects(effects, name, BUFF_KIND + "." + DEATH_OVERRIDE, override, gaps)
+        add_moments(effects, name, found, keys, moments, gaps)
+
+
+def has_sound(effects, effect):
+    sounds = []
+    flatten_effect(effects, effect, 0, sounds, frozenset())
+    return bool(sounds)
 
 
 def impact_effect(rows, name):
@@ -853,21 +935,30 @@ def moment_effects(effects, name, moment, effect, gaps, column=None):
     if effect not in effects:
         gaps.append(("moment", label, "the effect %s is not in effects.json" % effect))
         return []
-    if effect_loops(effects, effect):
-        gaps.append(("moment", label, "the effect %s loops, and when it stops is not read" % effect))
-        return []
     enemy = effects[effect].get("EnemyVersion") or effect
     return [(moment, 0, effect), (moment, 1, enemy if enemy in effects else effect)]
 
 
-def add_moments(effects, name, found, keys, moments):
+def add_moments(effects, name, found, keys, moments, gaps, lasting=False, force_loop=False):
+    """Moment lines: `moment, row, moment, side, delay, event, repeat`.
+
+    A sound that repeats needs an owner whose leaving stops it. A one-off moment has none the
+    client's code was read for, so its repeating sounds are a gap rather than a guess.
+    """
     for column, side, effect in found:
         sounds = []
-        flatten_effect(effects, effect, 0, sounds, frozenset())
-        for delay, sound in sorted(set(sounds)):
+        if not flatten_effect(effects, effect, 0, sounds, frozenset(), force_loop=force_loop):
+            gaps.append(("moment", name + " " + column, "the effect %s repeats inside a repeat" % effect))
+            continue
+        for delay, sound, repeat in sorted(set(sounds)):
+            if repeat and not lasting:
+                gaps.append(
+                    ("moment", name + " " + column, "the effect %s repeats, and when the moment's effect stops is not read" % effect)
+                )
+                continue
             key = event_key(sound)
             keys.add(key)
-            moments.append("moment\t%s\t%s\t%d\t%d\t%s" % (name, column, side, delay, key))
+            moments.append("moment\t%s\t%s\t%d\t%d\t%s\t%d" % (name, column, side, delay, key, repeat))
 
 
 def clips_of(rows, kind, name, read_asset, clip_files, gaps):

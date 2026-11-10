@@ -175,3 +175,76 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - method: `AudioOutputTest` and `AlsoftLogTest`, with no device; `:harness:audioDeviceCheck` on a WSL with no `libpulse.so.0`, `libasound.so.2` or `/dev/dsp`, on an Xvfb display: it failed with "OpenAL opened no output device", backend `oss`, which could not open `/dev/dsp`.
 - confidence: Known on this machine for the no-device path. A device that plays has not been opened, here or on Windows.
 - notes: `audio-live-output`. Earlier, the check printed only libGDX's audio class, so it passed on this machine while nothing played.
+
+### audio-017: An area effect's sounds, from its first tick while it stays
+- decision: an area effect's `ScaledEffect`, `LoopingEffect` and `OneShotEffect` sound from its first tick after the battle's first, each component at its `Time`, and a component still to come plays only on a tick the area is told. A `Loop` effect with `ForcedLength` sounds again every `ForcedLength` while the area stays.
+- source:
+    - finding: [`effects.md`](../findings/effects.md), "Moments": the same three columns run from an area's first tick until it leaves, Derived, with `Looping` Believed; the effects plugin plays them so (`area-particles`)
+    - libg: W-16's effect clock (`effects-composition.md`, "Effect playback"), as audio-006 and audio-021
+    - table: `csv_logic/` `AEO` rows: `ScaledEffect`, `LoopingEffect`, `OneShotEffect`
+    - crforge: fork `e7eecc41`, `EntityFrame.kind` `AREA_EFFECT`, named by its `AEO` row
+- version: rule **16.402.20** for the clock; moment derived from the sim; data 16.635.
+- method: bake, `test_bake_audio.py`; `HeldSoundsTest`.
+- confidence: Derived for the start; Believed that the area's leaving stops what is still to come, as the effects plugin does. This build's read found the 16.402.20 area loader [`FUN_00ec2e74`] storing `LoopingEffect` at `+0xc0`, `ScaledEffect` at `+0xc8` and `OneShotEffect` at `+0xd0`; their readers were not found, since a scan for such small offsets gives over a thousand sites (as audio-011).
+- notes: `audio-area`. 92 moment lines over 45 rows. Earthquake's `Spell_earthquake_loop` is the one repeat, every 3,800 ms. Moments are baked as `AEO.<column>` so that a unit row of the same name, such as `HealSpirit`, cannot share them. `HitEffect` and `SpawnEffect` on area rows are not fired (`audio-area-hit`).
+
+### audio-018: A unit's `ContinuousEffect`
+- decision: a troop's or building's `ContinuousEffect` sounds on its first tick out of deploying, after the battle's first, and a component still to come plays only on a tick the unit is told.
+- source:
+    - libg: the effects read, `effects-continuous` in [`effects.md`](effects.md): the 16.402.20 character graphics routine spawns it at the unit with the unit as owner
+    - table: `csv_logic/` `CHARACTER` and `BUILDING` rows: `ContinuousEffect`
+- version: rule **16.402.20**; data 16.635.
+- method: bake; `HeldSoundsTest`.
+- confidence: Known (code, 16.402.20) for the spawn; Believed (W-05) for its start out of deploying and for its lifetime.
+- notes: `audio-continuous`. 18 moment lines over 9 rows, among them the rocket silos', Goblin Party Hut's (at 500 ms) and Skeleton King's `ram_steps`. Each plays once: none of their effects restarts (audio-021).
+
+### audio-019: A buff's sounds
+- decision: as a buff first shows on an entity, after the battle's first tick, its `Effect` sounds once, and its `PreContinuousEffect`, `ContinuousEffect` and `TopEffect` sound held by it: a component still to come plays only on a tick the entity is told holding that buff. `LoopContinuousEffect` loops the `ContinuousEffect`. A buff with a `PreContinuousEffect` whose `ContinuousEffect` has a sound is a gap, since that one starts when the first's art ends.
+- source:
+    - libg: the effects read, `effects-buffs` in [`effects.md`](effects.md): the 16.402.20 buff graphics object's constructor and update
+    - table: `csv_logic/` `BUFF` rows: `Effect`, `PreContinuousEffect`, `ContinuousEffect`, `LoopContinuousEffect`, `TopEffect`
+    - crforge: fork `e7eecc41`, `EntityFrame.statuses`, `StatusFrame.name`
+- version: rule **16.402.20**; data 16.635.
+- method: bake; `HeldSoundsTest`.
+- confidence: Known (code, 16.402.20) for start; Believed that they stop with the buff, as `effects-buffs`.
+- notes: `audio-buffs`. 22 moment lines over 10 buffs. No reached buff has a `PreContinuousEffect` with a sound, or one followed by a `ContinuousEffect` with a sound. Two buffs of one name on one entity are one, as the effects plugin has it. `MarkEffect`, `HitEffect` and `RemoveEffect` are not fired (`audio-buff-other`).
+
+### audio-020: A buff's `DeathEffectOverride`
+- decision: a death the API tells sounds the first buff last told on the dying entity that has a `DeathEffectOverride`, in place of the row's `DeathEffect`, even when the override is silent.
+- source:
+    - libg: the effects read, `effects-death` in [`effects.md`](effects.md): the 16.402.20 accessor takes the object's value, then a buff's, then the row's
+    - table: `BUFF.GoblinCurse.DeathEffectOverride = effect_goblin_curse_transform`, the one `BUFF` row that sets it; its sound is `card_epic_goblin_curse_spell_transformation`
+- version: rule **16.402.20**; data 16.635.
+- method: bake, which lists each such buff as an `override` line; `HeldSoundsTest`.
+- confidence: Known (code, 16.402.20) for the order; the object's own value is not told, so it is never taken.
+- notes: `audio-death`. The two `EXT` vine rows that set it are evolutions, which the bake does not read.
+
+### audio-021: `Loop` and `ForcedLength` on the effect clock
+- decision: an effect's sounds follow W-16's clock. A component due at or after its effect's `ForcedLength` never starts, nor does anything nested past it. A `Loop` effect with `ForcedLength` restarts at that length, so its sounds come again while their owner keeps it. A `Loop` effect without one never restarts, so each of its sounds starts once, as a one-off does. A repeat on a one-off moment, which has no owner whose leaving would stop it, is a gap, as is a repeat inside a repeat.
+- source:
+    - libg: W-16's effect clock (`effects-composition.md`, "Effect playback"), the same rules `EffectRun` draws by
+    - table: `legacy_vfx/effects.json`: `Loop`, `ForcedLength`, `RenderableComponents[].Time`
+    - asset: each sound's bank timeline: no event any moment reaches loops (`TRNS`), so a sound plays its timeline once
+- version: rule **16.402.20**; data 16.635.
+- method: `test_bake_audio.py`; a `python3 -I` scan of the package: all 53 sounds that the bake used to leave silent as looping sit in a `Loop` effect without `ForcedLength`, at `Time` 0.
+- confidence: Known (code, 16.402.20) for the clock. Whether an effect's end cuts a sound already playing (`KillLoopingSoundsOnEnd`) was not read; no sound here loops, so it does not arise.
+- notes: supersedes audio-005's leaving every looping effect silent. `audio-looping-effects`.
+
+### audio-022: Row files are read as TOML lays them out
+- decision: the bake's row reader takes keys and headers with leading spaces, and `true` and `false` as 1 and 0.
+- source:
+    - table: `csv_logic/**/*.toml`: 155 of the 302 files indent their keys, `goblin_curse.toml` among them
+- version: 16.635.
+- method: `python3 -I` comparison of the old reader against the files' indented keys: 130 moment, `Projectile`, `HitEffect` or `ProjectileRange` values on `CHARACTER`, `BUILDING` and `PROJECTILE` rows were lost, among them every moment of Berserker, Boss Bandit, Chef, Goblin Demolisher and the reworked Furnace; `test_bake_audio.py`.
+- confidence: Known.
+- notes: those units made no sound before. `LoopMoveEffect = true` was never read, so `DartBarrell` and `SkeletonBalloon` stepped on their run clip; they now play no footsteps, as `CueRules` intends for such rows (`audio-footsteps`). The roster and effects bakes parse with `tomllib` and were not affected.
+
+### audio-023: What this build's read could not reach
+- decision: `KamikazeEffect`, `DestroyAtLimitEffect`, `DashEffect`, `DashStartEffect`, `ChargeEffect`, `LandingEffect`, `TakeDamageEffect`, spell `CastSound` and area `HitEffect` and `SpawnEffect` stay silent.
+- source:
+    - libg: read-only `clash-royale-rl/tools/ghidra/q.sh` over `~/tools/cr-ghidra-proj`. `FIND` gives no code reference to the strings `KamikazeEffect`, `DestroyAtLimitEffect`, `ChargeEffect`, `TakeDamageEffect`, and only a data reference to `DashEffect` and `DashStartEffect`: the character loader takes these names from a table, as audio-011 found. `LandingEffect` has one candidate reference, `FUN_00fbb11c`, which was not read. The spell loader [`FUN_00f7c738`] stores `CastSound` at `+0xd0`; its reader was not found
+    - crforge: fork `e7eecc41`: `DeathCause.KAMIKAZE` and `EXPIRED`, and `EntityState.DASHING` and `JUMPING`, would carry these moments once the client's rule is read
+- version: **16.402.20**.
+- method: `FIND`, `DECOMPILE`. Project copied to a private work directory and removed after.
+- confidence: Known that they are open.
+- notes: `audio-death`, `audio-other-columns`, `audio-spell-cast`, `audio-area-hit`. Rows that would sound: `SkeletonBalloon` and `SuspiciousBush` kamikaze, `PhoenixEgg` at its limit, Assassin, Mega Knight and Champion Guard dashes, Prince, Dark Prince, Battle Ram and Ram charges, and the hog and ram landings.
