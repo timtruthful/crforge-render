@@ -383,7 +383,7 @@ class EffectsTest {
 
   private static EffectRun looping(EffectTable table, String effect, EffectRun.Options options) {
     return new EffectRun(
-        table, CLIPS, new java.util.SplittableRandom(1), table.effect(effect), true, 1f, 0, 0, 0, options, 1, 0,
+        table, CLIPS, null, new java.util.SplittableRandom(1), table.effect(effect), true, 1f, 0, 0, 0, options, 1, 0,
         knight(1, 1), 0, 0, 0);
   }
 

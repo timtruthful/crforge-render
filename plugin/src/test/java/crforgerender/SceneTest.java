@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
 import crforgerender.effects.EffectTable;
+import crforgerender.effects.Look;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -518,7 +519,8 @@ class SceneTest {
   private static boolean artIsBaked() {
     return CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "roster.json") != null
         && CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "hud.json") != null
-        && CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "effects.json") != null;
+        && CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "effects.json") != null
+        && CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "arena.json") != null;
   }
 
   @Test
@@ -1011,5 +1013,42 @@ class SceneTest {
                     .battleStarted(new org.crforge.presentation.BattleStart(18000, 32000, 0)))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("run the bake");
+  }
+
+  @Test
+  void a_sprite_with_no_look_prints_as_a_record_did_so_scene_hashes_hold() {
+    Scene.Sprite plain = new Scene.Sprite(7, 0, "Knight", "chr", "idle", 3, false, 1.5f, 2f, 0, 40f, 0f, 150, 1f, true);
+    assertThat(plain.toString())
+        .isEqualTo(
+            "Sprite[id=7, side=0, row=Knight, sc=chr, clip=idle, frame=3, mirrored=false, x=1.5, y=2.0, lift=0,"
+                + " scale=40.0, angle=0.0, timeMs=150, alpha=1.0, syncChildren=true]");
+    Look cold = new Look(255, 255, 255, 250, 0, 50, 160, 1, 0, 0, 1, 0, 0);
+    assertThat(plain.withLook(cold).toString())
+        .isEqualTo(plain.toString().replace("syncChildren=true]", "syncChildren=true, look=" + cold + "]"));
+  }
+
+  @Test
+  void a_beam_turns_its_clip_s_x_to_its_target_and_stretches_it_to_cover_the_way() {
+    // 6400 game units up the screen at 40 a clip unit is 160 clip units, twice its width of 80.
+    float[] up = SceneRenderer.beam(new crforgerender.effects.Reach(0, -6400, 80), 40, 1, 1, 0, 100, 200);
+    // The clip's x maps to 80 game units up the arena a clip unit; its y keeps its scale, along the arena's x.
+    assertThat(up[0]).isCloseTo(0f, org.assertj.core.data.Offset.offset(1e-3f));
+    assertThat(up[1]).isCloseTo(80f, org.assertj.core.data.Offset.offset(1e-3f));
+    assertThat(up[2]).isCloseTo(40f, org.assertj.core.data.Offset.offset(1e-3f));
+    assertThat(up[3]).isCloseTo(0f, org.assertj.core.data.Offset.offset(1e-3f));
+    assertThat(List.of(up[4], up[5])).containsExactly(100f, 200f);
+    // Under a camera where a clip unit covers less across than along, the turn is taken in clip units:
+    // a way of equal game units across and down is more clip units across, so turned under 45 degrees.
+    float[] slant = SceneRenderer.beam(new crforgerender.effects.Reach(1000, 1000, -1), 40, 0.8f, 1, 0, 0, 0);
+    double clipAngle = StrictMath.atan2(1000 / 40.0, 1000 / (40 * 0.8));
+    assertThat(clipAngle).isLessThan(StrictMath.PI / 4);
+    assertThat((double) slant[0]).isCloseTo(StrictMath.cos(clipAngle) * 40 * 0.8, org.assertj.core.data.Offset.offset(1e-3));
+    assertThat((double) slant[1]).isCloseTo(-StrictMath.sin(clipAngle) * 40, org.assertj.core.data.Offset.offset(1e-3));
+  }
+
+  @Test
+  void a_look_s_colour_is_the_clip_s_parent_colour_with_the_sprite_s_alpha() {
+    Look cold = new Look(255, 200, 255, 250, 0, 50, 160, 1, 0, 0, 1, 0, 0);
+    assertThat(SceneRenderer.lookColor(cold, 0.5f)).containsExactly(255, 200, 255, 125, 0, 50, 160);
   }
 }

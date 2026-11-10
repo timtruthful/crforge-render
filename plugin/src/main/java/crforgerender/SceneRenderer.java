@@ -7,6 +7,8 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
+import crforgerender.effects.Look;
+import crforgerender.effects.Reach;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -213,8 +215,47 @@ final class SceneRenderer implements AutoCloseable {
     };
     int[] color = {255, 255, 255, (int) (255 * sprite.alpha()), 0, 0, 0};
     pose = scene.pose(sprite.id());
+    Reach reach = sprite.reach();
+    if (reach != null) {
+      matrix = beam(reach, sprite.scale(), across, along, bottomSide, sprite.x(), sprite.y() + above);
+    }
+    Look look = sprite.look();
+    if (look != null) {
+      // The look's matrix runs in the clip's own units, before its placement, and its colour is the
+      // parent of every part's (docs/findings/effects-colour.md).
+      matrix = compose(matrix, new float[] {look.a(), look.b(), look.c(), look.d(), look.tx(), look.ty()}, 0);
+      color = lookColor(look, sprite.alpha());
+    }
     clip(art, id, sprite.frame(), sprite.timeMs(), matrix, color, 0, sprite.syncChildren(), 0);
     pose = null;
+  }
+
+  /**
+   * A beam's matrix (16.402.20's clip component): its clip's x turned along the way to its target and,
+   * for a positive width, stretched to cover it, its y at the sprite's scale. The way is in game units
+   * on screen; a clip unit covers {@code scale × across} of them across and {@code scale × along} along,
+   * so the turn and the reach are taken in clip units, as the client takes them in its screen's pixels.
+   */
+  static float[] beam(Reach reach, float scale, float across, float along, int bottomSide, float x, float y) {
+    float clipX = reach.x() / (scale * across);
+    float clipY = reach.y() / (scale * along);
+    double turn = StrictMath.atan2(clipY, clipX);
+    float cos = (float) StrictMath.cos(turn);
+    float sin = (float) StrictMath.sin(turn);
+    float stretch = reach.width() > 0 ? (float) StrictMath.hypot(clipX, clipY) / reach.width() : 1;
+    // Screen right and down in arena units, for the side at the bottom.
+    float right = (bottomSide == 0 ? 1 : -1) * scale;
+    float down = -right;
+    return new float[] {
+      cos * stretch * right * across, sin * stretch * down * along, -sin * right * across, cos * down * along, x, y
+    };
+  }
+
+  /** A look's colour as a clip's parent colour, its alpha times the sprite's. */
+  static int[] lookColor(Look look, float alpha) {
+    return new int[] {
+      look.mulR(), look.mulG(), look.mulB(), (int) (look.mulA() * alpha), look.addR(), look.addG(), look.addB()
+    };
   }
 
   private void clip(

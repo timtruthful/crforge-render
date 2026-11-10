@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
 import java.util.function.ToIntFunction;
+import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
@@ -46,6 +47,31 @@ public final class Effects {
 
   private final Set<Integer> continuing = new HashSet<>();
 
+  /** What recolours and nudges each unit: docs/findings/effects-colour.md. */
+  private final Looks looks;
+
+  /** The units whose clone look plays. */
+  private final Set<Integer> cloned = new HashSet<>();
+
+  /** A beam lasting from an attacker to its victim, by attacker id: the inferno's. */
+  private final Map<Integer, Beam> beams = new TreeMap<>();
+
+  /** The tick each unit was first told attacking, in its current attack. */
+  private final Map<Integer, Integer> attackingSince = new HashMap<>();
+
+  /** A lasting beam: whom it reaches, at which stage, and what plays it. */
+  private static final class Beam {
+    final int victimId;
+
+    int stage;
+
+    EffectRun run;
+
+    Beam(int victimId) {
+      this.victimId = victimId;
+    }
+  }
+
   /** What each buff on an entity plays, by entity id and buff row: docs/findings/effects.md. */
   private final Map<Integer, Map<String, Buff>> buffs = new HashMap<>();
 
@@ -59,6 +85,9 @@ public final class Effects {
 
     EffectRun top;
 
+    /** Its colour filter on the unit, or null. */
+    Looks.Running filter;
+
     Buff(Row row) {
       this.row = row;
     }
@@ -68,6 +97,9 @@ public final class Effects {
         if (run != null) {
           run.stop();
         }
+      }
+      if (filter != null) {
+        filter.stop();
       }
     }
   }
@@ -92,6 +124,7 @@ public final class Effects {
     this.table = table;
     this.clips = clips;
     this.lifts = lifts;
+    looks = new Looks(table);
   }
 
   /**
@@ -110,11 +143,20 @@ public final class Effects {
       now.put(entity.id(), entity);
     }
     if (!first) {
+      looks.step();
       for (EffectRun run : runs) {
         EntityFrame at = now.get(run.followId());
         run.follow(at, at == null ? 0 : lifts.applyAsInt(at));
+        if (run.targetId() >= 0) {
+          EntityFrame target = now.get(run.targetId());
+          run.followTarget(target, target == null ? 0 : lifts.applyAsInt(target));
+        }
         run.step(TICK_MS);
       }
+    }
+    for (EntityFrame entity : frame.entities()) {
+      attacking(entity);
+      cloneLook(entity);
     }
     for (EntityFrame entity : frame.entities()) {
       if (!known.containsKey(entity.id())) {
@@ -131,6 +173,7 @@ public final class Effects {
     for (EntityFrame entity : frame.entities()) {
       statuses(entity);
     }
+    beams(now);
     for (Map.Entry<Integer, EntityFrame> gone : known.entrySet()) {
       if (!now.containsKey(gone.getKey())) {
         left(gone.getValue());
@@ -267,6 +310,9 @@ public final class Effects {
       held.forEach(EffectRun::stop);
     }
     continuing.remove(last.id());
+    cloned.remove(last.id());
+    attackingSince.remove(last.id());
+    looks.left(last.id());
     Map<String, Buff> buffsHeld = buffs.remove(last.id());
     if (buffsHeld != null) {
       buffsHeld.values().forEach(Buff::stop);
@@ -286,6 +332,11 @@ public final class Effects {
       return;
     }
     boolean tower = entity.kind() == EntityKind.TOWER;
+    Row own = tower ? null : entityRow(entity);
+    if (death.cause() == DeathCause.KAMIKAZE && own != null && own.kamikaze()) {
+      kamikaze(own, entity, death);
+      return;
+    }
     String effect = null;
     for (StatusFrame status : entity.statuses()) {
       Row buff = table.row(status.name(), "BUFF");
@@ -301,6 +352,18 @@ public final class Effects {
     if (effect != null) {
       Options options = tower ? new Options(false, true, false, false, 0) : Options.NONE;
       start(effect, entity, entity, death.x(), death.y(), 0, 0, options);
+    }
+  }
+
+  /**
+   * A kamikaze's end (16.402.20): its attack's fire plays the row's KamikazeEffect at it, and marks it so
+   * that its death plays no death effect, a buff's override neither. The API tells the death, not the
+   * fire, so it plays at the death told (docs/parity/effects.md, kamikaze).
+   */
+  private void kamikaze(Row row, EntityFrame entity, DeathFrame death) {
+    String effect = row.columns().get("KamikazeEffect");
+    if (effect != null) {
+      start(effect, entity, entity, death.x(), death.y(), 0, 0, Options.NONE);
     }
   }
 
@@ -328,6 +391,120 @@ public final class Effects {
           effect, attacker, victim, victim.x(), victim.y(), victim.x() - attacker.x(), victim.y() - attacker.y(),
           Options.NONE);
     }
+    // The victim's hit nudge, pushed away from its attacker (docs/parity/effects.md, hit-nudge).
+    Row hurt = entityRow(victim);
+    if (hurt != null && hurt.hitFilter() != null) {
+      looks.hit(victim.id(), hurt.hitFilter(), victim.x() - attacker.x(), victim.y() - attacker.y());
+    }
+    // A beam from the attacker to its victim (docs/parity/effects.md, beams).
+    String beam = strike.special() ? row.columns().get("TargetedHitEffectSpecial") : null;
+    if (beam == null) {
+      beam = row.columns().get("TargetedHitEffect");
+    }
+    if (beam != null) {
+      EffectRun run = start(beam, attacker, attacker, attacker.x(), attacker.y(), 0, 0, Options.NONE);
+      if (run != null) {
+        run.aimAt(victim, victim.x(), victim.y(), lifts.applyAsInt(victim));
+      }
+    }
+    if (row.columns().containsKey("TargettedDamageEffect1")) {
+      Beam held = beams.get(attacker.id());
+      if (held == null || held.victimId != victim.id()) {
+        if (held != null && held.run != null) {
+          held.run.stop();
+        }
+        beams.put(attacker.id(), new Beam(victim.id()));
+      }
+    }
+  }
+
+  /**
+   * The tick a unit was first told attacking, kept while it goes on attacking: the derived attack timer
+   * the inferno's stages read (docs/parity/README.md, attack-timer).
+   */
+  private void attacking(EntityFrame entity) {
+    if (entity.state() == EntityState.ATTACKING) {
+      attackingSince.putIfAbsent(entity.id(), tick);
+    } else {
+      attackingSince.remove(entity.id());
+    }
+  }
+
+  /**
+   * Each lasting beam: it plays its attacker's TargettedDamageEffect of the stage its attack has
+   * reached, and switches as the stage does. It stops as either leaves, the attacker stops attacking,
+   * or it strikes another (docs/parity/effects.md, beams).
+   */
+  private void beams(Map<Integer, EntityFrame> now) {
+    for (Iterator<Map.Entry<Integer, Beam>> each = beams.entrySet().iterator(); each.hasNext(); ) {
+      Map.Entry<Integer, Beam> held = each.next();
+      Beam beam = held.getValue();
+      EntityFrame attacker = now.get(held.getKey());
+      EntityFrame victim = now.get(beam.victimId);
+      Row row = attacker == null ? null : entityRow(attacker);
+      if (attacker == null || victim == null || row == null || !attackingSince.containsKey(attacker.id())) {
+        if (beam.run != null) {
+          beam.run.stop();
+        }
+        each.remove();
+        continue;
+      }
+      int timer = row.number("LoadTime") + (tick - attackingSince.get(attacker.id()) + 1) * TICK_MS;
+      int stage = stage(row, timer);
+      if (stage != beam.stage) {
+        if (beam.run != null) {
+          beam.run.stop();
+        }
+        beam.stage = stage;
+        String effect = row.columns().get("TargettedDamageEffect" + stage);
+        beam.run =
+            effect == null ? null : start(effect, attacker, attacker, attacker.x(), attacker.y(), 0, 0, Options.ATTACHED);
+        if (beam.run != null) {
+          beam.run.aimAt(victim, victim.x(), victim.y(), lifts.applyAsInt(victim));
+        }
+      }
+    }
+  }
+
+  /**
+   * The stage an attack timer has reached: the battle's window walk, each stage's VariableDamageTime
+   * taken off the timer in turn, the third holding (crforge AttackSequence.windowAt).
+   */
+  static int stage(Row row, int timerMs) {
+    if (row.number("VariableDamageTime1") <= 0) {
+      return 1;
+    }
+    int left = timerMs - row.number("VariableDamageTime1");
+    if (left < 0) {
+      return 1;
+    }
+    left -= row.number("VariableDamageTime2");
+    return left < 0 ? 2 : 3;
+  }
+
+  /**
+   * A clone's look (16.402.20's character graphics): the row's CustomCloneFilter, else the hologram,
+   * looping on it from the first tick it is told a clone.
+   */
+  private void cloneLook(EntityFrame entity) {
+    if (!entity.isClone() || cloned.contains(entity.id())) {
+      return;
+    }
+    cloned.add(entity.id());
+    Row row = entityRow(entity);
+    String export = row != null && row.cloneFilter() != null ? row.cloneFilter() : table.cloneFilter();
+    looks.start(entity.id(), table.ownFilter(export), true);
+  }
+
+  /**
+   * What recolours and nudges a unit at this tick, or null for nothing.
+   *
+   * @param id the entity's id
+   * @param viewBottomSide the side at the bottom of the view: a hit's push is on screen
+   * @return its look
+   */
+  public Look look(int id, int viewBottomSide) {
+    return looks.look(id, viewBottomSide);
   }
 
   /**
@@ -365,6 +542,8 @@ public final class Effects {
       Buff buff = new Buff(row);
       buffs.computeIfAbsent(entity.id(), key -> new HashMap<>()).put(status.name(), buff);
       held = buffs.get(entity.id());
+      // Its colour on the unit, looping while it holds (16.402.20's buff graphics object).
+      buff.filter = looks.start(entity.id(), table.filter(row.filter()), true);
       String once = row.columns().get("Effect");
       if (once != null && !first) {
         start(once, entity, entity, entity.x(), entity.y(), 0, 0, percent(row, "EffectScale"), Options.NONE);
@@ -453,8 +632,25 @@ public final class Effects {
     Row row = entityRow(entity);
     String effect = row == null ? null : row.columns().get(column);
     if (effect != null) {
-      start(effect, entity, entity, entity.x(), entity.y(), 0, 0, Options.NONE);
+      EffectRun run = start(effect, entity, entity, entity.x(), entity.y(), 0, 0, Options.NONE);
+      if (run != null && column.equals("AttackStartEffect") && entity.hasTarget()) {
+        aimAtTarget(run, entity);
+      }
     }
+  }
+
+  /**
+   * Aims a wind-up at what its unit targets: the entity told at the target's place, of the other side,
+   * else the place (**Believed**: docs/parity/effects.md, beams).
+   */
+  private void aimAtTarget(EffectRun run, EntityFrame entity) {
+    for (EntityFrame other : known.values()) {
+      if (other.side() != entity.side() && other.x() == entity.targetX() && other.y() == entity.targetY()) {
+        run.aimAt(other, other.x(), other.y(), lifts.applyAsInt(other));
+        return;
+      }
+    }
+    run.aimAt(null, entity.targetX(), entity.targetY(), 0);
   }
 
   /**
@@ -503,7 +699,7 @@ public final class Effects {
     boolean blue = owner.side() == bottomSide;
     EffectRun run =
         new EffectRun(
-            table, clips, seed(name, owner, x, y), row, blue, scale, dx, dy, bottomSide, options, owner.id(),
+            table, clips, looks, seed(name, owner, x, y), row, blue, scale, dx, dy, bottomSide, options, owner.id(),
             owner.side(), at, x, y, lifts.applyAsInt(at));
     runs.add(run);
     firedThisTick++;

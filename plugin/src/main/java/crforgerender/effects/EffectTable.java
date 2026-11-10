@@ -13,7 +13,7 @@ import java.util.Set;
 public final class EffectTable {
 
   /**
-   * One timed component of an effect: exactly one of a clip, an emitter or a nested effect.
+   * One timed component of an effect: exactly one of a clip, an emitter, a nested effect or a filter.
    *
    * @param sc the clip's file, or null
    * @param export the clip, or null
@@ -22,9 +22,48 @@ public final class EffectTable {
    * @param timeMs when it starts after its effect does
    * @param layer the scene layer it draws in
    * @param scalePercent its RenderableScale
+   * @param filter the filter's key, or null: it recolours the unit the effect is on
+   * @param flashWidth a clip's FlashWidth, 0 for none: with a target, it is turned to it, and stretched
+   *     to reach it if positive
    */
   public record Part(
-      String sc, String export, String emitter, String effect, int timeMs, String layer, int scalePercent) {}
+      String sc,
+      String export,
+      String emitter,
+      String effect,
+      int timeMs,
+      String layer,
+      int scalePercent,
+      String filter,
+      int flashWidth) {
+
+    /** A clip, an emitter or a nested effect, as before filters and beams were read. */
+    public Part(String sc, String export, String emitter, String effect, int timeMs, String layer, int scalePercent) {
+      this(sc, export, emitter, effect, timeMs, layer, scalePercent, null, 0);
+    }
+  }
+
+  /**
+   * A filter clip, as the client reads it: on each frame, its first child's colour (multiply RGBA, add
+   * RGB, 0 to 255) and matrix (a, b, c, d, tx, ty, in clip units).
+   *
+   * @param name its key
+   * @param fps its frame rate
+   * @param colors seven a frame
+   * @param matrices six a frame
+   */
+  public record Filter(String name, int fps, int[] colors, float[] matrices) {
+
+    /** How many frames it has. */
+    public int frames() {
+      return colors.length / 7;
+    }
+
+    /** How long it runs once, in milliseconds: the client's frame time times its frames. */
+    public int durationMs() {
+      return (int) (1f / fps * frames() * 1000);
+    }
+  }
 
   /**
    * One effect.
@@ -66,7 +105,17 @@ public final class EffectTable {
       boolean flyingBody,
       String projectile,
       boolean loopMove,
-      Map<String, Integer> numbers) {
+      Map<String, Integer> numbers,
+      boolean kamikaze,
+      String filter,
+      String hitFilter,
+      String cloneFilter) {
+
+    /** A row as before colours were read. */
+    public Row(
+        Map<String, String> columns, boolean flyingBody, String projectile, boolean loopMove, Map<String, Integer> numbers) {
+      this(columns, flyingBody, projectile, loopMove, numbers, false, null, null, null);
+    }
 
     int number(String column) {
       return numbers.getOrDefault(column, 0);
@@ -81,7 +130,22 @@ public final class EffectTable {
 
   private final Map<String, List<String>> owners = new HashMap<>();
 
+  private final Map<String, Filter> filters = new HashMap<>();
+
+  /** The file the client's own filters are in, and its clone look. */
+  private final String filterFile;
+
+  private final String cloneFilter;
+
   private EffectTable(JsonValue root) {
+    JsonValue baked = root.get("filters");
+    if (baked != null) {
+      for (JsonValue value : baked) {
+        filters.put(value.name(), filter(value));
+      }
+    }
+    filterFile = root.getString("filterFile", "effects");
+    cloneFilter = root.getString("cloneFilter", null);
     Set<String> ruins = new HashSet<>();
     for (JsonValue ruin : root.get("ruins")) {
       ruins.add(ruin.asString());
@@ -116,7 +180,9 @@ public final class EffectTable {
               part.getString("effect", null),
               part.getInt("timeMs"),
               part.getString("layer"),
-              part.getInt("scale")));
+              part.getInt("scale"),
+              part.getString("filter", null),
+              part.getInt("flashWidth", 0)));
     }
     return new Effect(
         value.name(),
@@ -126,6 +192,24 @@ public final class EffectTable {
         value.getInt("forcedMs"),
         value.getBoolean("follow"),
         value.getString("enemy", null));
+  }
+
+  private static Filter filter(JsonValue value) {
+    JsonValue frames = value.get("frames");
+    int count = frames.size;
+    int[] colors = new int[count * 7];
+    float[] matrices = new float[count * 6];
+    int at = 0;
+    for (JsonValue frame : frames) {
+      for (int i = 0; i < 7; i++) {
+        colors[at * 7 + i] = frame.get(i).asInt();
+      }
+      for (int i = 0; i < 6; i++) {
+        matrices[at * 6 + i] = frame.get(7 + i).asFloat();
+      }
+      at++;
+    }
+    return new Filter(value.name(), value.getInt("fps"), colors, matrices);
   }
 
   private static Emitter emitter(JsonValue value, boolean ruin) {
@@ -166,7 +250,11 @@ public final class EffectTable {
         value.getBoolean("flyingBody", false),
         value.getString("projectile", null),
         value.getBoolean("loopMove", false),
-        Map.copyOf(numbers));
+        Map.copyOf(numbers),
+        value.getBoolean("kamikaze", false),
+        value.getString("filter", null),
+        value.getString("hitFilter", null),
+        value.getString("cloneFilter", null));
   }
 
   /**
@@ -183,6 +271,21 @@ public final class EffectTable {
   public Row row(String name, String section) {
     Map<String, Row> sections = rows.get(name);
     return sections == null ? null : sections.get(section);
+  }
+
+  /** A filter by its key, or null. */
+  Filter filter(String key) {
+    return key == null ? null : filters.get(key);
+  }
+
+  /** A filter of the client's own file by its export, or null. */
+  Filter ownFilter(String export) {
+    return export == null ? null : filters.get(filterFile + ":" + export);
+  }
+
+  /** The clone look when a row names none: its export. */
+  String cloneFilter() {
+    return cloneFilter;
   }
 
   Effect effect(String name) {
