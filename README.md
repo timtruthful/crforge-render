@@ -9,7 +9,7 @@ See [`vision.md`](vision.md) for the contract every change answers to.
 Everything we learn is tracked here, deliberately, with provenance:
 
 - **`docs/findings/`** — what we found, per research area, each tagged `Known` / `Believed` / `Unknown` with the evidence (command, file, or table).
-- **`docs/provenance/`** — where every rendering/animation/sound decision came from: the exact asset file, table row, `libg` location, or crforge `file:line`, plus the game version it was derived on. This is the derivation map, and it doubles as the **version-migration ledger** — when an asset or table changes, we can see exactly what downstream depends on it.
+- **`docs/provenance/`** — where every rendering/animation/sound decision came from: the exact asset file, table row, `libg` location, or crforge `file:line`, plus the game version it was derived on. This is the derivation map, and it doubles as the **version-migration ledger** — when an asset or table changes, we can see exactly what downstream depends on it. A version move follows [`docs/migration.md`](docs/migration.md), and `tools/migration/ledger.py` does the join.
 
 A finding is not done until its provenance is recorded. This is why the project is kept separate and private: it is a growing, auditable map of how real-game presentation maps onto crforge's simulation.
 
@@ -33,6 +33,7 @@ harness/             plays a replay through crforge's real host, offscreen, to P
 traces/              the fixed replays, the hashes their scenes must keep, their cue logs, and the sweep's cue hash
 tools/bake/          bakes the 2D roster's art, the HUD and the effects from the raw package, against locks
 tools/audio/         bakes the battle's sound from the raw package, against a lock
+tools/migration/     re-runs every bake against a per-file baseline, and joins a version diff to the ledger (docs/migration.md)
 tools/render/        makes the viewable artifacts from harness runs
 run.sh               one command to watch the build in a window
 assets-src/          local-only, git-ignored game assets
@@ -72,6 +73,7 @@ python3 -I tools/render/make_hiding_artifacts.py ...        # see its usage line
 python3 -I tools/bake/test_bake_roster.py                   # the bake's row rules; no Gradle task runs it
 python3 -I tools/bake/test_bake_hud.py                      # the HUD bake's font and bar rules; no Gradle task runs it
 python3 -I tools/bake/test_bake_effects.py                  # the effects bake's rules; no Gradle task runs it
+python3 -I tools/migration/test_migration.py               # the migration tools' rules; no game data needed
 python3 -I tools/audio/test_viewer_without_bake.py          # the viewer never waits on the sound bake; needs the fork and a JDK
 ```
 

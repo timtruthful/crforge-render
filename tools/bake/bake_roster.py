@@ -48,7 +48,8 @@ import texture2ddecoder
 import zstandard
 from PIL import Image
 
-# The game package this bake reads: a version migration changes these two, and the lock, alone.
+# The game package this bake reads. A version move changes these two, the lock, and the other
+# places docs/migration.md lists.
 INNER_APK = "split_3.apk"
 DATA_VERSION = "16.635.3"
 

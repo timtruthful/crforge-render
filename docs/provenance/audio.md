@@ -14,7 +14,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - asset: `soundbanks/*.bank`, FSB5 mode 15
     - finding: `audio-fmod.md`, "If the runtime fails", and audio-fmod-001 for the condition
     - web: https://github.com/vgmstream/vgmstream `COPYING`, `doc/BUILD.md`, release `r2168`
-- version: 16.635.
+- version: 16.635.3
 - method: bake; re-baked and matched the lock's output hash.
 - confidence: Known that this works. Known that it is not the Engine's mix.
 - notes: 615 samples, 107 MB. Replaced when the captain downloads the Engine and the W-18 experiment passes.
@@ -24,7 +24,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - source:
     - asset: `soundbanks/clashroyale.strings.bank`, `STDT`
     - asset: `soundbanks/*.bank`: `EVNT`, `TLNB`, `MUIT`, `PLST`, `WAIT`, `WAV `
-- version: 16.635.
+- version: 16.635.3
 - method: bake; `test_bake_audio.py` on built bytes.
 - confidence: Known for the links; Believed for each field's meaning.
 - notes: supersedes the open name-by-name item in audio-fmod-004 and data-triggers-003: all 1,068 exist.
@@ -34,7 +34,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - source:
     - asset: `INST` in `soundbanks/*.bank`, range -80 to +5 and -5 to +7.5
     - asset: `MODB` in the same, unused
-- version: 16.635.
+- version: 16.635.3
 - method: range check over all 1,408 multi-instruments.
 - confidence: Believed.
 - notes: W-18 reads `MODB` as random pitch and volume, but its unit and shape are not established, so `audio-modulators` tracks it.
@@ -44,7 +44,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - source:
     - asset: `PLST` weights
     - finding: `audio-fmod.md` "Seed", the fidelity limit
-- version: 16.635.
+- version: 16.635.3
 - method: `CueRulesTest`.
 - confidence: Known that it is deterministic. Believed that `PLST` mode 2 is weighted random.
 - notes: order-free, so it survives a step back.
@@ -55,7 +55,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - libg: as event-emission-002, -006 and -017. Answered: W-06 question 4 for these columns
     - table: `csv_logic/characters/*.toml`: `SpawnEffect`, `AttackStartEffect`, `MoveEffect`, `HitSpeed`, `LoadTime`, `LoopMoveEffect`
     - asset: `sc/chr_*.sc`, `*_attack1_5` and `*_run1_5`: frame count, rate, `action_frame`, `action_frame1`, `action_frame2`
-- version: rule **16.402.20**; data 16.635.
+- version: rule **16.402.20**; data 16.635.3
 - method: bake; `CueRulesTest` holds W-05's values for Archer, Pekka and Musketeer.
 - confidence: Known for the rule on 16.402.20; Believed for 16.635 and for once a cycle.
 - notes: the API tells no attack timer, so the wind-up inherits `attack-timer`. The first tick told, at a battle's start or after a step back, is what is already there: it sounds no deploy and no wind-up.
@@ -65,7 +65,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - source:
     - libg: as W-16's effect clock (`effects-composition.md`, "Effect playback")
     - table: `legacy_vfx/effects.json`: `RenderableComponents[].Time`, `Sound`, `Effect`
-- version: rule **16.402.20**; data 16.635.
+- version: rule **16.402.20**; data 16.635.3
 - method: bake; `test_bake_audio.py`.
 - confidence: Known on 16.402.20.
 
@@ -74,7 +74,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - source:
     - table: `legacy_vfx/effects.json`: `EnemyVersion`
     - finding: W-06's belief that it applies to the enemy side
-- version: 16.635.
+- version: 16.635.3
 - method: bake.
 - confidence: Believed.
 - notes: the trace names no viewer, and the cue log must not depend on the view. So a flip of the view does not swap sounds.
@@ -86,7 +86,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - table: `csv_client/client_globals.csv`: `SOUNDS_PVP`, `SOUND_START_TIMES`
     - table: `csv_client/sounds.csv`: `sound_get_star_player`, `sound_get_star_enemy`, `sound_extra_time_jingle`, `Gameend Horn`
     - crforge: `presentation-api`, `SideFrame.crowns`, `TickFrame.sectionLeftMs`, `overtime`, `ended`
-- version: call sites **16.402.20**; data 16.635.
+- version: call sites **16.402.20**; data 16.635.3
 - method: `CueRulesTest`.
 - confidence: Known for the calls and the crossing; Believed for binding to crowns, overtime and the end.
 - notes: W-05 G3 and G7. The battle-state flags that suppress warnings are not read. The first tick told, at a battle's start or after a step back, is what is already there: it sounds no star, warning, jingle or horn.
@@ -98,7 +98,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - table: `csv_client/music.csv`
     - table: `csv_logic/locations.csv`: `ExtraTimeMusic`, as W-06 counted it (`Sudden_death` on 179 of 209)
     - asset: `soundbanks/music_arena_202610.bank`: 5,787,001 frames, 120.56 s
-- version: 16.635.
+- version: 16.635.3
 - method: bake.
 - confidence: Known for the pairs; Believed for replacing and for stopping.
 - notes: `REPLAY_MUSIC_ENABLED` is FALSE, so a real replay is **Believed** silent. The brief asks for match music, so the renderer plays a live match's: `audio-replay-music` tracks it. The first tick told starts the music for the state it shows, `Sudden_death` in overtime, and stops it once ended, so a step back finds the music it left.
@@ -129,7 +129,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - libg: the effects read ([docs/findings/effects.md](../findings/effects.md) and [docs/provenance/effects.md](effects.md)), `effects-projectile-launch`: fired in the attack's fire routine as the projectile is made. Answered: W-05 G6 for this column
     - table: `csv_logic/` `CHARACTER` and `BUILDING` rows: `Projectile`, `ProjectileEffect`
     - crforge: fork `e7eecc41`, `EntityFrame.kind` `PROJECTILE`
-- version: rule **16.402.20**; data 16.635.
+- version: rule **16.402.20**; data 16.635.3
 - method: bake; `CueRulesTest`; on `archer-duel` arrows sound at 330 and 348, as `alignment.txt` has them.
 - confidence: Known (code, 16.402.20) for the moment; the source row is derived.
 - notes: `audio-shot`. The same inference as the effects read's, so the two agree.
@@ -139,7 +139,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - source:
     - libg: the effects read ([docs/findings/effects.md](../findings/effects.md) and [docs/provenance/effects.md](effects.md)), `effects-projectile-end`: both fired in the impact routine, `DeathEffect` instead of `HitEffect` on rows with `ProjectileRange`
     - table: `csv_logic/` `PROJECTILE` rows: `HitEffect`, `DeathEffect`, `ProjectileRange`
-- version: rule **16.402.20**; data 16.635.
+- version: rule **16.402.20**; data 16.635.3
 - method: bake, `test_bake_audio.py`; `CueRulesTest`.
 - confidence: Known (code, 16.402.20) for the routine; the flag's exact condition and leaving as the impact are Believed.
 - notes: `audio-impact`.
