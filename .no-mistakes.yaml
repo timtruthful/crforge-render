@@ -6,6 +6,32 @@
 # (README, "Build and run"). The plugin's own tests need only JDK 21 and the fork checkout.
 no_ci: true
 
+# Pull requests target the staging branch and get a light run: review plus the unit tests only.
+# The heavy render, image and cue gates, and the scene hashes under traces/, belong to the
+# staging validation (docs/staging.md), which runs one at a time.
+commands:
+  test: >-
+    JAVA_HOME="${JAVA_HOME:-/home/user/tools/jdk-21.0.12.1+1}"
+    CRFORGE_FORK="${CRFORGE_FORK:-/home/user/firstmate/projects/crforge-fork}"
+    GRADLE_OPTS="-Xmx512m"
+    ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs=-Xmx768m
+    :plugin:test :audio:test :harness:test
+
+# The full staging validation. Every run reads this file from main, so the gate runs on every
+# branch, but tools/staging/validate.sh exits 0 at once unless the branch is `staging`.
+gates:
+  - name: staging-validation
+    after: test
+    command: tools/staging/validate.sh
+
+test:
+  instructions: |
+    Run only the configured test command (the unit tests of :plugin, :audio and :harness). Do not
+    bake, render, regenerate or check scene hashes (traces/*.scenes.sha256), and do not open a
+    viewer or window. Scene hashes are owned by the staging validation (docs/staging.md), not by
+    pull requests. The staging-validation gate is not yours to run: these instructions hold on
+    every branch, staging included.
+
 # Every review checks the change against vision.md, the project's contract. "*" has no slash, so it
 # matches every changed file by basename and the rule applies to every review.
 review:

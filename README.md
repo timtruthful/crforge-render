@@ -85,6 +85,10 @@ The sound needs the raw package and the same Python, and its first bake (`:audio
 
 The viewer plays its sound through OpenAL (LWJGL's OpenAL Soft). On Windows OpenAL uses the system's audio device. On Linux and WSL, OpenAL Soft needs the PulseAudio client library (Ubuntu package `libpulse0`) to reach PulseAudio, which on WSL is WSLg's sound. Without it, on a WSL that has no other sound library either, OpenAL Soft opens no device and nothing is heard. The viewer says which it is in one line of its log, once the battle starts: `crforge-render: sound plays on OpenAL device "<name>"`, or `crforge-render: sound is off, and the battle plays on silent: <why>`, and then it plays on without sound. `audioDeviceCheck` prints the same and fails when sound is off. Both tasks have OpenAL Soft write its log to `harness/build/tmp/<task>/alsoft.log`, unless `ALSOFT_LOGFILE` is already set, and the line names the backend from it (`pulse`, `alsa`, `oss`) and each one that could not start.
 
+## Contributing
+
+Pull requests go to the `staging` branch with a light check (unit tests only), and staging alone runs the render and sound gates and regenerates the scene hashes before it merges to main: see [`docs/staging.md`](docs/staging.md).
+
 ## Credits
 
 The sound's samples are decoded offline by vgmstream, copyright its authors under an ISC-style licence, run as a separate program and neither linked nor shipped. The game's banks were authored in FMOD Studio by Firelight Technologies Pty Ltd. The FMOD Engine is not used yet: on the free tier, its credit must read "FMOD Studio" and "Firelight Technologies Pty Ltd" (W-18).
