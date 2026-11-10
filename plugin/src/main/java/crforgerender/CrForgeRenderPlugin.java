@@ -2,6 +2,7 @@ package crforgerender;
 
 import crforgerender.audio.BattleAudio;
 import crforgerender.effects.EffectTable;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.IntPredicate;
 import org.crforge.presentation.BattleStart;
@@ -47,6 +48,10 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   private Scene.Units units;
 
   private Stage stage;
+
+  private Map<String, Actor3d> actorRows;
+
+  private Actors3d actors;
 
   private HudData hudData;
 
@@ -111,6 +116,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       roster = ArtLibrary.Baked.roster();
       hudData = ArtLibrary.Baked.hud();
       effectTable = ArtLibrary.Baked.effects();
+      actorRows = ArtLibrary.Baked.actors();
     }
     this.battle = battle;
     audio.battleStarted(battle);
@@ -124,6 +130,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     } else {
       stage = null;
     }
+    actors = new Actors3d(actorRows);
     huds =
         new Hud.Tracker(
             clip -> {
@@ -141,6 +148,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     previous = latest;
     latest = frame;
     units.tick(frame, viewBottomSide);
+    actors.tick(frame);
     effects.tick(frame, viewBottomSide);
     if (stage != null) {
       stage.tick(frame, viewBottomSide);
@@ -165,13 +173,14 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     if (latest == null) {
       return;
     }
-    Scene scene = Scene.of(previous, latest, clock.alpha(), units, stage, context.bottomSide(), effects);
+    Scene scene =
+        Scene.of(previous, latest, clock.alpha(), units, stage, actors, context.bottomSide(), effects);
     if (sceneListener != null) {
       sceneListener.accept(hud == null ? scene.text() : scene.text() + hud.text());
     }
     if (paintTick == null || paintTick.test(scene.tick())) {
       if (renderer == null) {
-        renderer = new SceneRenderer(library, hudData, roster.shadowLook);
+        renderer = new SceneRenderer(library, hudData, roster.shadowLook, actorRows);
       }
       renderer.paint(
           scene,

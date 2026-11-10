@@ -50,6 +50,8 @@ public final class AudioReplay {
     }
     GameTables tables = GameTables.loadConfigured();
     boolean update = Boolean.getBoolean("crforgerender.updateGolden");
+    // Writes the log of a trace that has none, and holds every other: a new trace's first log.
+    boolean writeMissing = Boolean.getBoolean("crforgerender.writeMissingCues");
     String mixdown = System.getProperty("crforgerender.mixdown");
     System.out.println("audio data " + manifest.version());
     for (Path trace : list(traces, ".json")) {
@@ -60,7 +62,7 @@ public final class AudioReplay {
       cues.forEach(log::add);
       String stem = trace.getFileName().toString().replaceFirst("\\.json$", "");
       System.out.println(stem + ": ticks 0.." + last[0] + ", " + cues.size() + " cues, sha256 " + log.sha256());
-      hold(traces.resolve(stem + ".cues.txt"), log, update);
+      hold(traces.resolve(stem + ".cues.txt"), log, update, writeMissing);
       if (mixdown != null) {
         writeMix(Path.of(mixdown).resolve(stem + ".wav"), cues, last[0]);
       }
@@ -119,9 +121,13 @@ public final class AudioReplay {
     last[0] = session.tick();
   }
 
-  private static void hold(Path logFile, CueLog log, boolean update) throws IOException {
+  private static void hold(Path logFile, CueLog log, boolean update, boolean writeMissing)
+      throws IOException {
     if (update) {
       Files.writeString(logFile, log.text());
+    } else if (writeMissing && !Files.exists(logFile)) {
+      Files.writeString(logFile, log.text());
+      System.out.println("wrote " + logFile + ", the first cue log of a new trace: review it");
     } else if (!Files.exists(logFile) || !Files.readString(logFile).equals(log.text())) {
       throw new IllegalStateException(
           "the cues differ from " + logFile + ". Review, then -Pcrforge.updateGolden");
