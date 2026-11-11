@@ -8,8 +8,10 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What the bake found (tools/audio/bake_audio.py): each row's clip timing and moment sounds, the
@@ -38,8 +40,17 @@ public final class AudioManifest {
       boolean loopMove,
       String projectile) {}
 
-  /** A sound a row's moment starts, for one viewing side, and how long after the moment. */
-  public record MomentSound(int side, int delayMs, String event) {}
+  /**
+   * A sound a row's moment starts, for one viewing side, how long after the moment, and every how
+   * many milliseconds it comes again while its owner keeps the effect, or 0 for once.
+   */
+  public record MomentSound(int side, int delayMs, String event, int repeatMs) {
+
+    /** A sound that plays once. */
+    public MomentSound(int side, int delayMs, String event) {
+      this(side, delayMs, event, 0);
+    }
+  }
 
   /** One sample an instrument can play. */
   public record Choice(
@@ -61,17 +72,21 @@ public final class AudioManifest {
 
   private final Map<String, Event> events;
 
+  private final Set<String> overrides;
+
   private AudioManifest(
       String version,
       Map<String, Row> rows,
       Map<String, List<MomentSound>> moments,
       Map<String, String> globals,
-      Map<String, Event> events) {
+      Map<String, Event> events,
+      Set<String> overrides) {
     this.version = version;
     this.rows = rows;
     this.moments = moments;
     this.globals = globals;
     this.events = events;
+    this.overrides = overrides;
   }
 
   /** The baked manifest, or null when no bake has run. */
@@ -94,6 +109,7 @@ public final class AudioManifest {
     Map<String, String> paths = new HashMap<>();
     Map<String, Boolean> loops = new HashMap<>();
     Map<String, List<List<Object>>> parts = new HashMap<>();
+    Set<String> overrides = new HashSet<>();
     try (BufferedReader lines = new BufferedReader(text)) {
       String line;
       while ((line = lines.readLine()) != null) {
@@ -104,7 +120,13 @@ public final class AudioManifest {
           case "moment" ->
               moments
                   .computeIfAbsent(f[1] + "\t" + f[2], k -> new ArrayList<>())
-                  .add(new MomentSound(Integer.parseInt(f[3]), Integer.parseInt(f[4]), f[5]));
+                  .add(
+                      new MomentSound(
+                          Integer.parseInt(f[3]),
+                          Integer.parseInt(f[4]),
+                          f[5],
+                          f.length > 6 ? Integer.parseInt(f[6]) : 0));
+          case "override" -> overrides.add(f[1]);
           case "global" -> globals.put(f[1], f[2]);
           case "event" -> {
             loops.put(f[1], f[2].equals("1"));
@@ -147,7 +169,7 @@ public final class AudioManifest {
       }
       events.put(event.getKey(), new Event(event.getValue(), loops.get(event.getKey()), List.copyOf(built)));
     }
-    return new AudioManifest(version, rows, moments, globals, events);
+    return new AudioManifest(version, rows, moments, globals, events, Set.copyOf(overrides));
   }
 
   private static Row row(String[] f) {
@@ -198,6 +220,14 @@ public final class AudioManifest {
       return List.of();
     }
     return all.stream().filter(sound -> sound.side() == side).toList();
+  }
+
+  /**
+   * Whether a buff replaces its holder's `DeathEffect` with its `DeathEffectOverride`, whose sounds
+   * are the buff's `BUFF.DeathEffectOverride` moment: true even when that effect is silent.
+   */
+  public boolean overridesDeath(String buff) {
+    return overrides.contains(buff);
   }
 
   /** The event of a named global, or null. */
