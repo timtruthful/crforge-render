@@ -5,7 +5,9 @@ every pull request and every fix round.
 
 ## 1. Pull request to `staging`: the light run
 
-Rebase the PR onto `staging`, then run no-mistakes. Its test step runs the unit tests only:
+Feature PRs target `staging` by default: `.no-mistakes.yaml` sets `pr.base_branch: staging`, so a
+plain `no-mistakes axi run` rebases onto `staging`, reviews only the diff from `staging`, and opens
+the PR against it. Its test step runs the unit tests only:
 
 ```
 ./gradlew --no-daemon --console=plain :plugin:test :audio:test :harness:test
@@ -40,8 +42,15 @@ and the game tables. Review the regenerated `traces/*.scenes.sha256` and commit 
 
 ## 3. Staging to main
 
-Green staging merges to main, with no-mistakes' full run: review plus the same unit tests, then the
-staging validation above as a command gate. That gate is a deliberate no-op on a task branch, so
+Green staging merges to main, with no-mistakes' full run, which names main explicitly:
+
+```
+no-mistakes axi run --base-branch main --intent "..."
+```
+
+`--base-branch` overrides `pr.base_branch` for that run only, so it rebases onto, reviews against and
+opens its PR into `main`. The full run is review plus the same unit tests, then the staging
+validation above as a command gate. That gate is a deliberate no-op on a task branch, so
 the staging-to-main run does not validate again: the full validation is run locally on the staging
 snapshot by the staging task (`CRFORGE_STAGING_FORCE=1`), and its green log is what a PR into main
 cites.
@@ -51,6 +60,10 @@ cites.
 no-mistakes reads `.no-mistakes.yaml` only from main, so the feature-to-staging run and the
 staging-to-main run use the same file:
 
+- `pr.base_branch: staging` makes `staging` the base of every run that does not pass
+  `--base-branch`. This needs no-mistakes 1.86 or later: 1.84 and 1.85 use it for the rebase and
+  the PR but still scope the review diff against `main`, so a review there also sees every change
+  staging holds ahead of main (fixed upstream in no-mistakes #1267).
 - `commands.test` is the unit-test command above, and `test.instructions` keep the test agent to
   it on every branch.
 - The `staging-validation` gate (`after: test`) runs `tools/staging/validate.sh` on every run. The

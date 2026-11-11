@@ -9,6 +9,13 @@ no_ci: true
 # Pull requests target the staging branch and get a light run: review plus the unit tests only.
 # The heavy render, image and cue gates, and the scene hashes under traces/, belong to the
 # staging validation (docs/staging.md), which runs one at a time.
+
+# Feature runs take staging as their base: the rebase, the review diff and the PR all use it, so a
+# review sees only its own change, not the PRs already on staging. The staging-to-main run passes
+# `--base-branch main` explicitly (docs/staging.md). Needs no-mistakes 1.86 or later: 1.84 rebases
+# and opens the PR against pr.base_branch but still scopes the review diff against main.
+pr:
+  base_branch: staging
 commands:
   test: >-
     JAVA_HOME="${JAVA_HOME:-/home/user/tools/jdk-21.0.12.1+1}"
