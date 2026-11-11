@@ -1,5 +1,7 @@
 package crforgerender;
 
+import crforgerender.effects.Look;
+import crforgerender.effects.Reach;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +50,10 @@ final class Scene {
    * @param alpha how opaque it is, 0 to 1
    * @param syncChildren whether children as long as the clip and on for all of it show its frame,
    *     not their own clock
+   * @param look how it is recoloured and nudged, or null for not at all: a unit's filters and hit
+   *     (docs/findings/effects-colour.md)
+   * @param reach a beam's way to its target, or null for none: the painter turns the clip along it and
+   *     stretches it to cover it, replacing its scale and angle
    */
   record Sprite(
       int id,
@@ -64,7 +70,55 @@ final class Scene {
       float angle,
       int timeMs,
       float alpha,
-      boolean syncChildren) {}
+      boolean syncChildren,
+      Look look,
+      Reach reach) {
+
+    /** A sprite with no look. */
+    Sprite(
+        int id,
+        int side,
+        String row,
+        String sc,
+        String clip,
+        int frame,
+        boolean mirrored,
+        float x,
+        float y,
+        int lift,
+        float scale,
+        float angle,
+        int timeMs,
+        float alpha,
+        boolean syncChildren) {
+      this(id, side, row, sc, clip, frame, mirrored, x, y, lift, scale, angle, timeMs, alpha, syncChildren, null, null);
+    }
+
+    /** The same sprite with a look. */
+    Sprite withLook(Look with) {
+      return new Sprite(
+          id, side, row, sc, clip, frame, mirrored, x, y, lift, scale, angle, timeMs, alpha, syncChildren, with, reach);
+    }
+
+    /**
+     * As a record prints itself, without the look or the reach when there is none: a scene with nothing recoloured
+     * reads as it did before the colour channel, so its hash holds.
+     */
+    @Override
+    public String toString() {
+      String text =
+          "Sprite[id=" + id + ", side=" + side + ", row=" + row + ", sc=" + sc + ", clip=" + clip + ", frame=" + frame
+              + ", mirrored=" + mirrored + ", x=" + x + ", y=" + y + ", lift=" + lift + ", scale=" + scale + ", angle="
+              + angle + ", timeMs=" + timeMs + ", alpha=" + alpha + ", syncChildren=" + syncChildren;
+      if (look != null) {
+        text += ", look=" + look;
+      }
+      if (reach != null) {
+        text += ", reach=" + reach;
+      }
+      return text + "]";
+    }
+  }
 
   /**
    * A visible stand-in for something with no art yet (docs/parity/README.md), in game units.
@@ -158,6 +212,11 @@ final class Scene {
 
     /** Whether it draws an entity that has no art of its own, so that it needs no stand-in. */
     boolean drawsArea(EntityFrame entity);
+
+    /** How an entity's own art is recoloured and nudged at this tick, or null for not at all. */
+    default Look look(int id, int bottomSide) {
+      return null;
+    }
   }
 
   /** One item to paint: exactly one of the fields is set. */
@@ -454,10 +513,19 @@ final class Scene {
     /** An entity's sprites at a tick, at a point, each with its paint group. */
     void sprites(
         EntityFrame entity, int tick, float x, float y, EntityFrame previous, float alpha, Paint paint) {
+      sprites(entity, tick, x, y, previous, alpha, paint, null);
+    }
+
+    /** As the other, with how its own art is recoloured and nudged: its body and what it draws over it. */
+    void sprites(
+        EntityFrame entity, int tick, float x, float y, EntityFrame previous, float alpha, Paint paint, Look look) {
       Roster.Row row = row(entity);
       Unit unit = units.get(entity.id());
       if (row.hasOwnArt()) {
         Sprite body = body(row, unit, entity, tick, x, y, previous, alpha);
+        if (body != null && look != null) {
+          body = body.withLook(look);
+        }
         if (body != null) {
           paint.add(row.kind().equals("AEO") ? GROUND : OBJECT, body);
           Sprite shadow = projectileShadow(row, entity, unit, tick, body);
@@ -530,7 +598,7 @@ final class Scene {
       }
       return new Sprite(
           entity.id(), entity.side(), row.name(), row.sc(), export, 0, body.mirrored(), body.x(), body.y(),
-          body.lift(), body.scale(), 0, body.timeMs(), body.alpha(), false);
+          body.lift(), body.scale(), 0, body.timeMs(), body.alpha(), false, body.look(), null);
     }
 
     private Sprite body(
@@ -873,7 +941,11 @@ final class Scene {
       float hp = entity.maxHitPoints() > 0 ? (float) entity.hitPoints() / entity.maxHitPoints() : -1;
       Actor shown = actors.scene(entity, latest.tick(), x, y, bottomSide);
       if (stage != null && stage.shows(entity)) {
-        stage.tower(entity, latest.tick(), x, y, bottomSide).forEach(sprite -> paint.add(OBJECT, sprite));
+        // A tower takes its looks as a unit does, a Freeze's tint among them (docs/parity/effects.md).
+        Look towerLook = overlay == null ? null : overlay.look(entity.id(), bottomSide);
+        stage
+            .tower(entity, latest.tick(), x, y, bottomSide)
+            .forEach(sprite -> paint.add(OBJECT, towerLook == null ? sprite : sprite.withLook(towerLook)));
         Stage.KingPose pose = stage.pose(entity, bottomSide);
         if (pose != null) {
           poses.put(entity.id(), pose);
@@ -885,7 +957,8 @@ final class Scene {
           paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, actors.lift(entity), Float.NaN, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
         }
       } else if (units.hasArt(entity)) {
-        units.sprites(entity, latest.tick(), x, y, from, alpha, paint);
+        Look look = overlay == null ? null : overlay.look(entity.id(), bottomSide);
+        units.sprites(entity, latest.tick(), x, y, from, alpha, paint, look);
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {
           int lift = units.lift(entity);
           paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, Float.NaN, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));

@@ -1,0 +1,297 @@
+package crforgerender.effects;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.crforge.presentation.DeathCause;
+import org.crforge.presentation.DeathFrame;
+import org.crforge.presentation.EntityFrame;
+import org.crforge.presentation.EntityKind;
+import org.crforge.presentation.EntityState;
+import org.crforge.presentation.StatusFrame;
+import org.crforge.presentation.StrikeFrame;
+import org.crforge.presentation.TickFrame;
+import org.junit.jupiter.api.Test;
+
+/** The colour channel's rules: docs/findings/effects-colour.md. */
+class ColourTest {
+
+  private static final String TABLE =
+      """
+      {"ruins":[],
+       "filterFile":"effects","cloneFilter":"filter_hologram_character",
+       "rows":{
+        "Knight":{"CHARACTER":{"columns":{"DeathEffect":"die","TargetedHitEffect":"beam"},"hitFilter":"filter_damage"}},
+        "Ghost":{"CHARACTER":{"cloneFilter":"custom"}},
+        "Freeze":{"BUFF":{"filter":"effects:cold"}},
+        "Rage":{"BUFF":{"filter":"effects:warm"}},
+        "Balloon":{"CHARACTER":{"columns":{"DeathEffect":"die","KamikazeEffect":"boom"},"kamikaze":true}},
+        "Spirit":{"CHARACTER":{"columns":{"DeathEffect":"die"},"kamikaze":true}},
+        "Inferno":{"BUILDING":{"columns":{"TargettedDamageEffect1":"b1","TargettedDamageEffect2":"b2","TargettedDamageEffect3":"b3"},
+          "numbers":{"LoadTime":1200,"VariableDamageTime1":2000,"VariableDamageTime2":2000}}},
+        "Tesla":{"BUILDING":{"columns":{"AttackStartEffect":"beam"}}},
+        "Zapper":{"CHARACTER":{"columns":{"DamageEffect":"flash"}}}},
+       "effects":{
+        "die":{"parts":[{"sc":"fx","export":"die","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "boom":{"parts":[{"sc":"fx","export":"boom","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "beam":{"parts":[{"sc":"fx","export":"beam","timeMs":0,"layer":"Above","scale":70,"flashWidth":80}],"scale":200,"loop":false,"forcedMs":0,"follow":false},
+        "b1":{"parts":[{"sc":"fx","export":"b1","timeMs":0,"layer":"Above","scale":100,"flashWidth":170}],"scale":100,"loop":true,"forcedMs":0,"follow":false},
+        "b2":{"parts":[{"sc":"fx","export":"b2","timeMs":0,"layer":"Above","scale":100,"flashWidth":170}],"scale":100,"loop":true,"forcedMs":0,"follow":false},
+        "b3":{"parts":[{"sc":"fx","export":"b3","timeMs":0,"layer":"Above","scale":100,"flashWidth":170}],"scale":100,"loop":true,"forcedMs":0,"follow":false},
+        "flash":{"parts":[{"filter":"effects:target","timeMs":0,"layer":"Base","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false}},
+       "emitters":{},
+       "filters":{
+        "effects:cold":{"fps":20,"frames":[[255,255,255,250,0,50,160,1,0,0,1,0,0],[255,255,255,250,0,40,160,1,0,0,1,0,0]]},
+        "effects:warm":{"fps":20,"frames":[[200,100,255,255,100,0,120,1,0,0,1,0,0]]},
+        "effects:target":{"fps":20,"frames":[[255,255,255,255,90,0,0,1,0,0,1,0,0],[255,255,255,255,45,0,0,1,0,0,1,0,0]]},
+        "effects:filter_hologram_character":{"fps":20,"frames":[[255,255,255,218,0,100,100,1,0,0,1,0,0]]},
+        "effects:custom":{"fps":20,"frames":[[255,255,255,128,0,0,0,1,0,0,1,0,0]]},
+        "effects:filter_damage_down":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,0,4],[255,255,255,255,17,8,0,1,0,0,1,0,2],[255,255,255,255,17,8,0,1,0,0,1,0,1]]},
+        "effects:filter_damage_left":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,-4,0],[255,255,255,255,17,8,0,1,0,0,1,-2,0],[255,255,255,255,17,8,0,1,0,0,1,-1,0]]},
+        "effects:filter_damage_up":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,0,-4],[255,255,255,255,17,8,0,1,0,0,1,0,-2],[255,255,255,255,17,8,0,1,0,0,1,0,-1]]},
+        "effects:filter_damage_right":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,4,0],[255,255,255,255,17,8,0,1,0,0,1,2,0],[255,255,255,255,17,8,0,1,0,0,1,1,0]]}}}
+      """;
+
+  private static final ClipFacts CLIPS =
+      new ClipFacts() {
+        @Override
+        public int frames(String sc, String export) {
+          return 10;
+        }
+
+        @Override
+        public int fps(String sc, String export) {
+          return 20;
+        }
+      };
+
+  private static Effects effects() {
+    return new Effects(EffectTable.parse(TABLE), CLIPS, entity -> 0);
+  }
+
+  private static EntityFrame unit(
+      int id, EntityKind kind, int side, String name, int x, int y, EntityState state, List<StatusFrame> statuses,
+      boolean clone, boolean hasTarget, int targetX, int targetY) {
+    return new EntityFrame(
+        id, kind, side, name, x, y, 500, 100, 100, 0, 0, false, false, state, false, false, hasTarget, targetX, targetY,
+        0, 1, 0, 0, 0, statuses, clone);
+  }
+
+  private static EntityFrame troop(int id, int side, String name, int x, int y) {
+    return unit(id, EntityKind.TROOP, side, name, x, y, EntityState.MOVING, List.of(), false, false, 0, 0);
+  }
+
+  private static EntityFrame buffed(int id, String name, String... buffs) {
+    List<StatusFrame> statuses = new ArrayList<>();
+    for (String buff : buffs) {
+      statuses.add(new StatusFrame(buff, 1000, 2000, 1));
+    }
+    return unit(id, EntityKind.TROOP, 0, name, 5000, 5000, EntityState.MOVING, statuses, false, false, 0, 0);
+  }
+
+  private static TickFrame tick(int tick, EntityFrame... entities) {
+    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0);
+  }
+
+  private static TickFrame events(int tick, List<DeathFrame> deaths, List<StrikeFrame> strikes, EntityFrame... entities) {
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0, deaths, strikes);
+  }
+
+  private static List<String> clips(Effects effects) {
+    List<String> names = new ArrayList<>();
+    effects.parts(0, 0).forEach(part -> names.add(part.clip()));
+    return names;
+  }
+
+  @Test
+  void a_buff_s_filter_recolours_its_unit_looping_from_its_first_frame_until_it_goes() {
+    Effects effects = effects();
+    effects.tick(tick(0, buffed(1, "Knight", "Freeze")), 0);
+    assertThat(effects.look(1, 0)).isEqualTo(new Look(255, 255, 255, 250, 0, 50, 160, 1, 0, 0, 1, 0, 0));
+    effects.tick(tick(1, buffed(1, "Knight", "Freeze")), 0);
+    assertThat(effects.look(1, 0).addG()).isEqualTo(40);
+    // Its length is 100 ms: the clock wraps to its first frame.
+    effects.tick(tick(2, buffed(1, "Knight", "Freeze")), 0);
+    assertThat(effects.look(1, 0).addG()).isEqualTo(50);
+    effects.tick(tick(3, buffed(1, "Knight")), 0);
+    assertThat(effects.look(1, 0)).isNull();
+  }
+
+  @Test
+  void two_filters_multiply_their_multiplies_and_add_their_adds_held_to_255() {
+    Effects effects = effects();
+    effects.tick(tick(0, buffed(1, "Knight", "Freeze", "Rage")), 0);
+    Look look = effects.look(1, 0);
+    assertThat(List.of(look.mulR(), look.mulG(), look.mulB(), look.mulA())).containsExactly(200, 100, 255, 250);
+    assertThat(List.of(look.addR(), look.addG(), look.addB())).containsExactly(100, 50, 255);
+  }
+
+  @Test
+  void a_clone_shows_the_hologram_unless_its_row_names_its_own() {
+    Effects effects = effects();
+    EntityFrame knight = unit(1, EntityKind.TROOP, 0, "Knight", 1, 1, EntityState.MOVING, List.of(), true, false, 0, 0);
+    EntityFrame ghost = unit(2, EntityKind.TROOP, 0, "Ghost", 1, 1, EntityState.MOVING, List.of(), true, false, 0, 0);
+    EntityFrame plain = troop(3, 0, "Knight", 1, 1);
+    effects.tick(tick(0, knight, ghost, plain), 0);
+    assertThat(effects.look(1, 0).mulA()).isEqualTo(218);
+    assertThat(effects.look(1, 0).addB()).isEqualTo(100);
+    assertThat(effects.look(2, 0).mulA()).isEqualTo(128);
+    assertThat(effects.look(3, 0)).isNull();
+    effects.tick(tick(1, knight, ghost, plain), 0);
+    assertThat(effects.look(1, 0).mulA()).isEqualTo(218);
+  }
+
+  @Test
+  void a_hit_nudges_its_victim_away_from_the_hitter_on_screen_for_its_clip_s_frames_and_no_colour() {
+    Effects effects = effects();
+    EntityFrame hitter = troop(1, 1, "Spirit", 5000, 5000);
+    EntityFrame victim = troop(2, 0, "Knight", 5000, 8000);
+    effects.tick(tick(0, hitter, victim), 0);
+    effects.tick(events(1, List.of(), List.of(new StrikeFrame(1, 2, false)), hitter, victim), 0);
+    // Further up the arena than its hitter: pushed up the screen in side 0's view, down it in side 1's.
+    assertThat(effects.look(2, 0)).isEqualTo(new Look(255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 1, 0, -4));
+    assertThat(effects.look(2, 1).ty()).isEqualTo(4f);
+    effects.tick(tick(2, hitter, victim), 0);
+    assertThat(effects.look(2, 0).ty()).isEqualTo(-2f);
+    effects.tick(tick(3, hitter, victim), 0);
+    effects.tick(tick(4, hitter, victim), 0);
+    assertThat(effects.look(2, 0)).isNull();
+  }
+
+  @Test
+  void a_push_takes_the_quarter_of_the_screen_it_points_into() {
+    assertThat(Looks.way(1000, 0, 0)).isEqualTo(3);
+    assertThat(Looks.way(0, -1000, 0)).isEqualTo(0);
+    assertThat(Looks.way(-1000, 0, 0)).isEqualTo(1);
+    assertThat(Looks.way(0, 1000, 0)).isEqualTo(2);
+    assertThat(Looks.way(1000, 900, 0)).isEqualTo(3);
+    assertThat(Looks.way(1000, 1100, 0)).isEqualTo(2);
+    assertThat(Looks.way(1000, 0, 1)).isEqualTo(1);
+  }
+
+  @Test
+  void a_kamikaze_end_plays_its_kamikaze_effect_and_no_death_effect() {
+    Effects effects = effects();
+    effects.tick(tick(0, troop(1, 0, "Balloon", 1, 1), troop(2, 0, "Spirit", 1, 1), troop(3, 0, "Balloon", 1, 1)), 0);
+    effects.tick(
+        events(
+            1,
+            List.of(
+                new DeathFrame(1, "Balloon", 0, 1, 1, DeathCause.KAMIKAZE),
+                new DeathFrame(2, "Spirit", 0, 1, 1, DeathCause.KAMIKAZE),
+                new DeathFrame(3, "Balloon", 0, 1, 1, DeathCause.KILLED)),
+            List.of()),
+        0);
+    assertThat(clips(effects)).containsExactly("boom", "die");
+  }
+
+  @Test
+  void a_targeted_hit_is_a_beam_turned_to_the_victim_and_stretched_to_reach_it() {
+    Effects effects = effects();
+    EntityFrame knight = troop(1, 0, "Knight", 1000, 1000);
+    EntityFrame victim = troop(2, 1, "Zapper", 1000, 7400);
+    effects.tick(tick(0, knight, victim), 0);
+    effects.tick(events(1, List.of(), List.of(new StrikeFrame(1, 2, false)), knight, victim), 0);
+    Part beam = effects.parts(0, 0).stream().filter(part -> part.clip().equals("beam")).findFirst().orElseThrow();
+    assertThat(beam.x()).isEqualTo(1000f);
+    assertThat(beam.y()).isEqualTo(1000f);
+    // Up the screen, with its width; its own scales go, as the painter turns and stretches it.
+    assertThat(beam.reach()).isEqualTo(new Reach(0, -6400, 80));
+    assertThat(beam.scale()).isEqualTo(1f);
+    assertThat(beam.angle()).isZero();
+    // In the other view it points down the screen.
+    Part other = effects.parts(0, 1).stream().filter(part -> part.clip().equals("beam")).findFirst().orElseThrow();
+    assertThat(other.reach()).isEqualTo(new Reach(0, 6400, 80));
+  }
+
+  @Test
+  void a_wind_up_beam_turns_to_what_its_unit_targets() {
+    Effects effects = effects();
+    EntityFrame victim = troop(2, 1, "Knight", 5000, 1000);
+    EntityFrame tesla =
+        unit(1, EntityKind.BUILDING, 0, "Tesla", 1000, 1000, EntityState.ATTACKING, List.of(), false, true, 5000, 1000);
+    effects.tick(tick(0, tesla, victim), 0);
+    effects.fire("AttackStartEffect", tesla);
+    Part beam = effects.parts(0, 0).get(0);
+    assertThat(beam.reach()).isEqualTo(new Reach(4000, 0, 80));
+  }
+
+  @Test
+  void an_inferno_s_beam_steps_through_its_stages_by_its_attack_timer_and_stops_with_its_attack() {
+    Effects effects = effects();
+    EntityFrame victim = troop(2, 1, "Knight", 1000, 5000);
+    EntityFrame inferno =
+        unit(1, EntityKind.BUILDING, 0, "Inferno", 1000, 1000, EntityState.ATTACKING, List.of(), false, true, 1000, 5000);
+    effects.tick(tick(0, inferno, victim), 0);
+    effects.tick(events(1, List.of(), List.of(new StrikeFrame(1, 2, false)), inferno, victim), 0);
+    assertThat(clips(effects)).containsExactly("b1");
+    // The timer starts at the load time, 1200 ms, and stage 2 opens at 2000 ms: 16 ticks after tick 0.
+    for (int t = 2; t <= 14; t++) {
+      effects.tick(tick(t, inferno, victim), 0);
+    }
+    assertThat(clips(effects)).containsExactly("b1");
+    effects.tick(tick(15, inferno, victim), 0);
+    assertThat(clips(effects)).containsExactly("b2");
+    for (int t = 16; t <= 55; t++) {
+      effects.tick(tick(t, inferno, victim), 0);
+    }
+    assertThat(clips(effects)).containsExactly("b3");
+    EntityFrame idle =
+        unit(1, EntityKind.BUILDING, 0, "Inferno", 1000, 1000, EntityState.STANDING, List.of(), false, false, 0, 0);
+    effects.tick(tick(56, idle, victim), 0);
+    assertThat(clips(effects)).isEmpty();
+  }
+
+  @Test
+  void a_stage_is_the_battle_s_window_walk() {
+    EffectTable table = EffectTable.parse(TABLE);
+    EffectTable.Row row = table.row("Inferno", "BUILDING");
+    assertThat(Effects.stage(row, 1999)).isEqualTo(1);
+    assertThat(Effects.stage(row, 2000)).isEqualTo(2);
+    assertThat(Effects.stage(row, 3999)).isEqualTo(2);
+    assertThat(Effects.stage(row, 4000)).isEqualTo(3);
+    assertThat(Effects.stage(row, 90000)).isEqualTo(3);
+    assertThat(Effects.stage(table.row("Tesla", "BUILDING"), 90000)).isEqualTo(1);
+  }
+
+  @Test
+  void an_effect_s_filter_recolours_the_unit_it_is_at_and_ends_with_its_clip() {
+    Effects effects = effects();
+    EntityFrame zapper = troop(1, 0, "Zapper", 1000, 1000);
+    EntityFrame victim = troop(2, 1, "Ghost", 1000, 3000);
+    effects.tick(tick(0, zapper, victim), 0);
+    effects.tick(events(1, List.of(), List.of(new StrikeFrame(1, 2, false)), zapper, victim), 0);
+    assertThat(effects.look(2, 0).addR()).isEqualTo(90);
+    assertThat(effects.look(1, 0)).isNull();
+    effects.tick(tick(2, zapper, victim), 0);
+    assertThat(effects.look(2, 0).addR()).isEqualTo(45);
+    effects.tick(tick(3, zapper, victim), 0);
+    assertThat(effects.look(2, 0)).isNull();
+  }
+
+  @Test
+  void a_filter_s_frame_is_its_share_of_its_length_and_one_that_does_not_loop_ends_at_it() {
+    EffectTable table = EffectTable.parse(TABLE);
+    Looks.Running running = new Looks.Running(table.filter("effects:filter_damage_up"), false);
+    assertThat(running.filter.durationMs()).isEqualTo(150);
+    assertThat(running.frame()).isZero();
+    running.step(50);
+    assertThat(running.frame()).isEqualTo(1);
+    running.step(50);
+    assertThat(running.frame()).isEqualTo(2);
+    assertThat(running.done).isFalse();
+    running.step(50);
+    assertThat(running.done).isTrue();
+  }
+
+  @Test
+  void a_look_composes_a_matrix_in_the_clip_s_own_space() {
+    Look stretched = Look.stretch(2);
+    Look moved = stretched.withMatrix(new float[] {1, 0, 0, 1, 3, 4}, 0);
+    assertThat(List.of(moved.a(), moved.d(), moved.tx(), moved.ty())).containsExactly(2f, 1f, 6f, 4f);
+    assertThat(Look.NONE.none()).isTrue();
+    assertThat(stretched.none()).isFalse();
+  }
+}

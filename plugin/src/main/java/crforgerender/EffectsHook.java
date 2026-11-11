@@ -3,6 +3,7 @@ package crforgerender;
 import crforgerender.effects.ClipFacts;
 import crforgerender.effects.EffectTable;
 import crforgerender.effects.Effects;
+import crforgerender.effects.Look;
 import crforgerender.effects.Part;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -165,8 +166,13 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
           new Scene.Sprite(
               part.id(), part.side(), part.source(), part.sc(), part.clip(), part.frame(), false, part.x(), part.y(),
               part.lift(), part.scale() * Scene.Units.GAME_UNITS_PER_CLIP_UNIT, part.angle(), part.timeMs(),
-              part.alpha(), false));
+              part.alpha(), false, null, part.reach()));
     }
+  }
+
+  @Override
+  public Look look(int id, int bottomSide) {
+    return effects.look(id, bottomSide);
   }
 
   @Override

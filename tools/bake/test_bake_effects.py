@@ -10,9 +10,28 @@ import bake_effects  # noqa: E402
 from bake_effects import Bake  # noqa: E402
 
 
+IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+
+def filter_sc():
+    """An .sc whose export "f" is a 3-frame filter: its first child placed with a colour on frame 0, not
+    placed on frame 1, placed with no colour on frame 2; and "nofps" with no rate."""
+    return {
+        "exports": {"f": 1, "nofps": 2},
+        "clips": {
+            1: {"children": [10, 11], "frames": [(2, None), (1, None), (1, None)], "offset": 0, "bank": 0, "fps": 30},
+            2: {"children": [10], "frames": [(1, None)], "offset": 0, "bank": 0, "fps": 0},
+        },
+        # (child, matrix, colour) triples: frame 0 places 0 and 1, frame 1 only 1, frame 2 only 0.
+        "elements": [0, 1, 0, 1, 0xFFFF, 0xFFFF, 1, 0xFFFF, 0xFFFF, 0, 0xFFFF, 0xFFFF],
+        "banks": [([IDENTITY, (1.0, 0.0, 0.0, 1.0, 0.0, -3.2)], [(255, 255, 255, 253, 0, 53, 163)])],
+    }
+
+
 class FakeSc:
     def __init__(self, refused):
         self.refused = refused
+        self.sc = filter_sc()
 
     def add_export(self, export):
         return "a mask" if export in self.refused else None
@@ -59,10 +78,30 @@ class BakeTest(unittest.TestCase):
         self.assertFalse(state.effect("e"))
         self.assertEqual(state.gaps[0]["why"], "a mask")
 
-    def test_filters_and_prefabs_are_counted(self):
+    def test_prefabs_are_counted_and_a_filter_without_its_clip_is_a_gap(self):
         state = bake({"e": {"RenderableComponents": [{"Type": "Filter"}, {"Type": "Prefab"}]}})
         self.assertFalse(state.effect("e"))
-        self.assertEqual(state.not_drawn, {"Filter": 1, "Prefab": 1})
+        self.assertEqual(state.not_drawn, {"Prefab": 1})
+        state = bake({"e": {"RenderableComponents": [{"Type": "Filter", "FileName": "sc/effects.sc", "ExportName": "nofps"}]}})
+        self.assertFalse(state.effect("e"))
+        self.assertEqual(state.gaps[0]["why"], "no such filter clip")
+
+    def test_a_filter_is_its_first_child_s_colour_and_matrix_a_frame_and_keeps_the_last_where_unplaced(self):
+        frames = bake_effects.filter_frames(filter_sc(), 1)
+        cold = [255, 255, 255, 253, 0, 53, 163, 1.0, 0.0, 0.0, 1.0, 0.0, -3.2]
+        self.assertEqual(frames, [cold, cold, [255, 255, 255, 255, 0, 0, 0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
+
+    def test_a_filter_component_is_baked_with_its_frames(self):
+        state = bake({"e": {"Loop": True, "RenderableComponents": [{"Type": "Filter", "FileName": "sc/effects.sc", "ExportName": "f", "Layer": "Base"}]}})
+        self.assertTrue(state.effect("e"))
+        self.assertEqual(state.effects["e"]["parts"], [{"filter": "effects:f", "timeMs": 0, "layer": "Base", "scale": 100}])
+        self.assertEqual(state.filters["effects:f"]["fps"], 30)
+        self.assertEqual(len(state.filters["effects:f"]["frames"]), 3)
+
+    def test_a_clip_with_a_flash_width_keeps_it(self):
+        state = bake({"e": {"RenderableComponents": [{"Type": "SWF", "FileName": "sc/effects.sc", "ExportName": "a", "FlashWidth": 80}]}})
+        state.effect("e")
+        self.assertEqual(state.effects["e"]["parts"][0]["flashWidth"], 80)
 
     def test_an_emitter_takes_what_it_reads_and_counts_what_it_does_not(self):
         emitters = {"p": {"ParticleResource": ["sc/effects.sc"], "ParticleExportName": ["d1"], "ParticleCount": 12, "Inertia": 100, "Shadow": True, "NoBounce": True}}
@@ -113,6 +152,53 @@ class ReachedRowsTest(unittest.TestCase):
         finally:
             bake_effects.roster.tower_rows = original
         self.assertEqual(reached, ["Cannoneer", "CannoneerProjectile", "KingProjectile", "KingTower", "Pancake"])
+
+
+class FakeRowTable:
+    def __init__(self, rows):
+        self.effects = {"boom": {"RenderableComponents": [{"Type": "SWF", "FileName": "sc/effects.sc", "ExportName": "a"}]}}
+        self.by_name = {name: [key] for key, name in ((key, key[1]) for key in rows)}
+        self.rows = rows
+
+    def merged(self, key):
+        return self.rows[key]
+
+
+class RowTest(unittest.TestCase):
+    def state(self, rows):
+        table = FakeRowTable(rows)
+        sc = filter_sc()
+        for name in ("filter_damage_down", "filter_damage_left", "filter_damage_up", "filter_damage_right", "custom"):
+            sc["exports"][name] = 1
+        fake = FakeSc(())
+        fake.sc = sc
+        return table, Bake(table, {}, lambda name: fake)
+
+    def test_a_unit_keeps_its_kamikaze_hit_clips_clone_look_and_beam_stages(self):
+        rows = {
+            ("CHARACTER", "Inferno"): {
+                "Kamikaze": True,
+                "KamikazeEffect": "boom",
+                "TargettedDamageEffect1": "boom",
+                "DamageExportName": "filter_damage",
+                "CustomCloneFilter": "custom",
+                "LoadTime": 1200,
+                "VariableDamageTime1": 2000,
+                "VariableDamageTime2": 2000,
+            }
+        }
+        table, state = self.state(rows)
+        value = bake_effects.row_value(table, state, "Inferno")["CHARACTER"]
+        self.assertTrue(value["kamikaze"])
+        self.assertEqual(value["hitFilter"], "filter_damage")
+        self.assertEqual(value["cloneFilter"], "custom")
+        self.assertEqual(value["columns"], {"KamikazeEffect": "boom", "TargettedDamageEffect1": "boom"})
+        self.assertEqual(value["numbers"], {"LoadTime": 1200, "VariableDamageTime1": 2000, "VariableDamageTime2": 2000})
+        self.assertIn("effects:filter_damage_right", state.filters)
+
+    def test_a_buff_with_only_a_filter_is_kept(self):
+        table, state = self.state({("BUFF", "Freeze"): {"FilterFile": "sc/effects.sc", "FilterExportName": "f"}})
+        self.assertEqual(bake_effects.row_value(table, state, "Freeze"), {"BUFF": {"filter": "effects:f"}})
 
 
 if __name__ == "__main__":
