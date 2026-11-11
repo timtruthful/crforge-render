@@ -4,6 +4,7 @@ import crforgerender.audio.BattleAudio;
 import crforgerender.effects.EffectTable;
 import java.util.function.Consumer;
 import java.util.function.IntPredicate;
+import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.BattleStart;
 import org.crforge.presentation.PresentContext;
 import org.crforge.presentation.PresentationPlugin;
@@ -63,6 +64,8 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   private TickFrame latest;
 
   private int viewBottomSide;
+
+  private ArenaProjection drawnArena;
 
   public CrForgeRenderPlugin() {
     clock = nextClock != null ? nextClock : new SubTickClock.Wall();
@@ -134,6 +137,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     effects = new EffectsHook(effectTable, roster, library, units);
     previous = null;
     latest = null;
+    drawnArena = null;
   }
 
   @Override
@@ -166,6 +170,16 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       return;
     }
     Scene scene = Scene.of(previous, latest, clock.alpha(), units, stage, context.bottomSide(), effects);
+    ArenaCamera camera =
+        ArenaCamera.of(
+            scene.location() != null,
+            battle.arenaWidthUnits(),
+            battle.arenaHeightUnits(),
+            context.viewportWidth(),
+            context.viewportHeight(),
+            context.bottomSide());
+    // Reported for every refresh, painted or not: what a painted one would draw with.
+    drawnArena = camera.projection();
     if (sceneListener != null) {
       sceneListener.accept(hud == null ? scene.text() : scene.text() + hud.text());
     }
@@ -173,14 +187,18 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       if (renderer == null) {
         renderer = new SceneRenderer(library, hudData, roster.shadowLook);
       }
-      renderer.paint(
-          scene,
-          hud,
-          battle.arenaWidthUnits(),
-          battle.arenaHeightUnits(),
-          context.viewportWidth(),
-          context.viewportHeight());
+      renderer.paint(scene, hud, camera);
     }
+  }
+
+  /**
+   * The camera the last refresh drew the arena with, so that the host's hovers and clicks land on
+   * the battle position drawn under the mouse. Null until a refresh has a tick to show: the host
+   * then takes its whole rectangle as the arena.
+   */
+  @Override
+  public ArenaProjection arenaProjection() {
+    return drawnArena;
   }
 
   @Override

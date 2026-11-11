@@ -49,20 +49,6 @@ final class SceneRenderer implements AutoCloseable {
   /** How far above its entity a bar sits, in game units, before the art's lift and the row's offset. */
   private static final int BAR_ABOVE = 1500;
 
-  /**
-   * Art units per game unit, across and along the arena: the ground's 18 by 32 grid, fitted by eye
-   * on {@code goblin_bgr} (docs/parity/README.md, camera). A clip's art shows at one art unit
-   * to a clip unit, as the ground's does, so the two stay in proportion.
-   */
-  private static final float ART_PER_UNIT_X = 0.0298f;
-
-  private static final float ART_PER_UNIT_Y = 0.024125f;
-
-  /** How much of the location the camera must show at least, in game units around the arena. */
-  private static final int SHOWN_WIDTH = 20000;
-
-  private static final int SHOWN_LENGTH = 36000;
-
   /** The pose of the King tower being painted, or null for any other sprite. */
   private Stage.KingPose pose;
 
@@ -94,26 +80,18 @@ final class SceneRenderer implements AutoCloseable {
   }
 
   /**
-   * Paints a scene, and the HUD over it when a match has one. With no location the arena keeps the
-   * host's whole rectangle, which the host's clicks and hovers map back across, so the panels cover
-   * its ends; a location's camera shows more of it around the arena (docs/parity/README.md, camera
-   * and hud-layout).
+   * Paints a scene through a camera, and the HUD over it when a match has one. With no location the
+   * arena keeps the host's whole rectangle, so the panels cover its ends; a location's camera shows
+   * more of it around the arena (docs/parity/README.md, camera and hud-layout). The plugin reports
+   * the same camera to the host, which maps its clicks and hovers back through it.
    */
-  void paint(Scene scene, Hud hud, int arenaWidth, int arenaHeight, int viewWidth, int viewHeight) {
-    float halfWidth = arenaWidth / 2f;
-    float halfLength = arenaHeight / 2f;
-    if (scene.location() != null) {
-      // The whole shown part fits; the longer way of the view shows more of the location.
-      float pixelsPerArt =
-          Math.min(
-              viewWidth / (SHOWN_WIDTH * ART_PER_UNIT_X), viewHeight / (SHOWN_LENGTH * ART_PER_UNIT_Y));
-      halfWidth = viewWidth / pixelsPerArt / ART_PER_UNIT_X / 2;
-      halfLength = viewHeight / pixelsPerArt / ART_PER_UNIT_Y / 2;
-    }
-    float left = arenaWidth / 2f - halfWidth;
-    float right = arenaWidth / 2f + halfWidth;
-    float near = arenaHeight / 2f - halfLength;
-    float far = arenaHeight / 2f + halfLength;
+  void paint(Scene scene, Hud hud, ArenaCamera camera) {
+    float left = camera.left();
+    float right = camera.right();
+    float near = camera.near();
+    float far = camera.far();
+    int viewWidth = camera.viewWidth();
+    int viewHeight = camera.viewHeight();
     // The two sides' views are half a turn apart.
     if (scene.bottomSide() == 0) {
       projection.setToOrtho(left, right, near, far, -1, 1);
@@ -121,11 +99,12 @@ final class SceneRenderer implements AutoCloseable {
       projection.setToOrtho(right, left, far, near, -1, 1);
     }
     if (scene.location() == null) {
-      ground(arenaWidth, arenaHeight);
+      ground(camera.arenaWidth(), camera.arenaHeight());
     }
     // Game units a HUD clip unit, across and along: a bar shows at the HUD's scale, whatever the camera.
     float[] perClipUnit = {
-      2 * halfWidth / HudPainter.STAGE_WIDTH, 2 * halfLength * viewWidth / (HudPainter.STAGE_WIDTH * viewHeight)
+      2 * camera.halfWidth() / HudPainter.STAGE_WIDTH,
+      2 * camera.halfLength() * viewWidth / (HudPainter.STAGE_WIDTH * viewHeight)
     };
     Gdx.gl.glEnable(GL20.GL_BLEND);
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -185,12 +164,12 @@ final class SceneRenderer implements AutoCloseable {
 
   /** How much longer a game unit is across the arena under the scene's camera than a clip unit's 40. */
   private static float across(Scene scene) {
-    return scene.location() == null ? 1 : 1 / ART_PER_UNIT_X / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
+    return scene.location() == null ? 1 : 1 / ArenaCamera.ART_PER_UNIT_X / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
   }
 
   /** The same, along the arena. */
   private static float along(Scene scene) {
-    return scene.location() == null ? 1 : 1 / ART_PER_UNIT_Y / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
+    return scene.location() == null ? 1 : 1 / ArenaCamera.ART_PER_UNIT_Y / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
   }
 
   private void silhouette(Scene.Silhouette shape, Scene scene) {

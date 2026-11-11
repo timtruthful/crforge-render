@@ -2,6 +2,7 @@ package crforgerender;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import crforgerender.effects.EffectTable;
 import java.util.ArrayList;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.StringJoiner;
+import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.BattleStart;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
@@ -542,6 +544,37 @@ class SceneTest {
       assertThat(scenes).hasSize(2);
       assertThat(scenes.get(0)).contains("clip=archer1_idle1_").contains("angle=45.0");
       assertThat(scenes.get(1)).contains("clip=archer1_enemy_idle1_").contains("angle=225.0");
+    } finally {
+      CrForgeRenderPlugin.offline(null, null);
+    }
+  }
+
+  @Test
+  @DisplayName("the plugin reports the camera each refresh drew with, so a drawn unit maps back to its spot")
+  void reportsItsCamera() {
+    org.junit.jupiter.api.Assumptions.assumeTrue(artIsBaked());
+    CrForgeRenderPlugin.offline(null, scene -> {}, tick -> false);
+    try {
+      CrForgeRenderPlugin plugin = new CrForgeRenderPlugin();
+      plugin.battleStarted(new BattleStart(18000, 32000, 0));
+      PresentContext sideZero = new PresentContext(0, 0, 720, 1280, 0);
+      plugin.present(sideZero);
+      // Nothing is drawn before a tick: the host keeps its own mapping.
+      assertThat(plugin.arenaProjection()).isNull();
+      plugin.tick(tick(0, unit(7, 0, 3000, 5000, EntityState.STANDING)));
+      plugin.present(sideZero);
+      ArenaProjection bottom = plugin.arenaProjection();
+      assertThat(bottom).isEqualTo(ArenaCamera.of(true, 18000, 32000, 720, 1280, 0).projection());
+      // The unit's own pixel maps back to where it stands, not to the whole rectangle's mapping.
+      assertThat(bottom.x(bottom.pixelX(3000))).isCloseTo(3000f, within(1f));
+      assertThat(bottom.y(bottom.pixelY(5000))).isCloseTo(5000f, within(1f));
+      assertThat(bottom.pixelX(3000)).isNotCloseTo(3000 * 720 / 18000f, within(1f));
+      plugin.present(new PresentContext(0, 0, 720, 1280, 1));
+      assertThat(plugin.arenaProjection())
+          .isEqualTo(ArenaCamera.of(true, 18000, 32000, 720, 1280, 1).projection());
+      // A new battle drops the last one's camera until it has drawn.
+      plugin.battleStarted(new BattleStart(18000, 32000, 0));
+      assertThat(plugin.arenaProjection()).isNull();
     } finally {
       CrForgeRenderPlugin.offline(null, null);
     }
