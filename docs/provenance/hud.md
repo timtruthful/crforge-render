@@ -183,3 +183,37 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - version: 16.402.20; clips 16.635.3
 - method: decompile read.
 - confidence: Known for what was read; the rules not found are Unknown.
+
+### hud-020: A replay's framing
+- decision: with a location, the view is framed as the client frames a replay: its height shows `REPLAY_BACKGROUND_Y_SIZE` art units, starting `REPLAY_BACKGROUND_Y_OFFSET` of them above the arena's far edge, with the arena centred across and the width showing as many art units a pixel as the height. It replaces the chosen "at least 20 by 36 tiles shown".
+- source:
+    - libg: the camera setup `FUN_00cdefac`, called only from the resize handler `FUN_00ce0314`, which reads the client globals' floats at `0x1cc`, `0x1d0`, `0x1d4` and `0x1d8`: scale = stage height / `0x1d4` and y offset `0x1d8` when the battle type is 3 or 4 and the mode is not of types 10 and 11 (`FUN_00e19578`), else `0x1cc` and `0x1d0`, or 880 and 115 behind a settings flag at `0x24a`; then the battle layer's `setScale` (vtable slot `0x30`, `FUN_0133c564`) and `setXY(0, scale * offset - height / 2 + shift)` (slot `0x28`, `FUN_0133c548`)
+    - libg: the client globals loader (the function holding the names, from `0x00ef1d3c`): `BACKGROUND_Y_SIZE` to `0x1cc`, `BACKGROUND_Y_OFFSET` to `0x1d0`, `REPLAY_BACKGROUND_Y_SIZE` to `0x1d4`, `REPLAY_BACKGROUND_Y_OFFSET` to `0x1d8`, each converted to a float, and `DEFAULT_MAP_HEIGHT_TILES` to `0x770`. The names have no reference Ghidra resolved; they were found by scanning for the `adrp`/`add` pair that builds each string's address
+    - libg: the shift `DAT_01b5700c`, set to 0 by the battle screen's constructor `FUN_00cdd808` and changed only when `DEFAULT_MAP_HEIGHT_TILES` exceeds the arena's rows (the code at `0x00cde4a8`)
+    - libg: the layer's mapping `FUN_009583bc`: a position times 0.002, mirrored for the other side, times the floats at `0x0043cdc0` and `0x0043cdc4` (15 and 12), plus an origin whose x `FUN_009578e4` sets to -15 times half the arena's columns and whose y the constructor `FUN_00955d04` leaves at 0
+    - libg: the replay test the layout uses, `FUN_00cdfa24` (battle type 3), and the one for type 4, `FUN_00cdfa58`
+    - table: csv_client/client_globals.csv: `REPLAY_BACKGROUND_Y_SIZE` 1200, `REPLAY_BACKGROUND_Y_OFFSET` 250, `BACKGROUND_Y_SIZE` 1120, `BACKGROUND_Y_OFFSET` 90, `DEFAULT_MAP_HEIGHT_TILES` 64, baked by `bake_hud.py` into `hud.json` as `replayFraming`
+- version: code 16.402.20; data 16.635.3
+- method: Ghidra queries over a private copy of the analysed project (FIND, IMM on the field offsets, DECOMPILE, PTRS on the layer's vtable `0x0198dfd8`), and a Capstone disassembly of the same file for the string scans.
+- confidence: Known for the scale, offset, origin and units. Believed that the layer's parent is at the stage's centre (not read), and that crforge's replays are battle type 3.
+
+### hud-021: Where a tower's bar goes
+- decision: a tower's bar is put at its art's anchor, the top of the bounds of the clip its side shows on the first frame, rounded up, plus `HealthBarOffsetY` and `HealthBarOffsetYBlue` for the view's bottom side or `HealthBarOffsetYRed` for the other, in clip units down the screen at the art's scale. It replaces the chosen lift of 2,200 game units plus 1,500.
+- source:
+    - libg: the building view's setup `FUN_00936e58`: the clip made from the row's `FileName` and the export `FUN_00ee0510` or `FUN_00ee0528` returns (row fields `0x2c8` and `0x2d0`) by the own-side test `FUN_0094ddcc`; its bounds through its wrapper's vtable slot `0x1b8` (`0x00e16930`, which calls `FUN_0133c5ac` with no target space); `frintp` of the bounds' second float (code at `0x00938a3c`); then `FUN_00ee1688`'s offsets added (`0x00938a88`) and the point stored by `FUN_0094f700`, which sets the bar holder's x and y (`FUN_0094fa38`)
+    - libg: the row loader storing `FileName` at `0x7d0`, `BlueExportName` at `0x7d8`, `RedExportName` at `0x7e0`, `BlueTopExportName` at `0x7e8`, `RedTopExportName` at `0x7f0` (from `0x00ee38b0`), and copying `0x7d8` and `0x7e0` into `0x2c8` and `0x2d0` only when the pointer at `0x2f8` is set and `IsBuilding` is true, zeroing them otherwise (`0x00edf8a0`)
+    - libg: `FUN_00e1270c`, which replaces the point with one projected from a 3D model when the entity has one
+    - table: `csv_logic/characters/king_tower.toml` (`BlueExportName` `KingTower_blue`, `RedExportName` `KingTower_red`, `HealthBarOffsetYBlue` 170, `HealthBarOffsetYRed` -30), `princesstower.toml` (`StarTower_base_blue`, `StarTower_base_red`, 62, -12); baked by `bake_hud.py` as each unit's `offsetYBlue` and `offsetYRed`
+    - asset: sc/building_tower.sc, first-frame tops `KingTower_blue` -80.75, `KingTower_red` -75, `StarTower_base_blue` -65, `StarTower_base_red` -65.5
+- version: code 16.402.20; data and art 16.635.3
+- method: as `hud-020`; the tops were computed from a roster bake's `building_tower.json` by the same rule as `ScArt.top`.
+- confidence: Known for the arithmetic and the side. Believed that the towers' rows have the base row that fills the clip's fields, since without it the offsets put the own King's bar 7,000 game units below the tower and the far King's on its art; what sets `0x2f8` was not found, and the data's `Base` key, which the plain tower rows lack, is a candidate that would contradict this. The bar's scale on the client (the layer's) is not followed: the renderer keeps the HUD's.
+
+### hud-022: What `BATTLE_HUD_TRANSPERANCY_PERCENT` does
+- decision: nothing drawn changes. No read code applies it to the panels, which stay opaque; the banners stay at alpha 1, a tracked gap.
+- source:
+    - libg: the HUD setup `FUN_009cd4ec`, which stores the global (`0x4d4`, loaded at `0x00efb194`) over 100 at `0x3ec` when the shown battle's player (`FUN_00e2b088`) is not the local one, and 1 otherwise; its readers `FUN_009d4f44` (the banner maker) and `FUN_009d38c4` (`print_endTimer`), which pass it to `FUN_0133cbc0`, a display object's alpha
+    - table: csv_client/client_globals.csv: `BATTLE_HUD_TRANSPERANCY_PERCENT` 50
+- version: code 16.402.20; data 16.635.3
+- method: decompile read.
+- confidence: Known for what reads it and that it is an alpha; Believed for the condition's meaning.

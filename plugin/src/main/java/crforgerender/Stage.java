@@ -30,7 +30,6 @@ final class Stage {
 
   private static final String ATTACK = "attack1";
 
-  private static final int BAR_LIFT = 2200;
 
   /**
    * Ticks from when a frame shows the King's condition to its first visit: crforge's TowerEntity
@@ -360,8 +359,18 @@ final class Stage {
     return new KingPose(frame, mirrored, row.ruler().sc(), blue ? row.ruler().blue() : row.ruler().red());
   }
 
-  /** How far above its tower's place a tower's bar shows, as the art's lift does for a unit: chosen. */
-  int barLift() {
-    return BAR_LIFT;
+  /**
+   * The point of a tower's art its bar is put at, before the row's offsets, in clip units down the
+   * screen from the tower's place: the top of the bounds of the clip its side shows (the row's
+   * BlueExportName for the viewer's side, RedExportName for the other), rounded up, as the client
+   * reads it when it makes the bar (docs/findings/hud.md, tower bars). 0 for art with no bounds.
+   */
+  float barAnchor(EntityFrame entity, int view) {
+    Arena.Tower row = row(entity);
+    if (row == null) {
+      return 0;
+    }
+    float top = library.art(row.sc()).top(entity.side() == view ? row.blue() : row.red());
+    return Float.isNaN(top) ? 0 : (float) Math.ceil(top);
   }
 }

@@ -260,6 +260,61 @@ final class ScArt {
     return reach == null ? 0 : (reach[0] + reach[2]) / 2;
   }
 
+  /**
+   * The top of an export's bounds on its first frame, in its own units, y down: the least y any point
+   * of its shapes reaches, through every clip nested in it at their first frames too. NaN for an
+   * export with no such point. The client reads a building's bounds this way when it makes the
+   * building's bar, so a clip just made stands at its first frame (docs/findings/hud.md, tower bars).
+   */
+  float top(String export) {
+    Integer id = exports.get(export);
+    float[] least = {Float.POSITIVE_INFINITY};
+    if (id != null) {
+      top(id, new float[] {1, 0, 0, 1, 0, 0}, least, 0);
+    }
+    return least[0] == Float.POSITIVE_INFINITY ? Float.NaN : least[0];
+  }
+
+  private void top(int id, float[] m, float[] least, int depth) {
+    List<Strip> strips = shapes.get(id);
+    if (strips != null) {
+      for (Strip strip : strips) {
+        float[] p = strip.points();
+        for (int k = 0; k < p.length; k += 4) {
+          least[0] = Math.min(least[0], m[1] * p[k] + m[3] * p[k + 1] + m[5]);
+        }
+      }
+      return;
+    }
+    Clip clip = clips.get(id);
+    if (clip == null || clip.frames().length == 0 || depth >= MAX_DEPTH) {
+      return;
+    }
+    int[] frame = clip.frames()[0];
+    for (int i = 0; i < frame.length; i += 3) {
+      int n = frame[i + 1] * 6;
+      float a = matrices[n];
+      float b = matrices[n + 1];
+      float c = matrices[n + 2];
+      float d = matrices[n + 3];
+      float tx = matrices[n + 4];
+      float ty = matrices[n + 5];
+      // The child's placement, then the parent's.
+      float[] placed = {
+        m[0] * a + m[2] * b,
+        m[1] * a + m[3] * b,
+        m[0] * c + m[2] * d,
+        m[1] * c + m[3] * d,
+        m[0] * tx + m[2] * ty + m[4],
+        m[1] * tx + m[3] * ty + m[5]
+      };
+      top(clip.children()[frame[i]], placed, least, depth + 1);
+    }
+  }
+
+  /** How deep {@link #top} follows clips nested in clips. */
+  private static final int MAX_DEPTH = 16;
+
   /** A clip by export, or null. */
   Clip export(String name) {
     Integer id = exports.get(name);

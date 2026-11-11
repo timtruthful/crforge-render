@@ -564,14 +564,15 @@ class SceneTest {
       plugin.tick(tick(0, unit(7, 0, 3000, 5000, EntityState.STANDING)));
       plugin.present(sideZero);
       ArenaProjection bottom = plugin.arenaProjection();
-      assertThat(bottom).isEqualTo(ArenaCamera.of(true, 18000, 32000, 720, 1280, 0).projection());
+      HudData.ReplayFraming framing = ArtLibrary.Baked.hud().replayFraming();
+      assertThat(bottom).isEqualTo(ArenaCamera.of(framing, 18000, 32000, 720, 1280, 0).projection());
       // The unit's own pixel maps back to where it stands, not to the whole rectangle's mapping.
       assertThat(bottom.x(bottom.pixelX(3000))).isCloseTo(3000f, within(1f));
       assertThat(bottom.y(bottom.pixelY(5000))).isCloseTo(5000f, within(1f));
       assertThat(bottom.pixelX(3000)).isNotCloseTo(3000 * 720 / 18000f, within(1f));
       plugin.present(new PresentContext(0, 0, 720, 1280, 1));
       assertThat(plugin.arenaProjection())
-          .isEqualTo(ArenaCamera.of(true, 18000, 32000, 720, 1280, 1).projection());
+          .isEqualTo(ArenaCamera.of(framing, 18000, 32000, 720, 1280, 1).projection());
       // A new battle drops the last one's camera until it has drawn.
       plugin.battleStarted(new BattleStart(18000, 32000, 0));
       assertThat(plugin.arenaProjection()).isNull();

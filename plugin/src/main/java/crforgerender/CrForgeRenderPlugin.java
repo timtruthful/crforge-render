@@ -181,7 +181,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
         Scene.of(previous, latest, clock.alpha(), units, stage, actors, context.bottomSide(), effects);
     ArenaCamera camera =
         ArenaCamera.of(
-            scene.location() != null,
+            scene.location() != null ? hudData.replayFraming() : null,
             battle.arenaWidthUnits(),
             battle.arenaHeightUnits(),
             context.viewportWidth(),

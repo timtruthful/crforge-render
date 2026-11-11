@@ -95,9 +95,9 @@ final class SceneRenderer implements AutoCloseable {
 
   /**
    * Paints a scene through a camera, and the HUD over it when a match has one. With no location the
-   * arena keeps the host's whole rectangle, so the panels cover its ends; a location's camera shows
-   * more of it around the arena (docs/parity/README.md, camera and hud-layout). The plugin reports
-   * the same camera to the host, which maps its clicks and hovers back through it.
+   * arena keeps the host's whole rectangle, so the panels cover its ends; a location's camera frames
+   * the arena as the client frames a replay (docs/parity/README.md, camera and hud-layout). The
+   * plugin reports the same camera to the host, which maps its clicks and hovers back through it.
    */
   void paint(Scene scene, Hud hud, ArenaCamera camera) {
     float left = camera.left();
@@ -147,7 +147,7 @@ final class SceneRenderer implements AutoCloseable {
         if (item.sprite() != null) {
           sprite(item.sprite(), scene);
         } else {
-          bar(item.bar(), scene.bottomSide(), time, perClipUnit);
+          bar(item.bar(), scene, time, perClipUnit);
         }
       } else {
         if (drawing) {
@@ -420,12 +420,39 @@ final class SceneRenderer implements AutoCloseable {
     shapes.end();
   }
 
-  /** A bar's clip above its entity, as the viewer sees it: clips run down the screen either way. */
-  private void bar(Scene.Bar bar, int bottomSide, int time, float[] perClipUnit) {
+  /**
+   * Where along the arena a tower's bar goes, in game units: its anchor plus its row's offset for its
+   * side, clip units down the screen, at the art's scale.
+   *
+   * @param bar the bar
+   * @param bottomSide the side at the bottom of the view
+   * @param sideOffset the row's offset for the bar's side ({@link HudData#sideOffsetY})
+   * @param along how much longer a game unit is along the arena than a clip unit's 40
+   */
+  static float towerBarY(Scene.Bar bar, int bottomSide, int sideOffset, float along) {
     float above = bottomSide == 0 ? 1 : -1;
-    float lift = BAR_ABOVE + bar.lift() - hudData.offsetY(bar.name()) * perClipUnit[1];
-    float[] matrix = {above * perClipUnit[0], 0, 0, -above * perClipUnit[1], bar.x(), bar.y() + above * lift};
-    hudPainter.bar(bar, bar.side() == bottomSide, matrix, time);
+    return bar.y() - above * (bar.anchor() + sideOffset) * Scene.Units.GAME_UNITS_PER_CLIP_UNIT * along;
+  }
+
+  /**
+   * A bar's clip at its entity, as the viewer sees it: clips run down the screen either way. A
+   * tower's bar is put where the client puts it: its art's anchor plus the row's offset for its
+   * side, in clip units at the art's scale. A unit's is lifted a chosen height (docs/parity/README.md,
+   * health-bar).
+   */
+  private void bar(Scene.Bar bar, Scene scene, int time, float[] perClipUnit) {
+    int bottomSide = scene.bottomSide();
+    boolean own = bar.side() == bottomSide;
+    float above = bottomSide == 0 ? 1 : -1;
+    float y;
+    if (Float.isNaN(bar.anchor())) {
+      float lift = BAR_ABOVE + bar.lift() - hudData.offsetY(bar.name()) * perClipUnit[1];
+      y = bar.y() + above * lift;
+    } else {
+      y = towerBarY(bar, bottomSide, hudData.sideOffsetY(bar.name(), own), along(scene));
+    }
+    float[] matrix = {above * perClipUnit[0], 0, 0, -above * perClipUnit[1], bar.x(), y};
+    hudPainter.bar(bar, own, matrix, time);
   }
 
   @Override

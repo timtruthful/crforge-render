@@ -423,4 +423,54 @@ class StageTest {
           .isEqualTo(Scene.of(null, frame, 1f, otherUnits, again, 0).text());
     }
   }
+
+  @Test
+  @DisplayName("a tower's bar is anchored at the top of its side's art, rounded up, as the client reads it")
+  void barAnchorIsTheTopOfTheSidesArt() {
+    // KingTower_blue's and KingTower_red's tops on 16.635.3: -80.75 and -75.
+    String sc =
+        """
+        {"exports":{"king_b":1,"king_r":2,"base":3},
+         "matrices":[1,0,0,1,0,0],"colors":[],"atlases":{},
+         "shapes":{"100":[[0,0,-80.75,0,0,0,50,0,0]],"101":[[0,0,-75,0,0,0,53,0,0]]},
+         "clips":{
+          "1":{"fps":30,"labels":{},"children":[100],"blend":[0],"frames":[[0,0,0]]},
+          "2":{"fps":30,"labels":{},"children":[101],"blend":[0],"frames":[[0,0,0]]},
+          "3":{"fps":30,"labels":{},"children":[],"blend":[],"frames":[[]]}}}
+        """;
+    ScArt art = ScArt.parse(sc);
+    ArtLibrary library =
+        new ArtLibrary() {
+          @Override
+          public ScArt art(String file) {
+            return art;
+          }
+
+          @Override
+          public byte[] atlas(String file) {
+            throw new AssertionError();
+          }
+        };
+    Stage tops = new Stage(Arena.parse(ARENA), library);
+    EntityFrame own = king(100, false, 0, 0);
+    // The viewer's own side shows the blue clip, the other side the red one.
+    assertThat(tops.barAnchor(own, 0)).isEqualTo(-80f);
+    assertThat(tops.barAnchor(own, 1)).isEqualTo(-75f);
+    // Art with no bounds anchors at the tower's place; what is not a tower this stage draws, too.
+    assertThat(tops.barAnchor(princess(3, 0), 0)).isZero();
+    EntityFrame troop =
+        new EntityFrame(
+            5, EntityKind.TROOP, 0, "KingTower", 0, 0, 500, 10, 10, 0, 0, false, false,
+            EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+    assertThat(tops.barAnchor(troop, 0)).isZero();
+  }
+
+  @Test
+  @DisplayName("the stage's towers carry their anchor on their bars, and units none")
+  void towerBarsCarryTheirAnchor() {
+    Scene scene = scene(frame(0, king(100, false, 0, 0)), 0);
+    Scene.Bar bar = scene.items().stream().filter(item -> item.bar() != null).findFirst().orElseThrow().bar();
+    assertThat(bar.anchor()).isEqualTo(stage.barAnchor(king(100, false, 0, 0), 0));
+    assertThat(bar.lift()).isZero();
+  }
 }

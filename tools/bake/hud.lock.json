@@ -1,5 +1,6 @@
 {
   "sources": {
+    "assets/csv_client/client_globals.csv": "72d37d5afdc5a059",
     "assets/csv_client/health_bars.csv": "754167f71301a48e",
     "assets/csv_client/texts.csv": "d1f4dcc2e8f70819",
     "assets/csv_logic/actions.toml": "0947f2966ff07ba1",

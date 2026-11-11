@@ -7,7 +7,8 @@ Reads split_3.apk out of the XAPK into a work file and never runs anything from 
   assets/sc/ui_spells.sc and others the hand's card icons, by each card row's IconSWF and IconFile
   assets/csv_logic/spells_*.csv     the card rows
   assets/csv_client/health_bars.csv which clips a health bar row uses
-  assets/csv_logic/**               each entity row's HealthBar and HealthBarOffsetY
+  assets/csv_client/client_globals.csv  how much of the battle a replay shows, and where
+  assets/csv_logic/**               each entity row's HealthBar, HealthBarOffsetY and its Blue and Red
   assets/csv_client/texts.csv       the labels' English text
   assets/font/supercell-magic_0.ttf and sc_ccbackbeatregular.ttf  the two fonts the HUD's fields name
 
@@ -94,6 +95,9 @@ FONTS = {
     "Supercell-Magic": ("assets/font/supercell-magic_0.ttf", "hud_font_magic.png"),
     "SC CCBackBeat": ("assets/font/sc_ccbackbeatregular.ttf", "hud_font_backbeat.png"),
 }
+# The client_globals rows that frame a replay, and the names the plugin reads them by.
+REPLAY_FRAMING = {"REPLAY_BACKGROUND_Y_SIZE": "height", "REPLAY_BACKGROUND_Y_OFFSET": "offset"}
+
 # Printable ASCII: every number and English label the HUD shows.
 GLYPHS = "".join(chr(c) for c in range(0x20, 0x7F))
 GLYPH_SIZE = 56
@@ -313,13 +317,31 @@ class HudFile:
 
 
 def unit_bar(row):
-    """A row's bar and its offset, or None for a row with neither. A row with an offset and no
-    HealthBar keeps its offset; its empty bar name stands for the plugin's Medium fallback."""
+    """A row's bar and its offsets, or None for a row with none of them. A row with an offset and no
+    HealthBar keeps its offset; its empty bar name stands for the plugin's Medium fallback.
+    offsetYBlue and offsetYRed are what the client adds for the viewer's own side and for the
+    other (HealthBarOffsetYBlue and HealthBarOffsetYRed, docs/findings/hud.md)."""
     bar = row.get("HealthBar") or ""
     offset = number(row, "HealthBarOffsetY")
-    if not bar and not offset:
+    blue = number(row, "HealthBarOffsetYBlue")
+    red = number(row, "HealthBarOffsetYRed")
+    if not bar and not offset and not blue and not red:
         return None
-    return {"bar": bar, "offsetY": offset}
+    return {"bar": bar, "offsetY": offset, "offsetYBlue": blue, "offsetYRed": red}
+
+
+def replay_framing(header, rows):
+    """How much of the battle a replay shows down the screen, and how far above the arena's far edge
+    it starts, in the battle's units: client_globals' REPLAY_BACKGROUND_Y_SIZE and _OFFSET."""
+    value = header.index("NumberValue")
+    found = {row[0]: row[value] for row in rows if row and row[0] in REPLAY_FRAMING}
+    framing = {}
+    for key, name in REPLAY_FRAMING.items():
+        try:
+            framing[name] = int(found[key])
+        except (KeyError, ValueError):
+            raise Refused("client_globals has no number %s" % key) from None
+    return framing
 
 
 def table_rows(apk, path):
@@ -411,6 +433,10 @@ def run_bake(args, apk):
                 if why:
                     raise Refused("%s: %s" % (export, why))
             bars[name] = exports
+
+    header, rows = table_rows(apk, "assets/csv_client/client_globals.csv")
+    sources["assets/csv_client/client_globals.csv"] = short_sha(apk.read("assets/csv_client/client_globals.csv"))
+    framing = replay_framing(header, rows)
 
     rows_by_name = Rows(apk)
     units = {}
@@ -504,7 +530,14 @@ def run_bake(args, apk):
         record("sc/" + atlas_file)
     write_json(
         os.path.join(args.out, "hud.json"),
-        {"bars": bars, "units": units, "cards": dict(sorted(cards.items())), "labels": labels, "fonts": fonts},
+        {
+            "bars": bars,
+            "units": units,
+            "cards": dict(sorted(cards.items())),
+            "labels": labels,
+            "fonts": fonts,
+            "replayFraming": framing,
+        },
         compact=True,
     )
     record("hud.json")

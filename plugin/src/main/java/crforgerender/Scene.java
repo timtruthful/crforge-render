@@ -104,6 +104,11 @@ final class Scene {
   /**
    * An entity's health bar, in game units.
    *
+   * @param lift how far above the entity a unit's bar shows, in game units, before the renderer's
+   *     own height and the row's offset
+   * @param anchor for a tower, the point of its art the client puts the bar at before the row's
+   *     offsets, in clip units down the screen: the top of its art's bounds, rounded up. NaN for
+   *     anything else
    * @param level the entity's level, counted from 1 as the match counts a card's level, or {@link
    *     EntityFrame#NO_LEVEL} for a frame that tells none
    */
@@ -115,6 +120,7 @@ final class Scene {
       float x,
       float y,
       int lift,
+      float anchor,
       int hitPoints,
       int maxHitPoints,
       int level) {}
@@ -872,21 +878,21 @@ final class Scene {
         if (pose != null) {
           poses.put(entity.id(), pose);
         }
-        paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, stage.barLift(), entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+        paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, stage.barAnchor(entity, bottomSide), entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
       } else if (shown != null) {
         paint.groups.get(OBJECT).add(new Item(null, null, null, null, shown));
         if (hp >= 0) {
-          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, actors.lift(entity), entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, actors.lift(entity), Float.NaN, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
         }
       } else if (units.hasArt(entity)) {
         units.sprites(entity, latest.tick(), x, y, from, alpha, paint);
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {
           int lift = units.lift(entity);
-          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, Float.NaN, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
         }
       } else {
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE && entity.kind() != EntityKind.AREA_EFFECT) {
-          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, Float.NaN, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
         }
         if (overlay != null && overlay.drawsArea(entity)) {
           continue;
