@@ -33,8 +33,14 @@ val bakedEffects = bakedEffectsRoot.map { it.dir("crforge-render/16.635.3") }
 val bakedHudRoot = layout.buildDirectory.dir("baked-hud")
 val bakedHud = bakedHudRoot.map { it.dir("crforge-render/16.635.3") }
 
+// The 3D actors' meshes, clips and textures, baked apart (tools/bake/bake_3d.py). Optional: without
+// them the plugin draws the 3D forms as stand-ins and says so.
+val baked3dRoot = layout.buildDirectory.dir("baked-3d")
+val baked3d = baked3dRoot.map { it.dir("crforge-render/16.635.3") }
+
 sourceSets.main {
     resources.srcDir(bakedRoot)
+    resources.srcDir(baked3dRoot)
     resources.srcDir(bakedHudRoot)
     resources.srcDir(bakedEffectsRoot)
 }
@@ -132,7 +138,40 @@ tasks.named("bake") {
     dependsOn("bakeHud")
 }
 
+tasks.register<Exec>("bake3d") {
+    group = "build"
+    description =
+        "Bakes the 3D actors from the raw game package (-Pcrforge.xapk, -Pcrforge.python with " +
+            "tools/bake/requirements.txt and requirements-3d.txt). Fetches the pinned converter once."
+    val xapk =
+        (findProperty("crforge.xapk") as String?)
+            ?: rootProject.file("assets-src/Clash Royale_160635007.xapk").path
+    val python = (findProperty("crforge.python") as String?) ?: "python3"
+    inputs.files(
+        rootProject.file("tools/bake/bake_3d.py"),
+        rootProject.file("tools/bake/bake_roster.py"),
+        rootProject.file("tools/bake/3d.lock.json"),
+    )
+    inputs.property("xapk", xapk)
+    outputs.dir(baked3d)
+    commandLine(
+        python,
+        "-I",
+        rootProject.file("tools/bake/bake_3d.py").path,
+        "--xapk",
+        xapk,
+        "--lock",
+        rootProject.file("tools/bake/3d.lock.json").path,
+        "--work",
+        bakeWork.get().asFile.path,
+        "--out",
+        baked3d.get().asFile.path,
+        "--python",
+        python,
+    )
+}
+
 // A build without the bake takes what is there; one that asks for it packs the fresh output.
 tasks.processResources {
-    mustRunAfter("bake", "bakeHud", bakeEffects)
+    mustRunAfter("bake", "bakeHud", "bake3d", bakeEffects)
 }

@@ -7,9 +7,9 @@ them today, where each runs, and what none of them proves yet. Provenance: `w20-
 [`../provenance/w20-gates.md`](../provenance/w20-gates.md).
 
 "Every committed trace" means `traces/*.json` and every `traces/<folder>/*.json`: today the Archer
-duel, the multi-unit battle and the 25 sweep battles. `SimTracesTest`, `:harness:simTraces` and
+duel, the multi-unit battle, the MinionGiant battle (`minion-giant`, the first 3D actor) and the 25 sweep battles. `SimTracesTest`, `:harness:simTraces` and
 `audioReplay` enumerate `traces/` themselves, so they pick up any new trace. The render gates
-(`renderSlice`, `renderBattle`, `rosterSweep`) are named trace by trace in `tools/staging/validate.sh`,
+(`renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`) are named trace by trace in `tools/staging/validate.sh`,
 so a new top-level trace is not plugin-gated until it is added there.
 
 ## What "the same battle" means
@@ -34,8 +34,8 @@ same step. The shown battle's lines, hashed, are its **simulation trace**.
 | `SimTracesTest`, the repeat half | 2 (simulation) | As above | Every committed trace | `:harness:test`, every PR | None |
 | `SimTracesTest`, the gate's own tests | 1 | A step listener that draws from the battle's RNG; a shown battle stepped ahead | The first committed trace | `:harness:test`, every PR | None |
 | `:harness:simTraces`, twice | 1 and 2 (simulation) | As `SimTracesTest` | Every committed trace | Staging (`tools/staging/validate.sh`): two fresh JVMs, whose hash files must be equal | None |
-| `renderSlice`, `renderBattle`, `rosterSweep` | 1 | The plugin itself, through crforge's real `PresentationHost`, painting | The duel, the battle, the sweep: every committed trace | Staging | Yes: GL, the bake |
-| The same three, scene hash | 2 (presentation) | The plugin | Every committed trace | Staging: regenerated, then confirmed in a fresh JVM | Yes |
+| `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor` | 1 | The plugin itself, through crforge's real `PresentationHost`, painting | The duel, the battle, the sweep, the MinionGiant battle: every committed trace | Staging | Yes: GL, the bake (`renderActor` the 3D bake too) |
+| The same four, scene hash | 2 (presentation) | The plugin | Every committed trace | Staging: regenerated, then confirmed in a fresh JVM | Yes |
 | `audioReplay` | 1, and 2 (sound) | The plugin's sound (`BattleAudio`) through the host's tick path | Every committed trace | Staging | No; needs the sound bake |
 | Pixels and PCM | 3 | — | — | Reported only | `pixel-determinism`, `audio-pcm-determinism`: tracked gaps |
 

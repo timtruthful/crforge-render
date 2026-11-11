@@ -113,6 +113,26 @@ tasks.register<JavaExec>("renderBattle") {
     renders("traces/roster-battle.json", "traces/roster-battle.scenes.sha256", "render-battle")
 }
 
+// Renders the first 3D actor's battle (a MinionGiant meeting a Musketeer and the towers) to PNG
+// frames, with the same gates as renderSlice. Needs `bake3d` as well as `bake`.
+tasks.register<JavaExec>("renderActor") {
+    group = "application"
+    description = "Renders traces/minion-giant.json to PNG frames (needs a GL context, `bake` and `bake3d`)."
+    dependsOn(":plugin:bake3d")
+    renders("traces/minion-giant.json", "traces/minion-giant.scenes.sha256", "render-actor")
+}
+
+// Writes traces/minion-giant.json anew: the first 3D actor's fixed replay.
+tasks.register<JavaExec>("writeActorTrace") {
+    group = "application"
+    description = "Plays the scripted MinionGiant battle on the battle core and writes it as a replay."
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("crforgerender.harness.WriteActorTrace")
+    systemProperty("crforge.gameTables", gameTables)
+    maxHeapSize = "512m"
+    args(rootProject.file("traces/minion-giant.json").path)
+}
+
 // Writes chosen ticks of one replay, the battle gate on: -Pcrforge.trace=<file> -Pcrforge.ticks=<a,b,...>.
 tasks.register<JavaExec>("renderStills") {
     group = "application"

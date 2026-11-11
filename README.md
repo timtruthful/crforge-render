@@ -31,7 +31,7 @@ plugin/              the renderer plugin (ServiceLoader, libGDX)
 audio/               the sound: cue rules, cue log, offline mix, device output
 harness/             plays a replay through crforge's real host, offscreen, to PNG; holds W-20's gates
 traces/              the fixed replays, the hashes their scenes must keep, their cue logs, and the sweep's cue hash
-tools/bake/          bakes the 2D roster's art, the HUD and the effects from the raw package, against locks
+tools/bake/          bakes the 2D roster's art, the HUD, the effects and the 3D actors from the raw package, against locks
 tools/audio/         bakes the battle's sound from the raw package, against a lock
 tools/migration/     re-runs every bake against a per-file baseline, and joins a version diff to the ledger (docs/migration.md)
 tools/render/        makes the viewable artifacts from harness runs
@@ -63,6 +63,8 @@ Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `d12a73e1` or la
 ./gradlew :harness:renderSlice -Pcrforge.renderOut=<dir>    # the Archer duel, to PNG
 ./gradlew :harness:rosterSweep -Pcrforge.renderOut=<dir>    # every roster trace, gates on
 ./gradlew :harness:rosterSheet -Pcrforge.renderOut=<dir>    # every row drawn alone
+./gradlew :harness:renderActor -Pcrforge.renderOut=<dir>    # the first 3D actor's battle, to PNG (needs :plugin:bake3d too)
+./gradlew :plugin:bake3d               # bakes the 3D actors; see below
 ./gradlew :harness:renderStills -Pcrforge.trace=<replay> -Pcrforge.ticks=<a,b,...> -Pcrforge.renderOut=<dir>  # chosen ticks of a replay, to PNG
 ./gradlew :harness:runWindow           # crforge's replay viewer, drawn by the plugin
 python3 -I tools/render/make_artifacts.py <dir> <artifacts dir>
@@ -73,6 +75,7 @@ python3 -I tools/render/make_hiding_artifacts.py ...        # see its usage line
 python3 -I tools/bake/test_bake_roster.py                   # the bake's row rules; no Gradle task runs it
 python3 -I tools/bake/test_bake_hud.py                      # the HUD bake's font and bar rules; no Gradle task runs it
 python3 -I tools/bake/test_bake_effects.py                  # the effects bake's rules; no Gradle task runs it
+python3 -I tools/bake/test_bake_3d.py                       # the 3D bake's readers and rules; no Gradle task runs it
 python3 -I tools/migration/test_migration.py               # the migration tools' rules; no game data needed
 python3 -I tools/audio/test_viewer_without_bake.py          # the viewer never waits on the sound bake; needs the fork and a JDK
 ```
@@ -83,10 +86,11 @@ All but the first need more:
 
 - **The raw package** in `assets-src/`, or `-Pcrforge.xapk=<file>`.
 - **Python with `tools/bake/requirements.txt`,** as `-Pcrforge.python=<python>`. The bake is not run by `:plugin:test`. It takes about 2 minutes and 750 MB of memory, and its output, about 700 MB, stays under `plugin/build/`, with about 2.9 GB there in all. The HUD's bake (`:plugin:bakeHud`, which `:plugin:bake` also runs) adds about 50 seconds, peaks at about 440 MB of memory, and writes about 73 MB to `plugin/build/baked-hud/`. No baked art is committed, so a clone cannot draw until it bakes (`docs/parity/README.md`, `committed-assets`).
+- **For the 3D actors, `:plugin:bake3d`,** the same Python with `tools/bake/requirements-3d.txt` as well. It is apart from `:plugin:bake`, and optional: without it the plugin says so once and draws the 3D forms as stand-ins. Its first run fetches the pinned glTF converter, [gltf-combiner](https://github.com/danila-schelkov/gltf-combiner), into `plugin/build/bake-work`, and checks it against `tools/bake/3d.lock.json`. Once the package is unpacked into `plugin/build/bake-work` (by it or another bake), it takes under 20 seconds, peaked at 83 MB here, and writes under 1 MB to `plugin/build/baked-3d/`. One actor is baked: `MinionGiant` ([`docs/findings/3d-first-actor.md`](docs/findings/3d-first-actor.md)).
 - **crforge's built tables,** `~/.crforge/tables/16.635.3` by default, or `-Pcrforge.gameTables=<dir>`.
 - **An OpenGL context** for the harness. It uses a hidden window and asks for software GL.
 
-`renderBattle`, `renderSlice` and `rosterSweep` fail if the plugin changes the battle, or if the scenes stop matching the hash committed beside their traces under `traces/`. After reviewing a change that means to alter them, update the hash with `-Pcrforge.updateGolden`. `:harness:writeRosterTraces` writes the roster's traces anew, which also changes those hashes. `renderStills` runs the battle gate but holds its scenes to no hash. `:harness:test` plays every committed trace with no window, no bake and no sound, and fails if the host's tick path changes the battle or a second play gives another battle; `simTraces` writes each trace's simulation-trace hash. The gates, and what they leave unproven: [`docs/parity/gates.md`](docs/parity/gates.md).
+`renderBattle`, `renderSlice`, `rosterSweep` and `renderActor` fail if the plugin changes the battle, or if the scenes stop matching the hash committed beside their traces under `traces/`. After reviewing a change that means to alter them, update the hash with `-Pcrforge.updateGolden`. `:harness:writeRosterTraces` writes the roster's traces anew, which also changes those hashes, and `:harness:writeActorTrace` writes `traces/minion-giant.json`. `renderStills` runs the battle gate but holds its scenes to no hash. `:harness:test` plays every committed trace with no window, no bake and no sound, and fails if the host's tick path changes the battle or a second play gives another battle; `simTraces` writes each trace's simulation-trace hash. The gates, and what they leave unproven: [`docs/parity/gates.md`](docs/parity/gates.md).
 
 The sound needs the raw package and the same Python, and its first bake (`:audio:bake`) fetches the pinned decoder, [vgmstream](https://github.com/vgmstream/vgmstream) (Linux x86-64 only), into `audio/build`. `runWindow` plays whatever sound is baked, and is silent with none; `./run.sh` tries the bake first, and if it fails, on another platform or for any other reason, warns and opens the viewer with the sound baked before, if any, and otherwise silent. `audioReplay` fails if the sound changes the battle or if the cues stop matching `traces/<trace>.cues.txt`; `-Pcrforge.updateGolden` writes them after a review, and `-Pcrforge.mixdown=<dir>` also writes the offline mix. What sounds and what does not: [`docs/parity/audio.md`](docs/parity/audio.md). A listening copy is in [`docs/renders/audio/`](docs/renders/audio/).
 
@@ -99,3 +103,5 @@ Pull requests go to the `staging` branch with a light check (unit tests only), a
 ## Credits
 
 The sound's samples are decoded offline by vgmstream, copyright its authors under an ISC-style licence, run as a separate program and neither linked nor shipped. The game's banks were authored in FMOD Studio by Firelight Technologies Pty Ltd. The FMOD Engine is not used yet: on the free tier, its credit must read "FMOD Studio" and "Firelight Technologies Pty Ltd" (W-18).
+
+The 3D actors' models and clips are converted from the game's `.glb` to standard glTF offline by gltf-combiner (danila-schelkov), under GPL-3.0, at a pinned commit: it runs as its own process at bake time and is neither linked, vendored nor shipped. Nothing in this repository imports it.

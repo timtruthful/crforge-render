@@ -72,8 +72,22 @@ final class SceneRenderer implements AutoCloseable {
 
   private final HudData hudData;
 
+  /** The 3D bake's actors, by row name. */
+  private final Map<String, Actor3d> actors;
+
+  private final ActorPainter actorPainter;
+
+  private final float[] quad = new float[4 * 6];
+
   SceneRenderer(ArtLibrary library, HudData hud, Roster.ShadowLook shadowLook) {
+    this(library, hud, shadowLook, Map.of());
+  }
+
+  SceneRenderer(
+      ArtLibrary library, HudData hud, Roster.ShadowLook shadowLook, Map<String, Actor3d> actors) {
     this.library = library;
+    this.actors = Map.copyOf(actors);
+    actorPainter = new ActorPainter(library);
     hudData = hud;
     hudPainter = new HudPainter(library, batch, this::texture, hud);
     shadows = new ShadowPass(shadowLook);
@@ -111,8 +125,18 @@ final class SceneRenderer implements AutoCloseable {
     shadows.paint(scene, batch, projection, (shape, bottomSide) -> silhouette(shape, scene));
     boolean drawing = false;
     int time = scene.tick() * ClipClock.TICK_MS;
+    // Pixels a game unit across the arena covers, for the 3D actors' offscreen size.
+    float pixelsPerGameUnit = viewWidth / (2 * camera.halfWidth());
     for (Scene.Item item : scene.items()) {
       if (item.silhouette() != null) {
+        continue;
+      }
+      if (item.actor() != null) {
+        if (drawing) {
+          batch.flush();
+          drawing = false;
+        }
+        actor(item.actor(), scene, pixelsPerGameUnit);
         continue;
       }
       if (item.sprite() != null || item.bar() != null) {
@@ -142,6 +166,37 @@ final class SceneRenderer implements AutoCloseable {
     }
     Gdx.gl.glDisable(GL20.GL_BLEND);
     release();
+  }
+
+  /**
+   * A 3D actor: drawn offscreen, then its image laid with its centre at the actor's place, lifted as
+   * a 2D flyer is, and its up the viewer's up whichever side is at the bottom. Its size is set across
+   * the arena; along it the image keeps its own proportions on screen, as a 2D clip does under the
+   * location's camera.
+   */
+  private void actor(Scene.Actor shown, Scene scene, float pixelsPerGameUnit) {
+    Actor3d actor = actors.get(shown.name());
+    Texture image = actorPainter.paint(shown, actor, pixelsPerGameUnit);
+    float halfAcross = ActorPainter.halfSide(actor) * ActorPainter.GAME_UNITS_PER_MODEL_UNIT;
+    float halfAlong = halfAcross * along(scene) / across(scene);
+    float toScreen = scene.bottomSide() == 0 ? 1 : -1;
+    float x = shown.x();
+    float y = shown.y() + toScreen * shown.lift();
+    float mul = Color.toFloatBits(255, 255, 255, Math.round(255 * shown.alpha()));
+    float add = Color.toFloatBits(0, 0, 0, 255);
+    float[][] corners = {{-1, -1, 0, 0}, {1, -1, 1, 0}, {-1, 1, 0, 1}, {1, 1, 1, 1}};
+    for (int i = 0; i < 4; i++) {
+      quad[6 * i] = x + toScreen * corners[i][0] * halfAcross;
+      quad[6 * i + 1] = y + toScreen * corners[i][1] * halfAlong;
+      quad[6 * i + 2] = mul;
+      quad[6 * i + 3] = add;
+      quad[6 * i + 4] = corners[i][2];
+      quad[6 * i + 5] = corners[i][3];
+    }
+    Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    batch.begin(projection);
+    batch.strip(image, 0, quad, 4);
+    batch.flush();
   }
 
   private void ground(int width, int height) {
@@ -377,6 +432,7 @@ final class SceneRenderer implements AutoCloseable {
   public void close() {
     batch.close();
     shadows.close();
+    actorPainter.close();
     shapes.dispose();
     atlases.values().forEach(Texture::dispose);
     atlases.clear();

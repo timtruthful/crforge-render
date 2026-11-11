@@ -47,6 +47,7 @@ Provenance lives in per-area files (e.g. `units.md`, `sounds.md`, `effects.md`).
 - [`hud.md`](hud.md) — the HUD's clips, health bar rows, text fields and fonts, from the asset files, and how the client drives them, from a `libg` code read of 16.402.20.
 - [`projectile-pose.md`](projectile-pose.md) — how a projectile is turned, lifted, framed and shadowed, and how a shot meets a flyer: the client's pose rule from a `libg` code read of 16.402.20, the sim's height and aim from crforge source, and the projectile table census.
 - [`audio.md`](audio.md) — the audio build: the bank walk, the decoder, each sound's rule and the game version it was read on, and the cue gate.
+- [`3d-first-actor.md`](3d-first-actor.md) — the first 3D actor: its row, prefab, ASM and remapping, the locked offline converter, clips by frame, the face, the camera's rotation order checked by aim, the offscreen route and lift, and its trace.
 - [`hiding-buildings.md`](hiding-buildings.md) — how a building that hides is drawn: the Tesla's reproduction on the committed traces, the client's frame rule from a `libg` code read of 16.402.20, the hide counter stepped again from crforge's `HideHandler`, and the bake's two columns.
 - [`w22-arena-towers.md`](w22-arena-towers.md) — W-22 step 4: the arena default and layout, the fitted camera, paint order, the towers' clips, the King and the ruins
 - [`version-rehearsal.md`](version-rehearsal.md) — W-21: the rehearsal's runs and baseline, the ledger join, the version constants, and the `16.635.` version lines read as 16.635.3.

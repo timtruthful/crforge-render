@@ -54,7 +54,7 @@ run() { # id, file, what failed, gradle args...
   "${gradle[@]}" "$@" || finding "$id" "$file" "$what (${gradle[*]} $* failed; see the gate log)"
 }
 
-for gate in renderSlice:traces/archer-duel.json renderBattle:traces/roster-battle.json rosterSweep:traces/sweep; do
+for gate in renderSlice:traces/archer-duel.json renderBattle:traces/roster-battle.json rosterSweep:traces/sweep renderActor:traces/minion-giant.json; do
   task=${gate%%:*} trace=${gate#*:}
   name=$(basename "${trace%.json}")
   run "staging-$name-$task-update" "$trace" "$task: regenerating the scene hash of $trace failed" ":harness:$task" -Pcrforge.renderOut="$out/$task" -Pcrforge.updateGolden
@@ -73,5 +73,5 @@ run staging-cues-audioReplay traces "audioReplay: the sound cues no longer match
 if [ -n "${NO_MISTAKES_FINDINGS_FILE:-}" ] && [ ${#findings[@]} -gt 0 ]; then
   printf '%s\n' "${findings[@]}" | python3 -I -c 'import json,sys; json.dump({"findings":[json.loads(l) for l in sys.stdin]}, open(sys.argv[1],"w"), indent=2)' "$NO_MISTAKES_FINDINGS_FILE"
 fi
-[ ${#findings[@]} -eq 0 ] && echo "staging validation: green; commit any changed traces/*.scenes.sha256 on staging"
+[ ${#findings[@]} -eq 0 ] && echo "staging validation: green; commit any changed traces/*.scenes.sha256 and new traces/*.cues.txt on staging"
 [ ${#findings[@]} -eq 0 ]

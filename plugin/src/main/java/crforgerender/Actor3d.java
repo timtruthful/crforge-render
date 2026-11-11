@@ -1,0 +1,230 @@
+package crforgerender;
+
+import com.badlogic.gdx.utils.JsonReader;
+import com.badlogic.gdx.utils.JsonValue;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * A 3D actor as the 3D bake wrote it (tools/bake/bake_3d.py): a skinned mesh, its skeleton, each
+ * ASM state's clip as one local pose per frame, and the actor environment's camera and light. Plain
+ * values only; posing is {@link Pose3d}'s, choosing a state and frame is {@link Actors3d}'s.
+ */
+final class Actor3d {
+
+  /** A node of the skeleton: its parent's index, or -1, and its rest translation, rotation, scale. */
+  record Node(String name, int parent, float[] t, float[] r, float[] s) {}
+
+  /**
+   * A clip baked at its own rate, one key a frame.
+   *
+   * @param nodes the nodes it moves
+   * @param trs for each of them, ten floats a frame: translation, rotation (x, y, z, w), scale
+   */
+  record Clip(int fps, int frames, int[] nodes, float[][] trs) {}
+
+  /** An ASM state: its clip, whether it loops, and its markers' frames. */
+  record State(String name, String clip, boolean loop, Map<String, Integer> markers) {}
+
+  final String name;
+
+  final int flyingHeight;
+
+  final int hitSpeedMs;
+
+  final int loadTimeMs;
+
+  final int deployTimeMs;
+
+  /** The prefab's model node: its place and scale under the prefab's root. */
+  final float[] modelPos;
+
+  final float[] modelScale;
+
+  final List<Node> nodes;
+
+  /** The skin's joints, as node indices, and their inverse bind matrices, 16 floats each. */
+  final int[] joints;
+
+  final float[] inverseBind;
+
+  final float[] positions;
+
+  final float[] normals;
+
+  final float[] uvs;
+
+  /** Four joints a vertex, as indices into {@link #joints}, and their weights. */
+  final int[] vertexJoints;
+
+  final float[] weights;
+
+  final short[] indices;
+
+  final Map<String, Clip> clips;
+
+  final Map<String, State> states;
+
+  final String defaultState;
+
+  /** AnimState slot to ASM state name (the client's remapping table). */
+  final Map<Integer, String> remap;
+
+  /** The way the model faces in its own space, on the ground: x and y, unit length. */
+  final float faceX;
+
+  final float faceY;
+
+  /** The furthest any vertex reaches from the model's vertical axis, and its height range. */
+  final float reach;
+
+  final float low;
+
+  final float high;
+
+  final float[] cameraForward;
+
+  final float[] cameraUp;
+
+  /** Which way the main light shines, and its intensity, colour and the ambient colour, 0 to 1. */
+  final float[] lightDirection;
+
+  final float lightIntensity;
+
+  final float[] lightColor;
+
+  final float[] ambient;
+
+  final String texture;
+
+  /** Whether the texture's colours are sRGB-encoded, as its KTX2 format says. */
+  final boolean textureSrgb;
+
+  private Actor3d(JsonValue root) {
+    name = root.getString("name");
+    JsonValue row = root.get("row");
+    flyingHeight = row.getInt("flyingHeight");
+    hitSpeedMs = row.getInt("hitSpeedMs");
+    loadTimeMs = row.getInt("loadTimeMs");
+    deployTimeMs = row.getInt("deployTimeMs");
+    JsonValue prefab = root.get("prefab");
+    modelPos = prefab.get("pos").asFloatArray();
+    modelScale = prefab.get("scl").asFloatArray();
+    List<Node> nodeList = new ArrayList<>();
+    for (JsonValue node : root.get("nodes")) {
+      int parent = node.getInt("parent");
+      if (parent >= nodeList.size()) {
+        throw new IllegalArgumentException("node " + node.getString("name") + " comes before its parent");
+      }
+      nodeList.add(
+          new Node(
+              node.getString("name"),
+              parent,
+              node.get("t").asFloatArray(),
+              node.get("r").asFloatArray(),
+              node.get("s").asFloatArray()));
+    }
+    nodes = List.copyOf(nodeList);
+    joints = root.get("joints").asIntArray();
+    inverseBind = root.get("inverseBind").asFloatArray();
+    JsonValue mesh = root.get("mesh");
+    positions = mesh.get("positions").asFloatArray();
+    normals = mesh.get("normals").asFloatArray();
+    uvs = mesh.get("uvs").asFloatArray();
+    vertexJoints = mesh.get("joints").asIntArray();
+    weights = mesh.get("weights").asFloatArray();
+    int[] wide = mesh.get("indices").asIntArray();
+    indices = new short[wide.length];
+    for (int i = 0; i < wide.length; i++) {
+      if (wide[i] > 0xFFFF) {
+        throw new IllegalArgumentException("a vertex index above 65535");
+      }
+      indices[i] = (short) wide[i];
+    }
+    Map<String, Clip> clipMap = new TreeMap<>();
+    for (JsonValue clip : root.get("clips")) {
+      JsonValue tracks = clip.get("nodes");
+      int[] moved = new int[tracks.size];
+      float[][] trs = new float[tracks.size][];
+      int i = 0;
+      for (JsonValue track : tracks) {
+        moved[i] = track.getInt("node");
+        trs[i] = track.get("trs").asFloatArray();
+        i++;
+      }
+      clipMap.put(clip.name, new Clip(clip.getInt("fps"), clip.getInt("frames"), moved, trs));
+    }
+    clips = Map.copyOf(clipMap);
+    JsonValue asm = root.get("asm");
+    defaultState = asm.getString("default");
+    Map<String, State> stateMap = new TreeMap<>();
+    for (JsonValue state : asm.get("states")) {
+      Map<String, Integer> markers = new TreeMap<>();
+      for (JsonValue marker : state.get("markers")) {
+        markers.put(marker.name, marker.asInt());
+      }
+      String clip = state.getString("clip");
+      if (!clips.containsKey(clip)) {
+        throw new IllegalArgumentException("state " + state.name + " names a clip not baked: " + clip);
+      }
+      stateMap.put(
+          state.name, new State(state.name, clip, state.getBoolean("loop"), Map.copyOf(markers)));
+    }
+    states = Map.copyOf(stateMap);
+    Map<Integer, String> remapMap = new TreeMap<>();
+    for (JsonValue entry : root.get("remap")) {
+      remapMap.put(Integer.parseInt(entry.name), entry.asString());
+    }
+    remap = Map.copyOf(remapMap);
+    JsonValue face = root.get("face");
+    float[] head = face.get("head").asFloatArray();
+    float[] lip = face.get("lip").asFloatArray();
+    float dx = lip[0] - head[0];
+    float dy = lip[1] - head[1];
+    float length = (float) Math.sqrt(dx * dx + dy * dy);
+    if (length == 0) {
+      throw new IllegalArgumentException("a face with no direction on the ground");
+    }
+    faceX = dx / length;
+    faceY = dy / length;
+    JsonValue bounds = root.get("bounds");
+    reach = bounds.getFloat("reach");
+    low = bounds.getFloat("low");
+    high = bounds.getFloat("high");
+    JsonValue camera = root.get("camera");
+    cameraForward = camera.get("forward").asFloatArray();
+    cameraUp = camera.get("up").asFloatArray();
+    JsonValue light = root.get("light");
+    lightDirection = light.get("direction").asFloatArray();
+    lightIntensity = light.getFloat("intensity");
+    lightColor = unit(light.get("color").asIntArray());
+    ambient = unit(light.get("ambient").asIntArray());
+    texture = root.getString("texture");
+    textureSrgb = root.get("material").getBoolean("diffuseSrgb");
+    if (positions.length % 3 != 0
+        || normals.length != positions.length
+        || uvs.length / 2 != positions.length / 3
+        || vertexJoints.length / 4 != positions.length / 3
+        || weights.length != vertexJoints.length
+        || inverseBind.length != 16 * joints.length) {
+      throw new IllegalArgumentException(name + "'s mesh arrays do not agree in length");
+    }
+    if (!states.containsKey(defaultState)) {
+      throw new IllegalArgumentException(name + "'s default state is not baked");
+    }
+  }
+
+  static Actor3d parse(String json) {
+    return new Actor3d(new JsonReader().parse(json));
+  }
+
+  int vertexCount() {
+    return positions.length / 3;
+  }
+
+  private static float[] unit(int[] rgb) {
+    return new float[] {rgb[0] / 255f, rgb[1] / 255f, rgb[2] / 255f};
+  }
+}

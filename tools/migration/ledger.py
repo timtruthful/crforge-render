@@ -38,6 +38,7 @@ LOCKS = {
     "hud": "tools/bake/hud.lock.json",
     "effects": "tools/bake/effects.lock.json",
     "audio": "tools/audio/audio.lock.json",
+    "3d": "tools/bake/3d.lock.json",
 }
 PROVENANCE = "docs/provenance"
 # Extensions of the package's files, so that a bare name in prose is read as a file.

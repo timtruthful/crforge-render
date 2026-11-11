@@ -1,0 +1,5 @@
+# The 3D bake's converter, gltf-combiner (GPL-3.0), runs as its own process and imports these. Pinned
+# so that its output is the same bytes: on this package it is identical under numpy 2.2.5 and 2.3.4.
+flatbuffers==25.2.10
+numpy==2.3.4
+orjson==3.11.4

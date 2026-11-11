@@ -1,0 +1,798 @@
+#!/usr/bin/env python3
+"""Bakes the 3D actors the renderer draws from the raw game package: today one, MinionGiant.
+
+Reads split_3.apk out of the XAPK into a work file, as the roster's bake does, and never runs
+anything from it. For each actor it walks the game's own data (docs/findings/3d-pipeline.md and
+docs/findings/3d-first-actor.md):
+
+  csv_logic row            PrefabAsset
+  assets.scdb prefab       the model node's place and scale, its model and its ASM
+  assets.scdb ASM          the states, their clips, Loop, blend times and event frames
+  sc3d .glb (FLA2 + BIN)   the skinned mesh, skeleton and each clip's keyframes
+  .ktx (KTX2, ASTC)        the diffuse texture the model's material names
+  client_globals           the actor environment (camera and light) and the AnimState remapping
+
+The game's .glb files keep their structure in an `FLA2` FlatBuffer chunk that standard glTF readers
+do not read. gltf-combiner (danila-schelkov, GPL-3.0) turns a model and a clip into a standard glTF
+2.0 file. It is fetched at a pinned commit, checked against the lock's sha256, and run as its own
+Python process in the work folder: this bake never imports it, nothing links it, and neither it nor
+its source is in this repository or in the plugin's jar. Everything after that is read here from the
+standard glTF it writes.
+
+Writes under <out>:
+
+  3d/<actor>.json   mesh, skeleton, each ASM state's clip as one local pose per frame, the camera,
+                    the light and where each value came from
+  3d/<actor>_diffuse.png
+  3d-manifest.json  versions, every source's hash, every output's hash, and what was not baked
+
+The output is deterministic: the same package gives the same bytes. The source hashes and the
+converter's archive must equal the lock's, or the bake is refused.
+
+Usage: bake_3d.py --xapk <file> --out <dir> --work <dir> --lock <file> [--write-lock]
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+import shutil
+import sqlite3
+import struct
+import subprocess
+import sys
+import tarfile
+import urllib.request
+import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import texture2ddecoder
+from PIL import Image
+
+from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sha, unpack, write_json
+
+# The actors this bake draws. One, end to end (docs/findings/3d-first-actor.md, "Why MinionGiant").
+ACTORS = ("MinionGiant",)
+
+GLOBALS = "assets/csv_client/client_globals.csv"
+SCDB = "assets/assets.scdb"
+ENV_GLOBAL = "VANILLA_3D_ACTOR_ENV"
+REMAP_GLOBAL = "VANILLA_3D_ACTOR_ANIMATION_REMAPPING"
+
+# Prefab components, by the objectType the census in docs/provenance/3d-pipeline.md read.
+MODEL_COMPONENT = 5001
+ASM_COMPONENT = 5003
+LIGHT_COMPONENT = 5007
+CAMERA_COMPONENT = 5011
+
+# KTX2 (Khronos KTX 2.0 specification, section 3): identifier, then nine uint32 fields, then the
+# index, then one (offset, length, uncompressed length) triple of uint64 per level.
+KTX2_IDENTIFIER = b"\xabKTX 20\xbb\r\n\x1a\n"
+# vkFormat to ASTC block size (Vulkan VkFormat): 157 to 184 run 4x4 to 12x12, UNORM then SRGB.
+ASTC_FORMATS = {
+    157: (4, 4), 158: (4, 4), 159: (5, 4), 160: (5, 4), 161: (5, 5), 162: (5, 5), 163: (6, 5), 164: (6, 5),
+    165: (6, 6), 166: (6, 6), 167: (8, 5), 168: (8, 5), 169: (8, 6), 170: (8, 6), 171: (8, 8), 172: (8, 8),
+}
+
+GLB_MAGIC = b"glTF"
+CHUNK_JSON = b"JSON"
+CHUNK_BIN = b"BIN\x00"
+COMPONENT = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
+WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+# glTF 2.0, "Animations": normalized integers map to [-1, 1] or [0, 1].
+NORMALIZER = {5120: 127.0, 5121: 255.0, 5122: 32767.0, 5123: 65535.0}
+
+DECIMALS = 6
+# A clip's keyframes are on its frames when each time is within this of k / fps.
+FRAME_TOLERANCE = 1e-4
+# Nodes the face is read from: the head joint and the joint of the upper lip's middle.
+HEAD_NODE = "head_s"
+LIP_NODE = "uplip_a_s"
+CONVERTER_TIMEOUT = 300
+
+
+# --- Pure readers: no package, no files ------------------------------------------------------------
+
+
+def read_glb(data):
+    """A binary glTF's JSON and BIN chunks (glTF 2.0, "GLB File Format Specification")."""
+    magic, version, length = struct.unpack_from("<4sII", data, 0)
+    if magic != GLB_MAGIC or version != 2:
+        raise Refused("not a glTF 2.0 binary")
+    at, chunks = 12, {}
+    while at < min(length, len(data)):
+        size, kind = struct.unpack_from("<I4s", data, at)
+        chunks[kind] = data[at + 8 : at + 8 + size]
+        at += 8 + size
+    if CHUNK_JSON not in chunks:
+        raise Refused("a glTF binary with no JSON chunk")
+    return json.loads(chunks[CHUNK_JSON]), chunks.get(CHUNK_BIN, b"")
+
+
+def accessor(gltf, binary, index):
+    """An accessor's elements as tuples of floats, normalized integers mapped as glTF says."""
+    spec = gltf["accessors"][index]
+    view = gltf["bufferViews"][spec["bufferView"]]
+    kind = COMPONENT[spec["componentType"]]
+    width = WIDTH[spec["type"]]
+    size = struct.calcsize("<" + kind)
+    stride = view.get("byteStride") or width * size
+    start = view.get("byteOffset", 0) + spec.get("byteOffset", 0)
+    scale = NORMALIZER.get(spec["componentType"]) if spec.get("normalized") else None
+    out = []
+    for element in range(spec["count"]):
+        values = struct.unpack_from("<%d%s" % (width, kind), binary, start + element * stride)
+        if scale is not None:
+            values = tuple(max(-1.0, v / scale) for v in values)
+        out.append(values)
+    return out
+
+
+def rounded(value):
+    value = round(float(value), DECIMALS)
+    return 0.0 if value == 0 else value
+
+
+def normalized(quaternion):
+    """A quaternion at unit length. Scaling one by a positive number leaves its rotation unchanged,
+    so this is exact: the converter writes constant rotation tracks as raw int16 values, 32,767 times
+    too long (docs/findings/3d-first-actor.md, "Clips")."""
+    length = math.sqrt(sum(v * v for v in quaternion))
+    if length == 0:
+        raise Refused("a zero rotation")
+    return tuple(v / length for v in quaternion)
+
+
+def ktx2_level0(data):
+    """A KTX2 texture's vkFormat, size and level 0 bytes; refuses supercompression."""
+    if data[:12] != KTX2_IDENTIFIER:
+        raise Refused("not a KTX2 file")
+    vk_format, _, width, height, depth, layers, faces, levels, scheme = struct.unpack_from("<9I", data, 12)
+    if scheme != 0:
+        raise Refused("KTX2 supercompression %d" % scheme)
+    if depth > 1 or layers > 1 or faces != 1:
+        raise Refused("a KTX2 texture that is not one 2D image")
+    offset, length, _ = struct.unpack_from("<QQQ", data, 80)
+    return vk_format, width, height, data[offset : offset + length]
+
+
+def decode_ktx2(data):
+    """Level 0 of an ASTC KTX2 texture as RGBA, and whether its format is sRGB."""
+    vk_format, width, height, payload = ktx2_level0(data)
+    block = ASTC_FORMATS.get(vk_format)
+    if block is None:
+        raise Refused("vkFormat %d is not ASTC" % vk_format)
+    blocks = -(-width // block[0]) * -(-height // block[1])
+    if len(payload) != blocks * 16:
+        raise Refused("vkFormat %d: %d bytes, %d expected" % (vk_format, len(payload), blocks * 16))
+    raw = texture2ddecoder.decode_astc(payload, width, height, block[0], block[1])
+    image = Image.frombuffer("RGBA", (width, height), raw, "raw", "BGRA", 0, 1).copy()
+    return image, vk_format % 2 == 0
+
+
+def asset_name(reference):
+    """An scdb reference's path, without the " | uuid" after it."""
+    return reference.split("|")[0].strip()
+
+
+def prefab_parts(prefab):
+    """The model node's transform, model and ASM, from a battle prefab's node tree."""
+    found = []
+
+    def walk(node):
+        components = {c.get("objectType"): c for c in node.get("components", [])}
+        if MODEL_COMPONENT in components:
+            found.append(
+                {
+                    "node": node.get("name"),
+                    "pos": [rounded(v) for v in node.get("pos", [0, 0, 0])],
+                    "rot": [rounded(v) for v in node.get("rot", [0, 0, 0])],
+                    "scl": [rounded(v) for v in node.get("scl", [1, 1, 1])],
+                    "model": asset_name(components[MODEL_COMPONENT]["Model"]),
+                    "asm": asset_name(components[ASM_COMPONENT]["AsmAsset"]) if ASM_COMPONENT in components else None,
+                }
+            )
+        for child in node.get("children", []):
+            walk(child)
+
+    root = prefab["data"]
+    if any(v != 0 for v in root.get("pos", [0, 0, 0]) + root.get("rot", [0, 0, 0])) or root.get("scl", [1, 1, 1]) != [1, 1, 1]:
+        raise Refused("a prefab root that is not at the origin")
+    walk(root)
+    if len(found) != 1:
+        raise Refused("%d model nodes in a prefab, one expected" % len(found))
+    part = found[0]
+    if part["rot"] != [0.0, 0.0, 0.0]:
+        raise Refused("a turned model node")
+    if part["asm"] is None:
+        raise Refused("a model with no ASM")
+    return part
+
+
+def asm_states(asm, remapping):
+    """The ASM's states the battle can reach through the remapping, by name.
+
+    Only `AnimClip` states are baked; a reachable state of any other type is refused, so that no
+    state is shown as another (docs/findings/3d-first-actor.md, "The ASM")."""
+    reachable = {entry["AsmStateName"] for entry in remapping["AnimationStates"]}
+    states = {}
+    for state in asm["States"]:
+        name = state["Name"]
+        if name not in reachable and name != asm.get("DefaultState"):
+            continue
+        if state["Type"] != "AnimClip":
+            raise Refused("ASM state %s is a %s" % (name, state["Type"]))
+        markers, unbaked = {}, []
+        for event in state.get("Events", []):
+            if event["Event"] == "Marker":
+                markers[event["Name"]] = event["Frame"]
+            else:
+                unbaked.append(event["Event"])
+        states[name] = {
+            "clip": asset_name(state["Animation"]),
+            "loop": bool(state.get("Loop", False)),
+            "transInS": rounded(state.get("TransInTime", 0)),
+            "transOutS": rounded(state.get("TransOutTime", 0)),
+            "baseSpeed": rounded(state.get("BaseSpeed", 1)),
+            "markers": dict(sorted(markers.items())),
+            "unbakedEvents": sorted(set(unbaked)),
+        }
+    if asm.get("DefaultState") not in states:
+        raise Refused("the ASM's default state is not baked")
+    return states
+
+
+def remap_table(remapping):
+    """AnimState slot to ASM state name. The entry with no AnimState is slot 0."""
+    return {str(entry.get("AnimState", 0)): entry["AsmStateName"] for entry in remapping["AnimationStates"]}
+
+
+def euler_matrix(degrees):
+    """Rotation by x, y and z degrees as R = Rx * Ry * Rz, a 3x3 row-major list: z is applied first.
+
+    The engine's order is not read from code. This one is chosen because it is the one under which
+    the actor environment's camera, at its node's place, looks straight at the actor's origin, and
+    its main light points down (docs/findings/3d-first-actor.md, "Camera and light"); the bake
+    refuses an environment for which that no longer holds."""
+    x, y, z = (math.radians(v) for v in degrees)
+    cx, sx, cy, sy, cz, sz = math.cos(x), math.sin(x), math.cos(y), math.sin(y), math.cos(z), math.sin(z)
+    rx = [[1, 0, 0], [0, cx, -sx], [0, sx, cx]]
+    ry = [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]
+    rz = [[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]
+    return mat3(rx, mat3(ry, rz))
+
+
+def apply3(m, v):
+    return [sum(m[i][k] * v[k] for k in range(3)) for i in range(3)]
+
+
+# A camera or light node looks along its +y and has +z up, in the prefab's z-up space (Believed,
+# with euler_matrix's order).
+FORWARD = (0, 1, 0)
+UP = (0, 0, 1)
+# How far from the origin the camera may aim, in model units, and the light's least downward slope.
+AIM_TOLERANCE = 0.01
+
+
+def mat3(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+
+# --- Skeleton math, for the face direction and bounds ----------------------------------------------
+
+
+def trs_matrix(t, r, s):
+    """A column-major 4x4 matrix from translation, unit quaternion (x, y, z, w) and scale."""
+    x, y, z, w = r
+    m = [
+        1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
+        2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
+        2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0,
+        t[0], t[1], t[2], 1,
+    ]
+    for column in range(3):
+        for row in range(3):
+            m[column * 4 + row] *= s[column]
+    return m
+
+
+def mat4(a, b):
+    """a times b, both column-major."""
+    return [sum(a[k * 4 + row] * b[column * 4 + k] for k in range(4)) for column in range(4) for row in range(4)]
+
+
+def apply4(m, p):
+    return [m[row] * p[0] + m[4 + row] * p[1] + m[8 + row] * p[2] + m[12 + row] for row in range(3)]
+
+
+def world_matrices(nodes, local):
+    """Each node's matrix in the model's space; parents come before children."""
+    world = []
+    for index, node in enumerate(nodes):
+        matrix = trs_matrix(*local[index])
+        world.append(matrix if node["parent"] < 0 else mat4(world[node["parent"]], matrix))
+    return world
+
+
+# --- The model and its clips, from the converter's standard glTF ----------------------------------
+
+
+def ordered_nodes(gltf):
+    """The nodes in an order with each parent before its children, and the old index of each."""
+    parent = {}
+    for index, node in enumerate(gltf["nodes"]):
+        for child in node.get("children", []):
+            parent[child] = index
+    order, seen = [], set()
+
+    def visit(index):
+        if index in seen:
+            return
+        if index in parent:
+            visit(parent[index])
+        seen.add(index)
+        order.append(index)
+
+    for index in range(len(gltf["nodes"])):
+        visit(index)
+    return order, parent
+
+
+def rest_pose(node):
+    return (
+        tuple(node.get("translation", (0.0, 0.0, 0.0))),
+        normalized(node.get("rotation", (0.0, 0.0, 0.0, 1.0))),
+        tuple(node.get("scale", (1.0, 1.0, 1.0))),
+    )
+
+
+def read_model(gltf, binary):
+    """The skinned mesh, nodes and skin of a converted model."""
+    meshes = [(index, node) for index, node in enumerate(gltf["nodes"]) if "mesh" in node]
+    if len(gltf.get("meshes", [])) != 1 or len(meshes) != 1 or len(gltf.get("skins", [])) != 1:
+        raise Refused("one skinned mesh is expected")
+    primitives = gltf["meshes"][0]["primitives"]
+    if len(primitives) != 1 or primitives[0].get("mode", 4) != 4:
+        raise Refused("one triangle list is expected")
+    attributes = primitives[0]["attributes"]
+    for needed in ("POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0"):
+        if needed not in attributes:
+            raise Refused("the mesh has no %s" % needed)
+    order, parent = ordered_nodes(gltf)
+    new_index = {old: new for new, old in enumerate(order)}
+    nodes = []
+    for old in order:
+        node = gltf["nodes"][old]
+        t, r, s = rest_pose(node)
+        nodes.append(
+            {
+                "name": node.get("name", ""),
+                "parent": new_index[parent[old]] if old in parent else -1,
+                "t": [rounded(v) for v in t],
+                "r": [rounded(v) for v in r],
+                "s": [rounded(v) for v in s],
+            }
+        )
+    skin = gltf["skins"][0]
+    joints = [new_index[j] for j in skin["joints"]]
+    inverse = [rounded(v) for m in accessor(gltf, binary, skin["inverseBindMatrices"]) for v in m]
+    weights = accessor(gltf, binary, attributes["WEIGHTS_0"])
+    mesh = {
+        "positions": [rounded(v) for p in accessor(gltf, binary, attributes["POSITION"]) for v in p],
+        "normals": [rounded(v) for p in accessor(gltf, binary, attributes["NORMAL"]) for v in p],
+        "uvs": [rounded(v) for p in accessor(gltf, binary, attributes["TEXCOORD_0"]) for v in p],
+        "joints": [int(v) for p in accessor(gltf, binary, attributes["JOINTS_0"]) for v in p],
+        "weights": [rounded(v) for p in weights for v in p],
+        "indices": [int(i[0]) for i in accessor(gltf, binary, primitives[0]["indices"])],
+    }
+    if any(j >= len(joints) for j in mesh["joints"]):
+        raise Refused("a vertex names a joint the skin lacks")
+    if any(abs(sum(w) - 1) > 0.01 for w in weights):
+        raise Refused("vertex weights that do not sum to 1")
+    material = gltf.get("materials", [{}])[primitives[0].get("material", 0)]
+    return {"nodes": nodes, "joints": joints, "inverseBind": inverse, "mesh": mesh}, material, new_index
+
+
+def read_clip(gltf, binary, new_index, nodes, model_names):
+    """A converted clip as one local pose per frame, for each node a channel moves.
+
+    Keyframes must sit on the clip's frames at 30 fps, as every sampled clip does
+    (docs/findings/3d-pipeline.md, W-13 note), so no frame between keys is made up."""
+    animations = gltf.get("animations", [])
+    if not animations:
+        raise Refused("a clip with no animation")
+    # The converter repeats the clip's one animation; any two that differ are refused.
+    if any(a != animations[0] for a in animations[1:]):
+        raise Refused("a clip with two different animations")
+    names = [node.get("name", "") for node in gltf["nodes"]]
+    if names != model_names:
+        raise Refused("a clip whose nodes are not its model's")
+    animation = animations[0]
+    fps = 30
+    tracks, frames = {}, None
+    for channel in animation["channels"]:
+        sampler = animation["samplers"][channel["sampler"]]
+        if sampler.get("interpolation", "LINEAR") != "LINEAR":
+            raise Refused("a %s sampler" % sampler["interpolation"])
+        times = [t[0] for t in accessor(gltf, binary, sampler["input"])]
+        values = accessor(gltf, binary, sampler["output"])
+        for k, time in enumerate(times):
+            if abs(time * fps - k) > FRAME_TOLERANCE * fps:
+                raise Refused("a keyframe off the clip's frames: %s at %s" % (k, time))
+        if frames is None:
+            frames = len(times)
+        elif frames != len(times):
+            raise Refused("channels of one clip with different lengths")
+        path = channel["target"]["path"]
+        if path not in ("translation", "rotation", "scale"):
+            raise Refused("a %s channel" % path)
+        node = new_index[channel["target"]["node"]]
+        tracks.setdefault(node, {})[path] = [normalized(v) if path == "rotation" else v for v in values]
+    poses = []
+    for node in sorted(tracks):
+        rest = nodes[node]
+        track = tracks[node]
+        flat = []
+        for frame in range(frames):
+            t = track.get("translation", [rest["t"]] * frames)[frame]
+            r = track.get("rotation", [rest["r"]] * frames)[frame]
+            s = track.get("scale", [rest["s"]] * frames)[frame]
+            flat.extend(rounded(v) for v in (*t, *r, *s))
+        poses.append({"node": node, "trs": flat})
+    return {"fps": fps, "frames": frames, "nodes": poses}
+
+
+def pose_at(model, clip, frame):
+    """Every node's local transform at a clip's frame."""
+    local = [(n["t"], n["r"], n["s"]) for n in model["nodes"]]
+    for track in clip["nodes"]:
+        v = track["trs"][frame * 10 : frame * 10 + 10]
+        local[track["node"]] = (v[0:3], v[3:7], v[7:10])
+    return local
+
+
+def face_direction(model, clip):
+    """The way the model faces in its own space, on the ground plane: from the head joint to the
+    upper lip's, in the default state's first frame. Believed: the mouth is on the front of the
+    face (docs/findings/3d-first-actor.md, "Facing")."""
+    names = [n["name"] for n in model["nodes"]]
+    for needed in (HEAD_NODE, LIP_NODE):
+        if needed not in names:
+            raise Refused("no %s node to read the face from" % needed)
+    world = world_matrices(model["nodes"], pose_at(model, clip, 0))
+    head = apply4(world[names.index(HEAD_NODE)], (0, 0, 0))
+    lip = apply4(world[names.index(LIP_NODE)], (0, 0, 0))
+    return head, lip
+
+
+def skinned_bounds(model, clips):
+    """The largest distance of any skinned vertex from the model's vertical axis, and its height
+    range, over every frame of every clip: the box an offscreen image must hold."""
+    positions = model["mesh"]["positions"]
+    joints, weights = model["mesh"]["joints"], model["mesh"]["weights"]
+    reach, low, high = 0.0, float("inf"), float("-inf")
+    for clip in clips:
+        for frame in range(clip["frames"]):
+            world = world_matrices(model["nodes"], pose_at(model, clip, frame))
+            skin = [
+                mat4(world[node], model["inverseBind"][16 * j : 16 * j + 16]) for j, node in enumerate(model["joints"])
+            ]
+            for v in range(len(positions) // 3):
+                p = positions[3 * v : 3 * v + 3]
+                out = [0.0, 0.0, 0.0]
+                for k in range(4):
+                    w = weights[4 * v + k]
+                    if w:
+                        q = apply4(skin[joints[4 * v + k]], p)
+                        out = [out[i] + w * q[i] for i in range(3)]
+                reach = max(reach, math.hypot(out[0], out[1]))
+                low, high = min(low, out[2]), max(high, out[2])
+    return reach, low, high
+
+
+# --- The package -----------------------------------------------------------------------------------
+
+
+def globals_table(data):
+    """client_globals.csv's string and number cells by name: the first non-empty one after the name."""
+    out = {}
+    for line in unpack(data).decode("utf-8", "replace").splitlines():
+        cells = line.split(",")
+        values = [c for c in cells[1:] if c.strip()]
+        if cells and values:
+            out[cells[0]] = values[0]
+    return out
+
+
+def get_converter(lock, work):
+    """gltf-combiner's source at its pinned commit, fetched once and checked against the lock."""
+    entry = lock["converter"]
+    folder = os.path.join(work, "gltf-combiner-" + entry["commit"])
+    source = os.path.join(folder, "src")
+    if not os.path.isdir(source):
+        os.makedirs(work, exist_ok=True)
+        archive = folder + ".tar.gz"
+        if not os.path.exists(archive):
+            with urllib.request.urlopen(entry["url"], timeout=120) as response, open(archive + ".tmp", "wb") as out:
+                shutil.copyfileobj(response, out)
+            os.replace(archive + ".tmp", archive)
+        with open(archive, "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        if digest != entry["sha256"]:
+            os.remove(archive)
+            raise Refused(
+                "the converter downloaded from %s did not match the lock (sha256 %s, the lock says %s): it was "
+                "removed, and the next bake downloads it again" % (entry["url"], digest, entry["sha256"])
+            )
+        staging = folder + ".tmp"
+        shutil.rmtree(staging, ignore_errors=True)
+        with tarfile.open(archive) as tar:
+            tar.extractall(staging, filter="data")
+        os.replace(os.path.join(staging, os.listdir(staging)[0]), folder)
+        shutil.rmtree(staging, ignore_errors=True)
+    return source
+
+
+# Run as its own process, with the converter's source on its path and nothing of this bake's.
+CONVERT = (
+    "import sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "from gltf_combiner import build_combined_gltf\n"
+    "build_combined_gltf(sys.argv[2], sys.argv[3], fix_texcoords=False).write(sys.argv[4])\n"
+)
+
+
+def check_converter_python(python):
+    """Refuses, saying what to install, when the converter's Python lacks the modules it imports."""
+    done = subprocess.run(
+        [python, "-I", "-c", "import flatbuffers, numpy, orjson"], capture_output=True, timeout=CONVERTER_TIMEOUT
+    )
+    if done.returncode != 0:
+        raise Refused(
+            "%s cannot import the converter's modules: install them with %s -m pip install -r "
+            "tools/bake/requirements-3d.txt, or name another Python with -Pcrforge.python" % (python, python)
+        )
+
+
+def convert(python, source, model_file, clip_file, out_file):
+    """A model and a clip as one standard glTF, by gltf-combiner in a separate process. Its texture
+    coordinate rewrite is off: it overflows on this model, and the coordinates read as glTF's
+    normalized int16 already lie in [0, 1] (docs/findings/3d-first-actor.md, "Converter")."""
+    done = subprocess.run(
+        [python, "-I", "-c", CONVERT, source, model_file, clip_file, out_file],
+        capture_output=True,
+        timeout=CONVERTER_TIMEOUT,
+        cwd=os.path.dirname(out_file),
+    )
+    if done.returncode != 0:
+        raise Refused("the converter failed on %s: %s" % (os.path.basename(clip_file), done.stderr[-400:]))
+    with open(out_file, "rb") as f:
+        return f.read()
+
+
+def bake(args):
+    os.makedirs(args.out, exist_ok=True)
+    os.makedirs(args.work, exist_ok=True)
+    apk_path = os.path.join(args.work, INNER_APK)
+    with zipfile.ZipFile(args.xapk) as package:
+        size = package.getinfo(INNER_APK).file_size
+        if not os.path.exists(apk_path) or os.path.getsize(apk_path) != size:
+            with package.open(INNER_APK) as source, open(apk_path, "wb") as target:
+                shutil.copyfileobj(source, target, 1 << 20)
+    with zipfile.ZipFile(apk_path) as apk:
+        run_bake(args, apk)
+
+
+def run_bake(args, apk):
+    sources = {}
+
+    def read(path):
+        data = apk.read(path)
+        sources[path] = short_sha(data)
+        return data
+
+    with open(args.lock, encoding="utf-8") as lock_file:
+        lock = json.load(lock_file)
+    rows = Rows(apk)
+    table = globals_table(read(GLOBALS))
+    scdb_path = os.path.join(args.work, "assets.scdb")
+    scdb_bytes = read(SCDB)
+    with open(scdb_path + ".tmp", "wb") as out:
+        out.write(scdb_bytes)
+    os.replace(scdb_path + ".tmp", scdb_path)
+    scdb = sqlite3.connect("file:%s?mode=ro" % scdb_path, uri=True)
+
+    def scene(path):
+        found = scdb.execute("select data from asset where path = ?", (path,)).fetchone()
+        if found is None or found[0] is None:
+            raise Refused("no scene %s in assets.scdb" % path)
+        return json.loads(found[0])
+
+    def file_of(path):
+        found = scdb.execute("select extref from asset where path = ?", (path,)).fetchone()
+        if found is None or not found[0]:
+            raise Refused("no file for %s in assets.scdb" % path)
+        return "assets/" + found[0]
+
+    env_path, remap_path = table.get(ENV_GLOBAL), table.get(REMAP_GLOBAL)
+    if not env_path or not remap_path:
+        raise Refused("client_globals names no actor environment or remapping")
+    env = scene(env_path)
+    remapping = scene(remap_path)
+    camera, light = environment(env)
+
+    converter = get_converter(lock, args.work)
+    check_converter_python(args.python)
+    convert_dir = os.path.join(args.work, "3d-convert")
+    shutil.rmtree(convert_dir, ignore_errors=True)
+    os.makedirs(convert_dir)
+
+    baked, gaps = [], []
+    for name in ACTORS:
+        row = rows.merged(("CHARACTER", name))
+        if not row.get("PrefabAsset"):
+            raise Refused("%s has no PrefabAsset" % name)
+        prefab_path = row["PrefabAsset"]
+        part = prefab_parts(scene(prefab_path))
+        asm = scene(part["asm"])
+        states = asm_states(asm, remapping)
+        model_file = os.path.join(convert_dir, name + "_geo.glb")
+        with open(model_file, "wb") as out:
+            out.write(read(file_of(part["model"])))
+        model = material = new_index = model_names = None
+        clips = {}
+        for state in sorted(states):
+            clip_path = states[state]["clip"]
+            if clip_path in clips:
+                continue
+            clip_file = os.path.join(convert_dir, "%s_%d.glb" % (name, len(clips)))
+            with open(clip_file, "wb") as out:
+                out.write(read(file_of(clip_path)))
+            gltf, binary = read_glb(convert(args.python, converter, model_file, clip_file, clip_file + ".gltf.glb"))
+            if model is None:
+                model, material, new_index = read_model(gltf, binary)
+                model_names = [node.get("name", "") for node in gltf["nodes"]]
+            clips[clip_path] = read_clip(gltf, binary, new_index, model["nodes"], model_names)
+        shader = material.get("extensions", {}).get("SC_shader", {})
+        textures = shader.get("variables", {}).get("textures", {})
+        if "diffuseTex" not in textures:
+            raise Refused("%s's material names no diffuse texture" % name)
+        image, srgb = decode_ktx2(read("assets/" + textures["diffuseTex"].split("#")[0]))
+        for slot in sorted(textures):
+            if slot != "diffuseTex":
+                gaps.append({"actor": name, "texture": slot, "why": "not drawn: the shading is approximated"})
+        for state in sorted(states):
+            for event in states[state]["unbakedEvents"]:
+                gaps.append({"actor": name, "state": state, "event": event, "why": "not drawn or played from the ASM"})
+        default_clip = clips[states[asm["DefaultState"]]["clip"]]
+        head, lip = face_direction(model, default_clip)
+        reach, low, high = skinned_bounds(model, list(clips.values()))
+        actor = {
+            "name": name,
+            "row": {
+                "prefab": prefab_path,
+                "flyingHeight": int(number(row, "FlyingHeight")),
+                "hitSpeedMs": int(number(row, "HitSpeed")),
+                "loadTimeMs": int(number(row, "LoadTime")),
+                "deployTimeMs": int(number(row, "DeployTime")),
+            },
+            "prefab": part,
+            "material": {
+                "shader": shader.get("shader"),
+                "diffuse": textures["diffuseTex"].split("#")[0],
+                "diffuseSrgb": srgb,
+            },
+            "asm": {"default": asm["DefaultState"], "states": states},
+            "remap": remap_table(remapping),
+            "clips": {path: clips[path] for path in sorted(clips)},
+            "face": {"from": HEAD_NODE, "to": LIP_NODE, "head": [rounded(v) for v in head], "lip": [rounded(v) for v in lip]},
+            "bounds": {"reach": rounded(reach), "low": rounded(low), "high": rounded(high)},
+            "camera": camera,
+            "light": light,
+            **model,
+        }
+        baked.append((name, actor, image))
+
+    sources.update(rows.read_files)
+    if args.write_lock:
+        lock = dict(lock, sources=dict(sorted(sources.items())), dataVersion=DATA_VERSION)
+        write_json(args.lock, lock, compact=False)
+    if sources != lock.get("sources"):
+        changed = sorted(k for k in set(sources) | set(lock.get("sources", {})) if sources.get(k) != lock["sources"].get(k))
+        raise Refused("sources are not the lock's: %s" % changed[:12])
+
+    out_dir = os.path.join(args.out, "3d")
+    os.makedirs(out_dir, exist_ok=True)
+    outputs = {}
+    for name, actor, image in baked:
+        texture = "%s_diffuse.png" % name
+        actor["texture"] = texture
+        image.save(os.path.join(out_dir, texture), optimize=False)
+        write_json(os.path.join(out_dir, name + ".json"), actor, compact=True)
+        for relative in (texture, name + ".json"):
+            with open(os.path.join(out_dir, relative), "rb") as written:
+                outputs["3d/" + relative] = short_sha(written.read())
+    write_json(
+        os.path.join(args.out, "3d-manifest.json"),
+        {
+            "dataVersion": DATA_VERSION,
+            "actors": list(ACTORS),
+            "converter": lock["converter"],
+            "gaps": gaps,
+            "sources": dict(sorted(sources.items())),
+            "outputs": dict(sorted(outputs.items())),
+        },
+        compact=False,
+    )
+
+
+def environment(env):
+    """The actor environment's orthographic camera and main light, in the prefab's z-up space."""
+    cameras, lights = [], []
+
+    def walk(node, matrix, position):
+        local = euler_matrix(node.get("rot", [0, 0, 0]))
+        placed = [p + q for p, q in zip(position, apply3(matrix, node.get("pos", [0, 0, 0])))]
+        turned = mat3(matrix, local)
+        for component in node.get("components", []):
+            if component.get("objectType") == CAMERA_COMPONENT:
+                cameras.append((node, component, turned, placed))
+            if component.get("objectType") == LIGHT_COMPONENT and component.get("MainLight"):
+                lights.append((node, component, turned))
+        for child in node.get("children", []):
+            walk(child, turned, placed)
+
+    root = env["data"]
+    walk(root, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [0, 0, 0])
+    if len(cameras) != 1 or not cameras[0][1].get("IsOrtho"):
+        raise Refused("the actor environment has %d cameras, one orthographic expected" % len(cameras))
+    if len(lights) != 1:
+        raise Refused("the actor environment has %d main lights, one expected" % len(lights))
+    node, component, turned, placed = cameras[0]
+    forward, up = apply3(turned, FORWARD), apply3(turned, UP)
+    distance = sum(p * p for p in placed) ** 0.5
+    aim = [p + distance * f for p, f in zip(placed, forward)]
+    if distance == 0 or max(abs(v) for v in aim) > AIM_TOLERANCE:
+        raise Refused("the environment camera does not look at the actor's origin: %s" % aim)
+    camera = {
+        "node": node.get("name"),
+        "orthoWidth": rounded(component.get("OrthoWidth", 0)),
+        "orthoHeight": rounded(component.get("OrthoHeight", 0)),
+        "position": [rounded(v) for v in placed],
+        "forward": [rounded(v) for v in forward],
+        "up": [rounded(v) for v in up],
+        "tiltDegrees": rounded(math.degrees(math.acos(min(1.0, -forward[2])))),
+    }
+    node, component, turned = lights[0]
+    direction = apply3(turned, FORWARD)
+    if direction[2] > -AIM_TOLERANCE:
+        raise Refused("the environment's main light does not point down: %s" % direction)
+    light = {
+        "node": node.get("name"),
+        "rot": [rounded(v) for v in node.get("rot", [0, 0, 0])],
+        "direction": [rounded(v) for v in direction],
+        "intensity": rounded(component.get("Intensity", 1)),
+        "color": [component["Color"][c] for c in "rgb"],
+        "ambient": [component["Ambient"][c] for c in "rgb"],
+    }
+    return camera, light
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--xapk", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--work", required=True, help="where the inner package is unpacked; not output")
+    parser.add_argument("--lock", required=True)
+    parser.add_argument("--python", default=sys.executable, help="the Python that runs the converter")
+    parser.add_argument("--write-lock", action="store_true")
+    args = parser.parse_args()
+    try:
+        bake(args)
+    except Refused as refused:
+        sys.exit("refused: %s" % refused)
+
+
+if __name__ == "__main__":
+    main()

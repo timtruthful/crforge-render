@@ -119,7 +119,8 @@ public final class AudioReplay {
     last[0] = session.tick();
   }
 
-  private static void hold(Path logFile, CueLog log, boolean update) throws IOException {
+  private static void hold(Path logFile, CueLog log, boolean update)
+      throws IOException {
     if (update) {
       Files.writeString(logFile, log.text());
     } else if (!Files.exists(logFile) || !Files.readString(logFile).equals(log.text())) {

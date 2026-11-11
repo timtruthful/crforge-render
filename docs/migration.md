@@ -16,11 +16,12 @@ The version under work is data **16.635.3** (content sha `dae6c6cc…`), from
 
 | Input | Pinned by | Checked by |
 |---|---|---|
-| The raw package's files that each bake reads | `sources` in [`tools/bake/roster.lock.json`](../tools/bake/roster.lock.json) (620 files), [`hud.lock.json`](../tools/bake/hud.lock.json) (367), [`effects.lock.json`](../tools/bake/effects.lock.json) (400): the first 16 hex digits of each file's SHA-256. [`tools/audio/audio.lock.json`](../tools/audio/audio.lock.json) (222): SHA-1 | Each bake, before it writes anything. Another package is refused, naming the files that differ |
+| The raw package's files that each bake reads | `sources` in [`tools/bake/roster.lock.json`](../tools/bake/roster.lock.json) (620 files), [`hud.lock.json`](../tools/bake/hud.lock.json) (367), [`effects.lock.json`](../tools/bake/effects.lock.json) (400), [`3d.lock.json`](../tools/bake/3d.lock.json) (316): the first 16 hex digits of each file's SHA-256. [`tools/audio/audio.lock.json`](../tools/audio/audio.lock.json) (222): SHA-1 | Each bake, before it writes anything. Another package is refused, naming the files that differ |
 | The 2D forms | `formCounts` in `roster.lock.json` | The roster bake |
 | The sound's output | `output_sha256` in `audio.lock.json` | The audio bake |
 | Every bake's output, file by file | [`tools/migration/outputs.json`](../tools/migration/outputs.json) | `tools/migration/rehearse.py` only. Neither the bakes nor staging read it (`output-baseline` in [`parity/README.md`](parity/README.md)) |
 | The sound decoder | `decoder` in `audio.lock.json`: vgmstream r2168 by SHA-256 | The audio bake, as it fetches it |
+| The 3D bake's glTF converter | `converter` in `3d.lock.json`: gltf-combiner `ca6f0bb` by the SHA-256 of its source archive, with its modules in [`tools/bake/requirements-3d.txt`](../tools/bake/requirements-3d.txt) | The 3D bake, as it fetches it. `rehearse.py` does not run the 3D bake yet (`3d-migration`) |
 | The bake's Python modules | [`tools/bake/requirements.txt`](../tools/bake/requirements.txt), and `environment` in `outputs.json` | `rehearse.py` reports a different environment. Nothing refuses one |
 | crforge's tables | The folder name `~/.crforge/tables/16.635.3` (`harness/build.gradle.kts`). Its `build.properties` names `content_sha`, `data_version` and `client_version` | crforge refuses a trace whose `content_sha` is not the tables' (VM-04). Nothing checks the tables against the renderer's locks (`tables-pin`) |
 | The traces | `content_sha` in each of the 27 files under [`traces/`](../traces/) | crforge, as above |
@@ -33,7 +34,7 @@ The version string also sits in code, and a move changes each one by hand (`vers
 |---|---|
 | `tools/bake/bake_roster.py` | `DATA_VERSION`, `INNER_APK` |
 | `tools/bake/bake_hud.py`, `tools/audio/bake_audio.py` | `split_3.apk`, written out |
-| `plugin/build.gradle.kts` | the three output folders `crforge-render/16.635.3`, and the default package name |
+| `plugin/build.gradle.kts` | the four output folders `crforge-render/16.635.3` (the 3D bake's among them), and the default package name |
 | `plugin/src/main/java/crforgerender/ArtLibrary.java` | `ROOT` |
 | `audio/build.gradle.kts`, `audio/src/main/java/crforgerender/audio/AudioManifest.java` | `crforge-render-audio/16.635.3`, the default package name |
 | `harness/build.gradle.kts` | the tables' default folder |
