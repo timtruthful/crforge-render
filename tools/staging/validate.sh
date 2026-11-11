@@ -9,6 +9,10 @@
 # written as a finding naming the trace to $NO_MISTAKES_FINDINGS_FILE when that is set.
 set -u
 
+# Everything below (the branch check, ./gradlew, the requirements) is relative to the repo root.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+cd "$ROOT" || exit 1
+
 branch() {
   # A run worktree may be on the branch or detached at its tip, so check both.
   local b
@@ -30,16 +34,65 @@ fi
 export JAVA_HOME="${JAVA_HOME:-/home/user/tools/jdk-21.0.12.1+1}"
 export CRFORGE_FORK="${CRFORGE_FORK:-/home/user/firstmate/projects/crforge-fork}"
 out="${CRFORGE_STAGING_OUT:-$(mktemp -d)}"
-CRFORGE_PYTHON="${CRFORGE_PYTHON:-/home/user/firstmate/data/crv-staging-1/bake-venv/bin/python}"
-CRFORGE_XAPK="${CRFORGE_XAPK:-/home/user/firstmate/projects/crforge-render/assets-src/Clash Royale_160635007.xapk}"
-if [ ! -x "$CRFORGE_PYTHON" ] || ! "$CRFORGE_PYTHON" -I -c 'import texture2ddecoder, PIL, zstandard' >/dev/null 2>&1; then
-  echo "staging validation: CRFORGE_PYTHON ($CRFORGE_PYTHON) must be an executable Python that imports texture2ddecoder, PIL and zstandard (a venv with tools/bake/requirements.txt); set CRFORGE_PYTHON to one" >&2
+
+# Run worktrees are disposable and hold no raw package, so the inputs the bake needs live in a
+# per-user home that outlives them (docs/staging.md, "The bake's Python and the raw package").
+CRFORGE_HOME="${CRFORGE_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/crforge-render}"
+# The raw game package the bake defaults to (plugin/build.gradle.kts) and its lock is for.
+XAPK_NAME="Clash Royale_160635007.xapk"
+requirements="$ROOT/tools/bake/requirements.txt"
+
+has_bake_modules() { [ -x "$1" ] && "$1" -I -c 'import texture2ddecoder, PIL, zstandard' >/dev/null 2>&1; }
+
+# Makes the bake's environment from the pinned requirements, once per set of pins: the directory is
+# named by the requirements' hash, so a pin change makes a new one rather than reusing a stale one.
+# `.complete` is written last, so an interrupted install is redone, not trusted.
+bake_venv() {
+  local pins venv uv
+  pins=$(sha256sum "$requirements" | cut -c1-12) || return 1
+  venv="$CRFORGE_HOME/bake-venv/$pins"
+  if [ -f "$venv/.complete" ] && has_bake_modules "$venv/bin/python"; then
+    printf '%s\n' "$venv/bin/python"; return 0
+  fi
+  echo "staging validation: installing the pinned bake modules into $venv" >&2
+  mkdir -p "$CRFORGE_HOME/bake-venv" || return 1
+  rm -f "$venv/.complete"
+  uv="$(command -v uv || echo "$HOME/.local/bin/uv")"
+  if [ -x "$uv" ]; then
+    "$uv" venv --quiet --clear "$venv" >&2 &&
+      "$uv" pip install --quiet --python "$venv/bin/python" -r "$requirements" >&2 || return 1
+  else
+    python3 -m venv --clear "$venv" >&2 &&
+      "$venv/bin/python" -m pip install --quiet -r "$requirements" >&2 || return 1
+  fi
+  has_bake_modules "$venv/bin/python" || return 1
+  : > "$venv/.complete"
+  printf '%s\n' "$venv/bin/python"
+}
+
+if [ -z "${CRFORGE_XAPK:-}" ]; then
+  for candidate in "$ROOT/assets-src/$XAPK_NAME" "$CRFORGE_HOME/assets-src/$XAPK_NAME"; do
+    [ -f "$candidate" ] && { CRFORGE_XAPK=$candidate; break; }
+  done
+  if [ -z "${CRFORGE_XAPK:-}" ]; then
+    echo "staging validation: the raw game package $XAPK_NAME is in neither $ROOT/assets-src/ nor $CRFORGE_HOME/assets-src/; put it (or a symlink to it) in $CRFORGE_HOME/assets-src/, or set CRFORGE_XAPK to it" >&2
+    exit 1
+  fi
+elif [ ! -f "$CRFORGE_XAPK" ]; then
+  echo "staging validation: CRFORGE_XAPK ($CRFORGE_XAPK) is not a file; set CRFORGE_XAPK to the raw game package (.xapk), or unset it to use $CRFORGE_HOME/assets-src/$XAPK_NAME" >&2
   exit 1
 fi
-if [ ! -f "$CRFORGE_XAPK" ]; then
-  echo "staging validation: CRFORGE_XAPK ($CRFORGE_XAPK) is not a file; set CRFORGE_XAPK to the raw game package (.xapk)" >&2
+if [ -n "${CRFORGE_PYTHON:-}" ]; then
+  if ! has_bake_modules "$CRFORGE_PYTHON"; then
+    echo "staging validation: CRFORGE_PYTHON ($CRFORGE_PYTHON) must be an executable Python that imports texture2ddecoder, PIL and zstandard (a venv with tools/bake/requirements.txt); fix it, or unset it to let the script make one under $CRFORGE_HOME/bake-venv" >&2
+    exit 1
+  fi
+elif ! CRFORGE_PYTHON=$(bake_venv); then
+  echo "staging validation: could not make the bake's Python under $CRFORGE_HOME/bake-venv from tools/bake/requirements.txt; it needs uv (or python3 with venv and pip), and the network unless their cache already holds the pins. Get uv, or set CRFORGE_PYTHON to a Python with tools/bake/requirements.txt" >&2
   exit 1
 fi
+
+echo "staging validation: bake Python $CRFORGE_PYTHON, package $CRFORGE_XAPK"
 gradle=(./gradlew --no-daemon --console=plain "-Pcrforge.python=$CRFORGE_PYTHON" "-Pcrforge.xapk=$CRFORGE_XAPK")
 findings=()
 

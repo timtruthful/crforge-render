@@ -5,7 +5,9 @@ every pull request and every fix round.
 
 ## 1. Pull request to `staging`: the light run
 
-Rebase the PR onto `staging`, then run no-mistakes. Its test step runs the unit tests only:
+Feature PRs target `staging` by default: `.no-mistakes.yaml` sets `pr.base_branch: staging`, so a
+plain `no-mistakes axi run` rebases onto `staging`, reviews only the diff from `staging`, and opens
+the PR against it. Its test step runs the unit tests only:
 
 ```
 ./gradlew --no-daemon --console=plain :plugin:test :audio:test :harness:test
@@ -55,8 +57,15 @@ Review the regenerated `traces/*.scenes.sha256` and any new `traces/*.cues.txt`,
 
 ## 3. Staging to main
 
-Green staging merges to main, with no-mistakes' full run: review plus the same unit tests, then the
-staging validation above as a command gate. That gate is a deliberate no-op on a task branch, so
+Green staging merges to main, with no-mistakes' full run, which names main explicitly:
+
+```
+no-mistakes axi run --base-branch main --intent "..."
+```
+
+`--base-branch` overrides `pr.base_branch` for that run only, so it rebases onto, reviews against and
+opens its PR into `main`. The full run is review plus the same unit tests, then the staging
+validation above as a command gate. That gate is a deliberate no-op on a task branch, so
 the staging-to-main run does not validate again: the full validation is run locally on the staging
 snapshot by the staging task (`CRFORGE_STAGING_FORCE=1`), and its green log is what a PR into main
 cites.
@@ -66,6 +75,10 @@ cites.
 no-mistakes reads `.no-mistakes.yaml` only from main, so the feature-to-staging run and the
 staging-to-main run use the same file:
 
+- `pr.base_branch: staging` makes `staging` the base of every run that does not pass
+  `--base-branch`. This needs no-mistakes 1.86 or later: 1.84 and 1.85 use it for the rebase and
+  the PR but still scope the review diff against `main`, so a review there also sees every change
+  staging holds ahead of main (fixed upstream in no-mistakes #1267).
 - `commands.test` is the unit-test command above, and `test.instructions` keep the test agent to
   it on every branch.
 - The `staging-validation` gate (`after: test`) runs `tools/staging/validate.sh` on every run. The
@@ -89,12 +102,36 @@ staging-to-main run use the same file:
 JDK and fork default to `/home/user/tools/jdk-21.0.12.1+1` and
 `/home/user/firstmate/projects/crforge-fork` unless `JAVA_HOME` and `CRFORGE_FORK` are set.
 
+## The bake's Python and the raw package
+
 The script passes the bake's Python and the raw package to every Gradle call as
-`-Pcrforge.python` and `-Pcrforge.xapk`. `CRFORGE_PYTHON` defaults to
-`/home/user/firstmate/data/crv-staging-1/bake-venv/bin/python` (a venv with
-`tools/bake/requirements.txt`) and `CRFORGE_XAPK` to
-`/home/user/firstmate/projects/crforge-render/assets-src/Clash Royale_160635007.xapk`. Before any
-gate it exits 1 naming the missing input and how to supply it, if the Python is not executable or
-cannot import `texture2ddecoder`, `PIL` and `zstandard`, or the package is not a file.
+`-Pcrforge.python` and `-Pcrforge.xapk`, so it runs unattended in a disposable run worktree, which
+holds neither. Both live in a per-user home that outlives the worktrees: `$CRFORGE_HOME`, by
+default `${XDG_DATA_HOME:-$HOME/.local/share}/crforge-render`.
+
+- **The Python.** Unless `CRFORGE_PYTHON` is set, the script makes the venv itself, the way
+  `run.sh` makes `build/bake-venv`: with uv if there is one (on `PATH` or `~/.local/bin/uv`), else
+  `python3 -m venv` and pip, from `tools/bake/requirements.txt`, into
+  `$CRFORGE_HOME/bake-venv/<first 12 hex of the requirements' sha256>/`. Naming the directory by the
+  pins means a pin change makes a new venv instead of reusing one with the old pins. It writes
+  `.complete` there last, and reuses the venv only when that marker is present and the Python
+  imports `texture2ddecoder`, `PIL` and `zstandard`; otherwise it installs again. The first run, and
+  each pin change, installs (seconds with uv's cache; the network otherwise).
+- **The package.** Unless `CRFORGE_XAPK` is set, the script takes the first of
+  `<repo>/assets-src/Clash Royale_160635007.xapk` (a full checkout) and
+  `$CRFORGE_HOME/assets-src/Clash Royale_160635007.xapk`. It never fetches the package; put it, or a
+  symlink to it, in `$CRFORGE_HOME/assets-src/` once per machine:
+
+  ```
+  mkdir -p ~/.local/share/crforge-render/assets-src
+  ln -s "<checkout>/assets-src/Clash Royale_160635007.xapk" ~/.local/share/crforge-render/assets-src/
+  ```
+
+Before any gate it exits 1, naming the missing input and how to supply it, if there is no package,
+`CRFORGE_XAPK` is not a file, `CRFORGE_PYTHON` is set but is not executable or cannot import the
+three modules, or the venv cannot be made. It prints the Python and package it chose before the
+first Gradle call. This resolution was checked against a stub `gradlew` (every path above, including
+a failed install); its first full live use is the next staging batch.
+
 `ORG_GRADLE_PROJECT_crforge.*` environment variables do not work, because gradlew's `sh` drops
 dotted names; that is why the script takes `CRFORGE_PYTHON` and `CRFORGE_XAPK`.

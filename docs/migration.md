@@ -40,7 +40,7 @@ The version string also sits in code, and a move changes each one by hand (`vers
 | `harness/build.gradle.kts` | the tables' default folder |
 | `harness/src/main/java/crforgerender/harness/RosterSheet.java`, `WriteRosterTraces.java` | `/crforge-render/16.635.3/roster.json` |
 | `run.sh` | `DATA_VERSION`, `XAPK_NAME` |
-| `tools/staging/validate.sh` | `CRFORGE_XAPK`'s default |
+| `tools/staging/validate.sh` | `XAPK_NAME`, the default package name |
 | `README.md`, `docs/staging.md` | the tables' folder and the package's name |
 
 `git grep -n -E "16\.635|160635007|split_3"` outside `docs/`, `traces/` and the locks lists them.
