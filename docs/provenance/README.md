@@ -50,3 +50,4 @@ Provenance lives in per-area files (e.g. `units.md`, `sounds.md`, `effects.md`).
 - [`hiding-buildings.md`](hiding-buildings.md) — how a building that hides is drawn: the Tesla's reproduction on the committed traces, the client's frame rule from a `libg` code read of 16.402.20, the hide counter stepped again from crforge's `HideHandler`, and the bake's two columns.
 - [`w22-arena-towers.md`](w22-arena-towers.md) — W-22 step 4: the arena default and layout, the fitted camera, paint order, the towers' clips, the King and the ruins
 - [`version-rehearsal.md`](version-rehearsal.md) — W-21: the rehearsal's runs and baseline, the ledger join, the version constants, and the `16.635.` version lines read as 16.635.3.
+- [`tower-visuals.md`](tower-visuals.md) — issue #32: which towers are baked, a tower troop's top, the King's clip controller and shot effect, and the ground's water shader.

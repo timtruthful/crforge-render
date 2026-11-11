@@ -18,7 +18,7 @@ class StageTest {
       """
       {"exports":{"base":1,"top":1,"ruin":1,"ground":8,"rock":8,
         "king_b":2,"king_r":2,"ruler_b":1,"ruler_r":1,
-        "t_idle1_1":1,"t_idle1_2":1,"t_attack1_1":3,"t_attack1_2":3},
+        "t_idle1_1":1,"t_bottom":1,"t_idle1_2":1,"t_attack1_1":3,"t_attack1_2":3},
        "matrices":[1,0,0,1,0,0],"colors":[255,255,255,255,0,0,0],
        "atlases":{"0":{"file":"a.png","width":8,"height":8}},
        "shapes":{"100":[[0,0,0,0,0,1,0,1,0,0,1,0,1]]},
@@ -49,6 +49,13 @@ class StageTest {
         "PrincessTower":{"sc":"s","blue":"base","red":"base","blueTop":"top","redTop":"top",
           "hitSpeedMs":800,"loadTimeMs":0,
           "troop":{"row":"Troop","sc":"s","blue":"t","red":"t","height":2200,
+            "blueClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}},
+            "redClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}}},
+          "ruin":{"sc":"s","export":"ruin"}},
+        "Cannoneer":{"sc":"s","blue":"base","red":"base","blueTop":"top","redTop":"top",
+          "hitSpeedMs":2200,"loadTimeMs":1400,
+          "troop":{"row":"TowerCannoneer","sc":"s","blue":"t","red":"t","height":2200,
+            "blueTop":"t_bottom","redTop":"t_bottom",
             "blueClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}},
             "redClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}}},
           "ruin":{"sc":"s","export":"ruin"}},
@@ -116,6 +123,26 @@ class StageTest {
   /** The clips of what belongs to an entity, in paint order. */
   private static List<String> clips(Scene scene, int id) {
     return sprites(scene).stream().filter(sprite -> sprite.id() == id).map(Scene.Sprite::clip).toList();
+  }
+
+  @Test
+  @DisplayName("a tower troop's own top goes over it at its place and lift, under the tower's top")
+  void troopTop() {
+    EntityFrame cannoneer =
+        tower(2, "Cannoneer", false, 0, 3500, 6500, 100, EntityState.STANDING, false, 0, 0);
+    Scene scene = scene(frame(0, cannoneer), 0);
+    assertThat(clips(scene, 2)).containsExactly("base", "t_idle1_1", "t_bottom", "top");
+    List<Scene.Sprite> parts = sprites(scene).stream().filter(sprite -> sprite.id() == 2).toList();
+    Scene.Sprite troop = parts.get(1);
+    Scene.Sprite troopTop = parts.get(2);
+    assertThat(troopTop.row()).isEqualTo("TowerCannoneer");
+    assertThat(troopTop.frame()).isZero();
+    assertThat(troopTop.lift()).isEqualTo(troop.lift()).isEqualTo(1100);
+    assertThat(troopTop.mirrored()).isEqualTo(troop.mirrored());
+    assertThat(troopTop.x()).isEqualTo(troop.x());
+    assertThat(troopTop.y()).isEqualTo(troop.y());
+    // The princess's troop has no top of its own.
+    assertThat(clips(scene(frame(1, princess(1, 0)), 0), 1)).containsExactly("base", "t_idle1_1", "top");
   }
 
   @Test
@@ -368,8 +395,8 @@ class StageTest {
   @Test
   @DisplayName("a tower with no art stays a visible stand-in")
   void otherTower() {
-    Scene scene = scene(frame(0, tower(7, "Cannoneer", false, 0, 3500, 6500, 100, EntityState.STANDING, false, 0, 0)), 0);
-    assertThat(scene.items()).anyMatch(item -> item.placeholder() != null && item.placeholder().name().equals("Cannoneer"));
+    Scene scene = scene(frame(0, tower(7, "PrincessTower_chess", false, 0, 3500, 6500, 100, EntityState.STANDING, false, 0, 0)), 0);
+    assertThat(scene.items()).anyMatch(item -> item.placeholder() != null && item.placeholder().name().equals("PrincessTower_chess"));
   }
 
   @Test

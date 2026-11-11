@@ -57,7 +57,7 @@ Code source for every `libg` entry: the analysed Ghidra project of `clash-royale
 - confidence: Known.
 
 ### projectile-crown-towers: what the crown towers fire is baked
-- decision: the bake adds the `Projectile` of `KingTower` and `PrincessTower` to the rows it walks.
+- decision: the bake adds the `Projectile` of `KingTower` and `PrincessTower` to the rows it walks. Since issue #32, it adds every projectile row a walk from any baked tower's row reaches, for every tower an in-use tower selection places, and the effects bake adds them too (`tower-selection-rows` in [`tower-visuals.md`](tower-visuals.md)).
 - source:
     - table: `BUILDING.KingTower`, `BUILDING.PrincessTower`, column `Projectile`
 - version: 16.635.3

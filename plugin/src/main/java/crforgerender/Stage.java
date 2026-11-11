@@ -264,7 +264,16 @@ final class Stage {
                 0, SCALE, 0, kingTimeMs(entity, tick), 1f, true)
             : still(entity.id(), entity.side(), entity.name(), row.sc(), export, x, y, tick));
     if (row.troop() != null) {
-      sprites.add(troopSprite(entity, row, tick, x, y, blue));
+      Scene.Sprite troop = troopSprite(entity, row, tick, x, y, blue);
+      sprites.add(troop);
+      String troopTop = blue ? row.troop().blueTop() : row.troop().redTop();
+      if (troopTop != null) {
+        // As a unit's top: its first frame at the troop's place, held, over the troop.
+        sprites.add(
+            new Scene.Sprite(
+                entity.id(), entity.side(), troop.row(), troop.sc(), troopTop, 0, troop.mirrored(), x, y,
+                troop.lift(), SCALE, 0, troop.timeMs(), 1f, false));
+      }
     }
     String top = blue ? row.blueTop() : row.redTop();
     if (top != null) {

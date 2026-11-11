@@ -2,6 +2,8 @@
 
 Client 16.635.7, data 16.635.3, crforge fork `e7eecc41`. Sources are in [`../provenance/w22-arena-towers.md`](../provenance/w22-arena-towers.md), gaps in [`../parity/README.md`](../parity/README.md).
 
+**Later work (issue #32):** [`tower-visuals.md`](tower-visuals.md) draws the other tower kinds, reads the King's clip controller and the ground's water shader, and corrects two claims below. The King's `ProjectileEffect` did play, by the effects' launch rule. The tower shots' impacts did not, as the effects' table held no tower projectile; it does now. The rows below are kept as they were measured.
+
 ## Answer
 
 **On a standard arena, the placeholder ground and the default towers' squares are gone.** It now shows `PvP_goblin`'s ground and 278 decos, the default towers in each side's colours, the Princess on her tower and the King on his, all from the package's files. The Princess's attacks, the King's waking and a tower's fall to its ruin follow the ticks.

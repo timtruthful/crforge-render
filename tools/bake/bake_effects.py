@@ -33,8 +33,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bake_roster as roster  # noqa: E402
 from bake_roster import Refused, Rows, ScFile, number, read_sc, read_sctx, sc_path, short_sha, unpack, write_json  # noqa: E402
 
-# Rows a battle always has, which no card reaches.
-TOWER_ROWS = ("PrincessTower", "KingTower")
 # The columns each kind's moments read: docs/findings/effects.md says when each fires.
 COLUMNS = {
     "CHARACTER": (
@@ -196,9 +194,14 @@ def is_ruin(emitter):
     return emitter.get("ParticleMinLife", 0) >= RUIN_LIFE_MS and emitter.get("ParticleCount") == 1
 
 
-def reached_rows(rows):
-    """The rows the 2D forms reach, by the roster's own walk, and the towers."""
-    reached = set(TOWER_ROWS)
+def reached_rows(rows, apk):
+    """The rows the 2D forms reach, by the roster's own walk, and the towers and what they fire.
+
+    No card reaches a tower, so its row and the projectile rows it fires are added: every tower a
+    tower selection stands (bake_roster.tower_rows, tower_projectiles).
+    """
+    towers = roster.tower_rows(rows, apk)
+    reached = set(towers) | set(roster.tower_projectiles(rows, towers))
     for form in rows.forms():
         walked = rows.walk(form["row"])
         if not walked["prefab"]:
@@ -268,7 +271,7 @@ def run_bake(args, apk):
 
     state = Bake(rows, emitters, load_sc)
     table = {}
-    for name in reached_rows(rows):
+    for name in reached_rows(rows, apk):
         value = row_value(rows, state, name)
         if value:
             table[name] = value

@@ -90,5 +90,30 @@ class BakeTest(unittest.TestCase):
         self.assertFalse(bake_effects.is_ruin({"ParticleMinLife": 900, "ParticleCount": 1}))
 
 
+class ReachedRowsTest(unittest.TestCase):
+    def test_every_tower_and_what_it_fires_is_reached(self):
+        rows = bake_effects.Rows.__new__(bake_effects.Rows)
+        rows.rows = {
+            ("BUILDING", "KingTower"): {"Projectile": "KingProjectile", "OnStartingAction": "Cooking"},
+            ("BUILDING", "Cannoneer"): {"Projectile": "CannoneerProjectile"},
+            ("ACTION", "Cooking"): {"BuffProjectile": "Pancake"},
+            ("PROJECTILE", "KingProjectile"): {},
+            ("PROJECTILE", "CannoneerProjectile"): {},
+            ("PROJECTILE", "Pancake"): {},
+        }
+        rows.by_name = {}
+        for key in rows.rows:
+            rows.by_name.setdefault(key[1], []).append(key)
+        rows.effects, rows.spells = {}, {}
+        rows.forms = lambda: []
+        original = bake_effects.roster.tower_rows
+        bake_effects.roster.tower_rows = lambda rows, apk: ["Cannoneer", "KingTower"]
+        try:
+            reached = bake_effects.reached_rows(rows, None)
+        finally:
+            bake_effects.roster.tower_rows = original
+        self.assertEqual(reached, ["Cannoneer", "CannoneerProjectile", "KingProjectile", "KingTower", "Pancake"])
+
+
 if __name__ == "__main__":
     unittest.main()

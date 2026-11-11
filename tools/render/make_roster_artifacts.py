@@ -178,7 +178,7 @@ def summary(clips):
 
 def why_stand_in(name, kind, no_art, rows):
     if kind == "TOWER":
-        return "a tower troop whose art is not baked (docs/parity/README.md, tower-troops)"
+        return "a tower no tower selection places, or a tower off the standard arena (docs/parity/README.md, tower-troops, stand-in-arena)"
     if name in no_art:
         return no_art[name] + (" (particle emitters or nothing)" if kind == "AREA_EFFECT" else "")
     if name in rows:
