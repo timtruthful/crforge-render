@@ -37,6 +37,23 @@ import zipfile
 from collections import Counter, OrderedDict
 
 import zstandard
+# The game version under work, named once at the repository root (docs/migration.md).
+VERSION_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "version.properties")
+
+
+def read_version(path=VERSION_FILE):
+    """version.properties as {key: value}: `key=value` lines, `#` comments."""
+    values = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip()
+    return values
+
+
+VERSION = read_version()
 
 # The row columns whose effect a rule fires, and the kinds of row they are read from.
 MOMENTS = (
@@ -691,7 +708,7 @@ def bake(args):
         )
     with open(args.lock, encoding="utf-8") as f:
         lock = json.load(f)
-    with zipfile.ZipFile(args.xapk) as xapk, xapk.open("split_3.apk") as apk_file, zipfile.ZipFile(apk_file) as apk:
+    with zipfile.ZipFile(args.xapk) as xapk, xapk.open(VERSION["innerApk"]) as apk_file, zipfile.ZipFile(apk_file) as apk:
         source_hashes = {}
 
         def read_asset(name):
@@ -787,7 +804,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
     output_sha = digest.hexdigest()
 
     if args.update_lock:
-        lock.update({"sources": sources, "output_sha256": output_sha})
+        lock.update({"dataVersion": VERSION["dataVersion"], "sources": sources, "output_sha256": output_sha})
         with open(args.lock, "w", encoding="utf-8") as f:
             json.dump(lock, f, indent=1, sort_keys=True)
             f.write("\n")

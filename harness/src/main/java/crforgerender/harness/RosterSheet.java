@@ -12,6 +12,7 @@ import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import crforgerender.CrForgeRenderPlugin;
+import crforgerender.GameVersion;
 import crforgerender.SubTickClock;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -88,7 +89,7 @@ public final class RosterSheet extends ApplicationAdapter {
   private void draw() throws Exception {
     Files.createDirectories(out.resolve("cells"));
     JsonNode rows;
-    try (InputStream in = CrForgeRenderPlugin.class.getResourceAsStream("/crforge-render/16.635.3/roster.json")) {
+    try (InputStream in = CrForgeRenderPlugin.class.getResourceAsStream("/crforge-render/" + GameVersion.DATA_VERSION + "/roster.json")) {
       rows = new ObjectMapper().readTree(in).get("rows");
     }
     SubTickClock fixed =

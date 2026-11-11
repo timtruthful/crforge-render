@@ -12,11 +12,18 @@ run them, into <scratch>/<bake>. Each bake's own manifest is kept as <scratch>/<
 and its output is deleted once hashed, unless --keep: a full set is about 1.1 GB.
 
   rehearse.py --xapk <file> --python <bake python> --scratch <dir> [--only roster,hud,...]
-              [--keep] [--write-baseline]
+              [--keep] [--write-baseline | --refresh]
 
 Exit 0 when every bake ran and matched the baseline, 1 on any difference or refusal. The sources
 are held to the locks by the bakes themselves, which refuse another package before writing.
 --write-baseline writes outputs.json from this run instead of comparing, after a reviewed move.
+
+--refresh is the staging validation's hold (docs/staging.md). A bake whose scripts, lock or modules
+are what the baseline records must reproduce it file by file, or the run fails: the pipeline does
+not reproduce. A bake whose scripts, lock or modules changed since has its entry rewritten from
+this run, and each output file that moved is listed: a change that moves a bake's output refreshes
+the baseline on staging, where the move is reviewed in outputs.json's diff and committed with the
+scene hashes, as pull requests do not bake.
 
 Run it as python3 -I. It reads no game file itself.
 """
@@ -30,37 +37,46 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import pins  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(HERE))
 BASELINE = os.path.join(HERE, "outputs.json")
 
 # In the order the Gradle tasks run them. `code` is every file whose bytes decide the output:
-# bake_effects and bake_hud import bake_roster.
+# bake_effects and bake_hud import bake_roster, and every bake reads version.properties.
 BAKES = {
     "roster": {
         "script": "tools/bake/bake_roster.py",
         "lock": "tools/bake/roster.lock.json",
-        "code": ["tools/bake/bake_roster.py", "tools/bake/roster.lock.json", "tools/bake/requirements.txt"],
+        "code": ["tools/bake/bake_roster.py", "tools/bake/roster.lock.json", "tools/bake/requirements.txt", "version.properties"],
         "manifest": "manifest.json",
         "lockFlag": "--lock",
     },
     "hud": {
         "script": "tools/bake/bake_hud.py",
         "lock": "tools/bake/hud.lock.json",
-        "code": ["tools/bake/bake_hud.py", "tools/bake/bake_roster.py", "tools/bake/hud.lock.json", "tools/bake/requirements.txt"],
+        "code": [
+            "tools/bake/bake_hud.py", "tools/bake/bake_roster.py", "tools/bake/hud.lock.json", "tools/bake/requirements.txt",
+            "version.properties",
+        ],
         "manifest": "hud-manifest.json",
         "lockFlag": "--lock",
     },
     "effects": {
         "script": "tools/bake/bake_effects.py",
         "lock": "tools/bake/effects.lock.json",
-        "code": ["tools/bake/bake_effects.py", "tools/bake/bake_roster.py", "tools/bake/effects.lock.json", "tools/bake/requirements.txt"],
+        "code": [
+            "tools/bake/bake_effects.py", "tools/bake/bake_roster.py", "tools/bake/effects.lock.json",
+            "tools/bake/requirements.txt", "version.properties",
+        ],
         "manifest": "effects-manifest.json",
         "lockFlag": "--lock",
     },
     "audio": {
         "script": "tools/audio/bake_audio.py",
         "lock": "tools/audio/audio.lock.json",
-        "code": ["tools/audio/bake_audio.py", "tools/audio/audio.lock.json"],
+        "code": ["tools/audio/bake_audio.py", "tools/audio/audio.lock.json", "version.properties"],
         "manifest": "audio-manifest.tsv",
         "lockFlag": "--lock",
     },
@@ -110,6 +126,39 @@ def compare(expected, actual):
     return changed, added, removed
 
 
+def hold(expected, files, code, environment, baseline_environment, refresh):
+    """Holds one bake's output to its baseline entry.
+
+    Returns (entry to write or None, failed, lines). `code` is the bake's code sha now; without
+    `refresh` nothing is written. With it, an entry is rewritten only when the code or the modules
+    moved since the baseline, so a difference with neither moved still fails."""
+    if expected is None:
+        if refresh:
+            return {"code": code, "files": files, "tree": tree_sha(files)}, False, ["no baseline, written from this run"]
+        return None, True, ["no baseline"]
+    changed, added, removed = compare(expected["files"], files)
+    moved = expected["code"] != code or (baseline_environment or environment) != environment
+    entry = {"code": code, "files": files, "tree": tree_sha(files)}
+    if not (changed or added or removed):
+        if refresh and expected["code"] != code:
+            return entry, False, ["identical to the baseline; its scripts or lock changed, so its code sha is refreshed"]
+        return None, False, ["identical to the baseline"]
+    if refresh and moved:
+        why = "its scripts or lock changed" if expected["code"] != code else "the bake's modules changed"
+        head = "differs, and %s: refreshed, review %d changed, %d added, %d removed" % (why, len(changed), len(added), len(removed))
+    elif refresh:
+        head = "differs, with its scripts, lock and modules unchanged: the bake does not reproduce the baseline"
+    else:
+        why = "" if expected["code"] == code else " (its scripts or lock changed since the baseline)"
+        head = "differs%s: %d changed, %d added, %d removed" % (why, len(changed), len(added), len(removed))
+    lines = [head]
+    for label, paths in (("changed", changed), ("added", added), ("removed", removed)):
+        lines.extend("  %s %s" % (label, path) for path in paths)
+    if refresh and moved:
+        return entry, False, lines
+    return None, True, lines
+
+
 def run_bake(name, spec, args, root):
     out = os.path.join(args.scratch, name)
     work = os.path.join(args.scratch, "work", "audio" if name == "audio" else "bake")
@@ -141,7 +190,9 @@ def main(argv=None):
     parser.add_argument("--scratch", required=True, help="outside the repository; about 0.7 GB at the peak")
     parser.add_argument("--only", help="a comma-separated subset of " + ",".join(BAKES))
     parser.add_argument("--keep", action="store_true", help="keep each bake's output under <scratch>")
-    parser.add_argument("--write-baseline", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--write-baseline", action="store_true", help="write outputs.json from this run")
+    mode.add_argument("--refresh", action="store_true", help="hold unchanged bakes, rewrite the entries of changed ones")
     parser.add_argument("--root", default=ROOT)
     parser.add_argument("--baseline", default=BASELINE)
     args = parser.parse_args(argv)
@@ -162,7 +213,8 @@ def main(argv=None):
             baseline = json.load(f)
 
     failed = False
-    result = dict(baseline.get("bakes", {})) if args.write_baseline else {}
+    result = dict(baseline.get("bakes", {}))
+    refreshed = []
     for name in names:
         spec = BAKES[name]
         code = code_sha(args.root, spec["code"])
@@ -176,26 +228,23 @@ def main(argv=None):
             result[name] = {"code": code, "files": files, "tree": tree_sha(files)}
             print(line + ", written to the baseline")
             continue
-        expected = baseline.get("bakes", {}).get(name)
-        if expected is None:
-            print(line + ", no baseline")
-            failed = True
-            continue
-        changed, added, removed = compare(expected["files"], files)
-        if not (changed or added or removed):
-            print(line + ", identical to the baseline")
-            continue
-        failed = True
-        why = "" if expected["code"] == code else " (its scripts or lock changed since the baseline)"
-        print(line + ", differs%s: %d changed, %d added, %d removed" % (why, len(changed), len(added), len(removed)))
-        for label, paths in (("changed", changed), ("added", added), ("removed", removed)):
-            for path in paths:
-                print("  %s %s" % (label, path))
+        entry, bad, lines = hold(
+            baseline.get("bakes", {}).get(name), files, code, environment, baseline.get("environment"), args.refresh
+        )
+        print(line + ", " + lines[0])
+        for detail in lines[1:]:
+            print(detail)
+        failed = failed or bad
+        if entry is not None:
+            result[name] = entry
+            refreshed.append(name)
     if baseline.get("environment") and baseline["environment"] != environment and not args.write_baseline:
         print("environment: %s here, %s in the baseline" % (environment, baseline["environment"]))
+    if args.refresh and refreshed and not failed:
+        print("refreshed in %s: %s; review its diff and commit it" % (os.path.relpath(args.baseline, args.root), ", ".join(refreshed)))
 
-    if args.write_baseline and not failed:
-        dataVersion = json.load(open(os.path.join(args.root, BAKES["roster"]["lock"]), encoding="utf-8"))["dataVersion"]
+    if (args.write_baseline or (args.refresh and refreshed)) and not failed:
+        dataVersion = pins.read_version(args.root)["dataVersion"]
         with open(args.baseline, "w", encoding="utf-8", newline="\n") as f:
             json.dump(
                 {"dataVersion": dataVersion, "package": os.path.basename(args.xapk), "environment": environment, "bakes": result},

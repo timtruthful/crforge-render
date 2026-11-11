@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """The migration tools' rules. Usage: python3 -I tools/migration/test_migration.py (no game data needed)."""
+import hashlib
 import json
 import os
+import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import ledger
+import pins
 import rehearse
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 LEDGER = """# Provenance: test
 
@@ -38,6 +45,13 @@ LEDGER = """# Provenance: test
 ### t-004: a folder
 - source:
     - table: `csv_logic/` rows, for example `csv_logic/characters/archer.toml`:`CHARACTER.Archer`
+- version: 16.635.3
+
+### t-005: database rows
+- source: scdb:`sc3d/chr_prefab_<name>` (`model`)
+- source:
+    - table: `assets.scdb`:`AssetASMData`, for example `sc3d/anim/asm_archer`
+    - table: `csv_client/sounds.csv`: rows that `assets.scdb` does not name
 - version: 16.635.3
 """
 
@@ -86,7 +100,7 @@ class Ledger(unittest.TestCase):
         self.locks, self.entries = ledger.read_locks(self.root), ledger.read_ledger(self.root)
 
     def test_entries_and_versions_are_read_and_the_readme_example_is_not(self):
-        self.assertEqual([e.id for e in self.entries], ["t-001", "t-002", "t-003", "t-004"])
+        self.assertEqual([e.id for e in self.entries], ["t-001", "t-002", "t-003", "t-004", "t-005"])
         self.assertEqual(self.entries[2].patterns, [])
         self.assertEqual(self.entries[2].version, "16.402.20")
 
@@ -110,7 +124,7 @@ class Ledger(unittest.TestCase):
 
     def test_the_index_lists_entries_no_file_reaches(self):
         out = ledger.cmd_index(None, self.locks, self.entries)
-        self.assertEqual(out[-2:], ["## entries that cite no game file: 1", "test.md t-003  code only"])
+        self.assertEqual(out[-2:], ["## entries that cite no game file or database row: 1", "test.md t-003  code only"])
 
     def test_the_real_ledger_parses_and_every_locked_file_is_listed(self):
         root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -121,7 +135,209 @@ class Ledger(unittest.TestCase):
         self.assertTrue(all(locks.values()))
 
 
+def database(path, rows):
+    """An assets.scdb of the package's schema: rows is {path: (assetType, uuid, meta data, asset data)}."""
+    connection = sqlite3.connect(path)
+    connection.execute(
+        "CREATE TABLE meta(path TEXT PRIMARY KEY, assetType TEXT, shortid INTEGER, assetFilename TEXT, uuid TEXT,"
+        " tags TEXT, data BLOB, format INTEGER, isbundle INTEGER, parent TEXT)"
+    )
+    connection.execute("CREATE TABLE asset(path TEXT PRIMARY KEY, data BLOB, extref TEXT, format INTEGER)")
+    for name, (kind, uuid, meta, asset) in rows.items():
+        connection.execute("INSERT INTO meta(path, assetType, uuid, data, format) VALUES (?, ?, ?, ?, 0)", (name, kind, uuid, meta))
+        connection.execute("INSERT INTO asset(path, data, format) VALUES (?, ?, 0)", (name, asset))
+    connection.commit()
+    connection.close()
+    return path
+
+
+class Scdb(unittest.TestCase):
+    def setUp(self):
+        self.root = repo({})
+        self.entries = ledger.read_ledger(self.root)
+        self.old = database(os.path.join(self.root, "old.scdb"), {
+            "sc3d/chr_prefab_archer": ("Prefab", "u1", b"m", b"a"),
+            "sc3d/anim/asm_archer": ("AssetASMData", "u2", b"m", b"a"),
+            "logic/gone": ("Logic", "u3", b"m", b"a"),
+        })
+        self.new = database(os.path.join(self.root, "new.scdb"), {
+            "sc3d/chr_prefab_archer": ("Prefab", "u1", b"m2", b"a"),
+            "sc3d/anim/asm_archer": ("AssetASMData", "u9", b"m", b"a2"),
+            "soundbanks/new": ("Bank", "u4", b"m", b"a"),
+        })
+
+    def test_rows_are_read_from_source_lines_that_name_the_database(self):
+        rows = {e.id: e.rows for e in self.entries}
+        self.assertEqual(rows["t-005"], ["sc3d/chr_prefab_*", "sc3d/anim/asm_archer"])
+        self.assertEqual(rows["t-001"], [])
+
+    def test_a_row_diff_names_each_moved_field_and_the_entries_that_cite_the_row(self):
+        out = ledger.cmd_scdb(type("A", (), {"old": self.old, "new": self.new, "root": self.root}), {}, self.entries)
+        self.assertEqual(out[0], "assets.scdb: 3 rows, then 3; changed 2 (meta.data in 1), added 1, removed 1")
+        at = out.index("sc3d/anim/asm_archer")
+        self.assertEqual(out[at + 1 : at + 3], ["  fields: asset.data, meta.uuid", "  entries: test.md t-005"])
+        at = out.index("sc3d/chr_prefab_archer")
+        self.assertEqual(out[at + 1], "  fields: meta.data")
+        self.assertIn("## by top folder: logic 1, sc3d 2, soundbanks 1", out)
+        self.assertIn("test.md t-005  (2; derived on 16.635.3)", out)
+
+    def test_a_split_and_a_container_read_as_the_database_they_hold(self):
+        with open(self.old, "rb") as f:
+            plain = f.read()
+        split = os.path.join(self.root, "split.apk")
+        with zipfile.ZipFile(split, "w") as apk:
+            apk.writestr("assets/assets.scdb", plain)
+        self.assertEqual(ledger.read_rows(split, self.root), ledger.read_rows(self.old, self.root))
+        try:
+            from compression import zstd
+        except ImportError:
+            self.skipTest("no zstd in this Python's standard library")
+        packed = zstd.compress(plain)
+        container = os.path.join(self.root, "container.scdb")
+        with open(container, "wb") as f:
+            f.write(b"scdb" + __import__("struct").pack("<4I", 1, 1, len(packed), len(plain)) + bytes(16) + packed)
+        self.assertEqual(ledger.read_rows(container, self.root), ledger.read_rows(self.old, self.root))
+
+
+def split_with(files, listing, assetdbhash):
+    """A split holding assets/<name> for each file, a packed listing and an .assetdbhash."""
+    path = os.path.join(tempfile.mkdtemp(), "split.apk")
+    with zipfile.ZipFile(path, "w") as apk:
+        for name, data in files.items():
+            apk.writestr("assets/" + name, data)
+        apk.writestr("assets/fingerprint.json", json.dumps({"files": listing, "sha": "x", "version": "1"}))
+        apk.writestr("assets/.assetdbhash", assetdbhash)
+    return path
+
+
+class Pins(unittest.TestCase):
+    FILES = {"a.csv": b"a", "sc/b.sc": b"b", "assets.scdb": b"db", "shaders/s.shader": b"s", "settings.csv": b"x"}
+
+    def listing(self):
+        # One entry with no file in the package (the 6,685 `.json` entries of VM-07).
+        return [
+            {"file": "a.csv", "sha": hashlib.sha1(b"a").hexdigest()},
+            {"file": "gone.json", "sha": "0" * 40},
+            {"file": "sc/b.sc", "sha": hashlib.sha1(b"b").hexdigest()},
+        ]
+
+    def found(self, files=None, listing=None):
+        with zipfile.ZipFile(split_with(files or self.FILES, listing or self.listing(), "f" * 40)) as apk:
+            return pins.read_package(apk)
+
+    def test_the_content_sha_is_the_listing_in_cdn_form(self):
+        found = self.found()
+        self.assertEqual([f["file"] for f in found["cdn"]], ["assets.scdb", "a.csv", "sc/b.sc"])
+        expected = hashlib.sha1(("f" * 40 + hashlib.sha1(b"a").hexdigest() + hashlib.sha1(b"b").hexdigest()).encode()).hexdigest()
+        self.assertEqual(found["sha"], expected)
+        self.assertEqual(found["mismatched"], [])
+
+    def test_the_files_no_listing_vouches_for_are_the_client_bound_ones(self):
+        found = self.found()
+        self.assertEqual(sorted(found["unlisted"]), [".assetdbhash", "fingerprint.json", "settings.csv", "shaders/s.shader"])
+        self.assertEqual(found["scdb"], pins.short_sha(b"db"))
+
+    def test_a_package_is_refused_on_its_listing_its_content_sha_or_its_client_files(self):
+        found = self.found()
+        version = {"dataVersion": "1", "contentSha": found["sha"]}
+        lock = {"assetsScdb": found["scdb"], "clientFiles": dict(found["unlisted"])}
+        self.assertEqual(pins.check_package(version, lock, found), [])
+        self.assertEqual(len(pins.check_package(dict(version, contentSha="0"), lock, found)), 1)
+        moved = self.found(files=dict(self.FILES, **{"shaders/s.shader": b"t", "sc/b.sc": b"c"}))
+        problems = pins.check_package(version, lock, moved)
+        self.assertTrue(any("do not match the package's own listing, such as sc/b.sc" in p for p in problems), problems)
+        self.assertTrue(any("1 client-bound files changed" in p for p in problems), problems)
+
+    def test_tables_and_the_fork_are_held_to_the_version(self):
+        version = {"dataVersion": "16.635.3", "contentSha": "dae6"}
+        tables, fork = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.assertTrue(pins.check_tables(tables, version)[0].endswith("nothing says what they were built from"))
+        with open(os.path.join(tables, "build.properties"), "w") as f:
+            f.write("content_sha=dae6\ndata_version=16.635.3\n")
+        self.assertEqual(pins.check_tables(tables, version), [])
+        self.assertEqual(len(pins.check_tables(tables, dict(version, contentSha="0"))), 1)
+        with open(os.path.join(fork, "crforge-data.lock"), "w") as f:
+            f.write("# c\nversion=16.635.8\ncompatible=16.635.3 16.635.8\n")
+        self.assertEqual(pins.check_fork(fork, version), [])
+        self.assertEqual(len(pins.check_fork(fork, dict(version, dataVersion="16.402.20"))), 1)
+
+    def test_every_lock_in_the_repository_names_the_version_under_work(self):
+        version = pins.read_version(ROOT)
+        self.assertEqual(pins.check_locks(ROOT, version), [])
+        self.assertEqual(sorted(set(pins.LOCKS) - {pins.PACKAGE_LOCK, pins.BASELINE}), sorted(ledger.LOCKS.values()))
+
+
+class VersionReaders(unittest.TestCase):
+    """version-constants: the readers return what version.properties holds, whatever it holds."""
+    TEXT = "# the version under work\ndataVersion=9.9.9\ncontentSha=abc\npackage=x.xapk\ninnerApk=split_9.apk\n"
+
+    def write(self, text):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        path = os.path.join(folder, pins.VERSION)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return folder, path
+
+    def test_pins_reads_each_value(self):
+        folder, _ = self.write(self.TEXT)
+        self.assertEqual(pins.read_version(folder),
+                         {"dataVersion": "9.9.9", "contentSha": "abc", "package": "x.xapk", "innerApk": "split_9.apk"})
+
+    def test_pins_refuses_a_missing_key(self):
+        folder, _ = self.write(self.TEXT.replace("innerApk=split_9.apk\n", ""))
+        with self.assertRaises(SystemExit) as raised:
+            pins.read_version(folder)
+        self.assertIn("innerApk", str(raised.exception))
+
+    def test_the_bake_reads_the_same_values(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools", "bake"))
+        try:
+            import bake_roster
+        except ImportError as e:
+            self.skipTest("the bake's imports are missing: %s" % e)
+        finally:
+            sys.path.pop(0)
+        _, path = self.write(self.TEXT)
+        self.assertEqual(bake_roster.read_version(path)["innerApk"], "split_9.apk")
+        self.assertEqual(bake_roster.read_version(path)["dataVersion"], "9.9.9")
+
+
 class Rehearse(unittest.TestCase):
+    FILES = {"a.png": "1", "b.json": "2"}
+
+    def entry(self, files, code="c"):
+        return {"code": code, "files": files, "tree": rehearse.tree_sha(files)}
+
+    def test_an_unchanged_bake_must_reproduce_even_when_refreshing(self):
+        moved = dict(self.FILES, **{"a.png": "9"})
+        entry, failed, lines = rehearse.hold(self.entry(self.FILES), moved, "c", "env", "env", refresh=True)
+        self.assertIsNone(entry)
+        self.assertTrue(failed)
+        self.assertIn("does not reproduce", lines[0])
+        self.assertEqual(lines[1:], ["  changed a.png"])
+
+    def test_a_changed_bake_is_refreshed_and_its_moved_files_listed(self):
+        moved = {"a.png": "9", "c.png": "3"}
+        entry, failed, lines = rehearse.hold(self.entry(self.FILES), moved, "c2", "env", "env", refresh=True)
+        self.assertFalse(failed)
+        self.assertEqual(entry, self.entry(moved, "c2"))
+        self.assertEqual(lines[1:], ["  changed a.png", "  added c.png", "  removed b.json"])
+        entry, failed, _ = rehearse.hold(self.entry(self.FILES), moved, "c", "env2", "env", refresh=True)
+        self.assertEqual((entry["code"], failed), ("c", False))
+
+    def test_identical_output_refreshes_only_a_moved_code_sha(self):
+        self.assertEqual(rehearse.hold(self.entry(self.FILES), self.FILES, "c", "env", "env", refresh=True)[:2], (None, False))
+        entry, failed, _ = rehearse.hold(self.entry(self.FILES), self.FILES, "c2", "env", "env", refresh=True)
+        self.assertEqual((entry["code"], failed), ("c2", False))
+
+    def test_without_refresh_any_difference_fails_and_nothing_is_written(self):
+        entry, failed, lines = rehearse.hold(self.entry(self.FILES), {"a.png": "1"}, "c2", "env", "env", refresh=False)
+        self.assertEqual((entry, failed), (None, True))
+        self.assertIn("its scripts or lock changed since the baseline", lines[0])
+        self.assertEqual(rehearse.hold(None, self.FILES, "c", "env", "env", refresh=False)[:2], (None, True))
+        self.assertFalse(rehearse.hold(None, self.FILES, "c", "env", "env", refresh=True)[1])
+
     def test_compare_names_each_changed_added_and_removed_output(self):
         self.assertEqual(
             rehearse.compare({"a.png": "1", "b.json": "2", "c.png": "3"}, {"a.png": "1", "b.json": "9", "d.png": "4"}),

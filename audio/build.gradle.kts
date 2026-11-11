@@ -7,6 +7,10 @@ val gdxVersion = "1.14.2"
 // The LWJGL that libGDX 1.14.2's desktop backend brings, asked which OpenAL device opened.
 val lwjglVersion = "3.3.3"
 
+// The game version under work (version.properties at the root, read by the root build).
+val gameVersion = rootProject.extra["gameVersion"] as java.util.Properties
+val dataVersion: String = gameVersion.getProperty("dataVersion")
+
 dependencies {
     // The host provides both at run time.
     compileOnly("org.crforge:presentation-api:1.0-SNAPSHOT")
@@ -26,7 +30,7 @@ dependencies {
 // the jar stores them. A build without the bake packs what is there; one that asks for it packs the
 // fresh output.
 val bakedRoot = layout.buildDirectory.dir("baked")
-val bakedAudio = bakedRoot.map { it.dir("crforge-render-audio/16.635.3") }
+val bakedAudio = bakedRoot.map { it.dir("crforge-render-audio/$dataVersion") }
 
 tasks.jar {
     entryCompression = ZipEntryCompression.STORED
@@ -39,9 +43,13 @@ tasks.register<Exec>("bake") {
     description = "Bakes the battle's sound from the raw game package (-Pcrforge.xapk, -Pcrforge.python)."
     val xapk =
         (findProperty("crforge.xapk") as String?)
-            ?: rootProject.file("assets-src/Clash Royale_160635007.xapk").path
+            ?: rootProject.file("assets-src/" + gameVersion.getProperty("package")).path
     val python = (findProperty("crforge.python") as String?) ?: "python3"
-    inputs.files(rootProject.file("tools/audio/bake_audio.py"), rootProject.file("tools/audio/audio.lock.json"))
+    inputs.files(
+        rootProject.file("tools/audio/bake_audio.py"),
+        rootProject.file("tools/audio/audio.lock.json"),
+        rootProject.file("version.properties"),
+    )
     inputs.property("xapk", xapk)
     outputs.dir(bakedAudio)
     commandLine(

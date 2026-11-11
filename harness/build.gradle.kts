@@ -19,16 +19,49 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// The game version under work (version.properties at the root, read by the root build).
+val gameVersion = rootProject.extra["gameVersion"] as java.util.Properties
+
 /** The folder of built game tables: crforge's cache, as its build makes them. */
 val gameTables =
     (findProperty("crforge.gameTables") as String?)
-        ?: "${System.getProperty("user.home")}/.crforge/tables/16.635.3"
+        ?: "${System.getProperty("user.home")}/.crforge/tables/${gameVersion.getProperty("dataVersion")}"
+
+/** The crforge checkout, as settings.gradle.kts finds it. */
+val forkDir =
+    rootProject.file(
+        (findProperty("crforge.fork") as String?) ?: providers.environmentVariable("CRFORGE_FORK").getOrElse("../crforge-fork"),
+    )
+
+// Holds the version inputs to version.properties before anything reads the tables: every lock's
+// data version, the tables' build.properties (their folder name alone decides nothing) and the
+// fork's crforge-data.lock (tools/migration/pins.py; docs/migration.md). Reads no game package.
+val checkPins = tasks.register<Exec>("checkPins") {
+    group = "verification"
+    description = "Holds the locks, crforge's tables and the fork to version.properties."
+    val python = (findProperty("crforge.python") as String?) ?: "python3"
+    val tables = File(gameTables)
+    val command = mutableListOf(python, "-I", rootProject.file("tools/migration/pins.py").path, "check", "--fork", forkDir.path)
+    if (tables.isDirectory) command += listOf("--tables", tables.path)
+    commandLine(command)
+}
+
+// The migration tools' own tests (tools/migration/test_migration.py): no game data, a few seconds.
+val migrationTests = tasks.register<Exec>("migrationTests") {
+    group = "verification"
+    description = "Runs the version-move tools' unit tests."
+    val python = (findProperty("crforge.python") as String?) ?: "python3"
+    commandLine(python, "-I", rootProject.file("tools/migration/test_migration.py").path)
+}
+
+tasks.withType<JavaExec>().configureEach { dependsOn(checkPins) }
 
 val replay = rootProject.file("traces/archer-duel.json")
 
 // The headless W-20 gates on every committed trace (SimTracesTest): no window, no bake, no sound.
 // They need the game tables; with none at the configured folder the tests are skipped, and say so.
 tasks.test {
+    dependsOn(checkPins, migrationTests)
     systemProperty("crforge.gameTables", gameTables)
     systemProperty("crforgerender.traces", rootProject.file("traces").path)
     maxHeapSize = "768m"

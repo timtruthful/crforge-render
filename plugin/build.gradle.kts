@@ -5,6 +5,11 @@ plugins {
 // Matches the fork's gradle/libs.versions.toml: at run time the host's libGDX is the one used.
 val gdxVersion = "1.14.2"
 
+// The game version under work (version.properties at the root, read by the root build).
+val gameVersion = rootProject.extra["gameVersion"] as java.util.Properties
+val dataVersion: String = gameVersion.getProperty("dataVersion")
+val defaultXapk: String = rootProject.file("assets-src/" + gameVersion.getProperty("package")).path
+
 dependencies {
     implementation(project(":audio"))
 
@@ -23,20 +28,20 @@ dependencies {
 // carries it once `bake` has run, and without it the plugin refuses to start. About 700 MB, of PNGs
 // that are already compressed, so the jar stores them.
 val bakedRoot = layout.buildDirectory.dir("baked")
-val bakedArt = bakedRoot.map { it.dir("crforge-render/16.635.3") }
+val bakedArt = bakedRoot.map { it.dir("crforge-render/$dataVersion") }
 val bakeWork = layout.buildDirectory.dir("bake-work")
 // The effects' art and table, baked apart so that neither bake touches the other's output.
 val bakedEffectsRoot = layout.buildDirectory.dir("baked-effects")
-val bakedEffects = bakedEffectsRoot.map { it.dir("crforge-render/16.635.3") }
+val bakedEffects = bakedEffectsRoot.map { it.dir("crforge-render/$dataVersion") }
 
 // The HUD's art, baked apart: the roster's bake owns its own output folder.
 val bakedHudRoot = layout.buildDirectory.dir("baked-hud")
-val bakedHud = bakedHudRoot.map { it.dir("crforge-render/16.635.3") }
+val bakedHud = bakedHudRoot.map { it.dir("crforge-render/$dataVersion") }
 
 // The 3D actors' meshes, clips and textures, baked apart (tools/bake/bake_3d.py). Optional: without
 // them the plugin draws the 3D forms as stand-ins and says so.
 val baked3dRoot = layout.buildDirectory.dir("baked-3d")
-val baked3d = baked3dRoot.map { it.dir("crforge-render/16.635.3") }
+val baked3d = baked3dRoot.map { it.dir("crforge-render/$dataVersion") }
 
 sourceSets.main {
     resources.srcDir(bakedRoot)
@@ -55,12 +60,13 @@ val bakeEffects = tasks.register<Exec>("bakeEffects") {
     description = "Bakes the 2D effects from the raw game package (-Pcrforge.xapk, -Pcrforge.python)."
     val xapk =
         (findProperty("crforge.xapk") as String?)
-            ?: rootProject.file("assets-src/Clash Royale_160635007.xapk").path
+            ?: defaultXapk
     val python = (findProperty("crforge.python") as String?) ?: "python3"
     inputs.files(
         rootProject.file("tools/bake/bake_effects.py"),
         rootProject.file("tools/bake/bake_roster.py"),
         rootProject.file("tools/bake/effects.lock.json"),
+        rootProject.file("version.properties"),
     )
     inputs.property("xapk", xapk)
     outputs.dir(bakedEffects)
@@ -85,9 +91,13 @@ tasks.register<Exec>("bake") {
     description = "Bakes the 2D roster from the raw game package (-Pcrforge.xapk, -Pcrforge.python)."
     val xapk =
         (findProperty("crforge.xapk") as String?)
-            ?: rootProject.file("assets-src/Clash Royale_160635007.xapk").path
+            ?: defaultXapk
     val python = (findProperty("crforge.python") as String?) ?: "python3"
-    inputs.files(rootProject.file("tools/bake/bake_roster.py"), rootProject.file("tools/bake/roster.lock.json"))
+    inputs.files(
+        rootProject.file("tools/bake/bake_roster.py"),
+        rootProject.file("tools/bake/roster.lock.json"),
+        rootProject.file("version.properties"),
+    )
     inputs.property("xapk", xapk)
     outputs.dir(bakedArt)
     commandLine(
@@ -110,12 +120,13 @@ tasks.register<Exec>("bakeHud") {
     description = "Bakes the HUD from the raw game package (-Pcrforge.xapk, -Pcrforge.python)."
     val xapk =
         (findProperty("crforge.xapk") as String?)
-            ?: rootProject.file("assets-src/Clash Royale_160635007.xapk").path
+            ?: defaultXapk
     val python = (findProperty("crforge.python") as String?) ?: "python3"
     inputs.files(
         rootProject.file("tools/bake/bake_hud.py"),
         rootProject.file("tools/bake/bake_roster.py"),
         rootProject.file("tools/bake/hud.lock.json"),
+        rootProject.file("version.properties"),
     )
     inputs.property("xapk", xapk)
     outputs.dir(bakedHud)
@@ -145,12 +156,13 @@ tasks.register<Exec>("bake3d") {
             "tools/bake/requirements.txt and requirements-3d.txt). Fetches the pinned converter once."
     val xapk =
         (findProperty("crforge.xapk") as String?)
-            ?: rootProject.file("assets-src/Clash Royale_160635007.xapk").path
+            ?: defaultXapk
     val python = (findProperty("crforge.python") as String?) ?: "python3"
     inputs.files(
         rootProject.file("tools/bake/bake_3d.py"),
         rootProject.file("tools/bake/bake_roster.py"),
         rootProject.file("tools/bake/3d.lock.json"),
+        rootProject.file("version.properties"),
     )
     inputs.property("xapk", xapk)
     outputs.dir(baked3d)

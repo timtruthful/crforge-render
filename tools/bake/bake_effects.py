@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Bakes the 2D effects the roster's rows name, from the raw game package, into what the plugin loads.
 
-Reads split_3.apk as bake_roster.py does, and never runs anything from it. From it:
+Reads the asset split (`innerApk` in version.properties) as bake_roster.py does, and never runs
+anything from it. From it:
 
   assets/csv_logic/**               the rows and which effect each moment's column names
   assets/legacy_vfx/effects.json    effects and their timed components (W-16)

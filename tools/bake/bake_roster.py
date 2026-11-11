@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Bakes the art of the 2D card roster from the raw game package into what the plugin loads.
 
-Reads split_3.apk out of the XAPK into a work file (it is deflated inside the XAPK, so seeking in it
-there would inflate it again for every read) and never runs anything from it. From it:
+Reads the asset split (`innerApk` in version.properties) out of the XAPK into a work file (it is
+deflated inside the XAPK, so seeking in it there would inflate it again for every read) and never runs anything from it. From it:
 
   assets/csv_logic/**              the card, character, building, projectile and area effect rows
   assets/legacy_vfx/effects.json   the components of the effects an area effect row names
@@ -48,10 +48,27 @@ import texture2ddecoder
 import zstandard
 from PIL import Image
 
-# The game package this bake reads. A version move changes these two, the lock, and the other
-# places docs/migration.md lists.
-INNER_APK = "split_3.apk"
-DATA_VERSION = "16.635.3"
+# The game version under work, named once at the repository root (docs/migration.md).
+VERSION_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "version.properties")
+
+
+def read_version(path=VERSION_FILE):
+    """version.properties as {key: value}: `key=value` lines, `#` comments."""
+    values = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip()
+    return values
+
+
+# The game package this bake reads. A version move changes version.properties, the locks, and the
+# other places docs/migration.md lists.
+VERSION = read_version()
+INNER_APK = VERSION["innerApk"]
+DATA_VERSION = VERSION["dataVersion"]
 
 # The location whose shadow colour the renderer uses (docs/parity/README.md, shadow-look).
 SHADOW_LOCATION = "PvP_goblin"

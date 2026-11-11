@@ -3,9 +3,12 @@
 # because every run reads .no-mistakes.yaml from main; it does its work only when the branch under
 # validation is `staging`, and exits 0 at once on any other branch.
 #
-# On staging, one Gradle job at a time: each scene gate regenerates its hash, then runs again in a
-# fresh JVM without -Pcrforge.updateGolden to confirm it; then the simulation traces twice, held
-# equal; then the sound cue gate. A failure is
+# On staging, one job at a time: first the version pins (the package, the tables and the fork held
+# to version.properties) and the bakes' output held to tools/migration/outputs.json (rehearse.py
+# --refresh, which rewrites the entries of bakes whose scripts or lock changed, for review); then
+# each scene gate regenerates its hash, then runs again in a fresh JVM without
+# -Pcrforge.updateGolden to confirm it; then the simulation traces twice, held equal; then the sound
+# cue gate. A failure is
 # written as a finding naming the trace to $NO_MISTAKES_FINDINGS_FILE when that is set.
 set -u
 
@@ -38,8 +41,9 @@ out="${CRFORGE_STAGING_OUT:-$(mktemp -d)}"
 # Run worktrees are disposable and hold no raw package, so the inputs the bake needs live in a
 # per-user home that outlives them (docs/staging.md, "The bake's Python and the raw package").
 CRFORGE_HOME="${CRFORGE_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/crforge-render}"
-# The raw game package the bake defaults to (plugin/build.gradle.kts) and its lock is for.
-XAPK_NAME="Clash Royale_160635007.xapk"
+# The raw game package the bake defaults to (plugin/build.gradle.kts) and its lock is for, named in
+# version.properties, the one place that names the version under work.
+XAPK_NAME="$(sed -n 's/^package=//p' "$ROOT/version.properties")"
 requirements="$ROOT/tools/bake/requirements.txt"
 
 has_bake_modules() { [ -x "$1" ] && "$1" -I -c 'import texture2ddecoder, PIL, zstandard' >/dev/null 2>&1; }
@@ -107,6 +111,19 @@ run() { # id, file, what failed, gradle args...
   "${gradle[@]}" "$@" || finding "$id" "$file" "$what (${gradle[*]} $* failed; see the gate log)"
 }
 
+# The package is the content version.properties names, its client-bound files are the lock's, and
+# the tables and the fork are for that version (docs/migration.md, "What pins a version").
+tables="${CRFORGE_TABLES:-$HOME/.crforge/tables/$(sed -n 's/^dataVersion=//p' version.properties)}"
+echo "staging validation: tools/migration/pins.py check --xapk $CRFORGE_XAPK --tables $tables --fork $CRFORGE_FORK"
+python3 -I tools/migration/pins.py check --xapk "$CRFORGE_XAPK" --tables "$tables" --fork "$CRFORGE_FORK" \
+  || finding staging-pins version.properties "pins: the package, the tables or the fork is not the version version.properties names (see the gate log)"
+# Every bake's output, file by file, against the committed baseline. A bake whose scripts or lock
+# changed has its entry rewritten here; review outputs.json's diff and commit it with the hashes.
+echo "staging validation: tools/migration/rehearse.py --refresh"
+python3 -I tools/migration/rehearse.py --xapk "$CRFORGE_XAPK" --python "$CRFORGE_PYTHON" --scratch "$out/rehearse" --refresh \
+  || finding staging-bake-outputs tools/migration/outputs.json "rehearse: a bake refused, or its output moved with its scripts, lock and modules unchanged (see the gate log and $out/rehearse/<bake>.log)"
+rm -rf "$out/rehearse/work"
+
 for gate in renderSlice:traces/archer-duel.json renderBattle:traces/roster-battle.json rosterSweep:traces/sweep renderActor:traces/minion-giant.json; do
   task=${gate%%:*} trace=${gate#*:}
   name=$(basename "${trace%.json}")
@@ -126,5 +143,5 @@ run staging-cues-audioReplay traces "audioReplay: the sound cues no longer match
 if [ -n "${NO_MISTAKES_FINDINGS_FILE:-}" ] && [ ${#findings[@]} -gt 0 ]; then
   printf '%s\n' "${findings[@]}" | python3 -I -c 'import json,sys; json.dump({"findings":[json.loads(l) for l in sys.stdin]}, open(sys.argv[1],"w"), indent=2)' "$NO_MISTAKES_FINDINGS_FILE"
 fi
-[ ${#findings[@]} -eq 0 ] && echo "staging validation: green; commit any changed traces/*.scenes.sha256 and new traces/*.cues.txt on staging"
+[ ${#findings[@]} -eq 0 ] && echo "staging validation: green; commit any changed traces/*.scenes.sha256, new traces/*.cues.txt and a refreshed tools/migration/outputs.json on staging"
 [ ${#findings[@]} -eq 0 ]

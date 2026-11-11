@@ -21,8 +21,27 @@ repeat gates ([`parity/gates.md`](parity/gates.md)); it needs the game tables. A
 ## 2. Staging: the full validation
 
 Staging runs one full validation at a time, one Gradle job at a time
-([`tools/staging/validate.sh`](../tools/staging/validate.sh)). For each scene gate it regenerates
-the hash, then confirms it in a fresh JVM without the flag:
+([`tools/staging/validate.sh`](../tools/staging/validate.sh)). It first holds the version inputs to
+`version.properties` and the bakes' output to its committed baseline
+([`migration.md`](migration.md), "What pins a version"):
+
+```
+python3 -I tools/migration/pins.py check --xapk <package> --tables <tables> --fork <fork>
+python3 -I tools/migration/rehearse.py --xapk <package> --python <bake python> --scratch <dir>/rehearse --refresh
+```
+
+The first refuses a package that is not the content `version.properties` names, client-bound files
+that are not `package.lock.json`'s, and tables or a fork for another version. The second runs the
+roster, HUD, effects and sound bakes into scratch, one at a time (about 9 minutes, at most about
+0.9 GB), and holds each to `tools/migration/outputs.json` file by file. A bake whose scripts, lock
+and pinned modules are unchanged must reproduce its entry, or the gate fails: the pipeline does not
+reproduce. A bake whose scripts or lock changed has its entry rewritten and each moved file listed
+in the log, so a pull request that moves a bake's output needs no bake of its own: its output is
+reviewed here, in `outputs.json`'s diff. The 3D bake is not held yet (`3d-migration` in
+[`parity/README.md`](parity/README.md)).
+
+Then, for each scene gate, it regenerates the hash, then confirms it in a fresh JVM without the
+flag:
 
 ```
 ./gradlew --no-daemon --console=plain :harness:renderSlice  -Pcrforge.renderOut=<dir> -Pcrforge.updateGolden
@@ -52,8 +71,8 @@ then the sound cue gate, which holds every trace to its committed log (a new tra
 These need what the README's "Build and run" lists: the fork, the raw package, the bake's Python
 and the game tables. `renderActor` also runs `:plugin:bake3d`, so the bake's Python needs
 `tools/bake/requirements-3d.txt` as well; without it the bake refuses and says what to install.
-Review the regenerated `traces/*.scenes.sha256` and any new `traces/*.cues.txt`, and commit them on
-`staging`.
+Review the regenerated `traces/*.scenes.sha256`, any new `traces/*.cues.txt` and a refreshed
+`tools/migration/outputs.json`, and commit them on `staging`.
 
 ## 3. Staging to main
 
@@ -118,14 +137,16 @@ default `${XDG_DATA_HOME:-$HOME/.local/share}/crforge-render`.
   imports `texture2ddecoder`, `PIL` and `zstandard`; otherwise it installs again. The first run, and
   each pin change, installs (seconds with uv's cache; the network otherwise).
 - **The package.** Unless `CRFORGE_XAPK` is set, the script takes the first of
-  `<repo>/assets-src/Clash Royale_160635007.xapk` (a full checkout) and
-  `$CRFORGE_HOME/assets-src/Clash Royale_160635007.xapk`. It never fetches the package; put it, or a
+  `<repo>/assets-src/<package>` (a full checkout) and `$CRFORGE_HOME/assets-src/<package>`, where
+  `<package>` is the name `version.properties` gives (today `Clash Royale_160635007.xapk`). It never fetches the package; put it, or a
   symlink to it, in `$CRFORGE_HOME/assets-src/` once per machine:
 
   ```
   mkdir -p ~/.local/share/crforge-render/assets-src
   ln -s "<checkout>/assets-src/Clash Royale_160635007.xapk" ~/.local/share/crforge-render/assets-src/
   ```
+
+The tables default to `~/.crforge/tables/<dataVersion>`, or `CRFORGE_TABLES`.
 
 Before any gate it exits 1, naming the missing input and how to supply it, if there is no package,
 `CRFORGE_XAPK` is not a file, `CRFORGE_PYTHON` is set but is not executable or cannot import the

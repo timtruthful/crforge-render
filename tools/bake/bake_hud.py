@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Bakes the battle HUD from the raw game package into what the plugin loads.
 
-Reads split_3.apk out of the XAPK into a work file and never runs anything from it. From it:
+Reads the asset split (`innerApk` in version.properties) out of the XAPK into a work file and never
+runs anything from it. From it:
 
   assets/sc/ui.sc, ui_<n>.sctx      the HUD's clips, their child names and text fields, and its bars
   assets/sc/ui_spells.sc and others the hand's card icons, by each card row's IconSWF and IconFile
@@ -50,6 +51,8 @@ from bake_roster import (  # noqa: E402
     Refused,
     Rows,
     Table,
+    DATA_VERSION,
+    INNER_APK,
     number,
     ZSTD_MAGIC,
     read_sc,
@@ -392,9 +395,9 @@ def bake_font(data, atlas_file):
 
 def bake(args):
     os.makedirs(args.work, exist_ok=True)
-    inner = os.path.join(args.work, "split_3.apk")
+    inner = os.path.join(args.work, INNER_APK)
     if not os.path.exists(inner):
-        with zipfile.ZipFile(args.xapk) as xapk, xapk.open("split_3.apk") as source, open(inner + ".tmp", "wb") as out:
+        with zipfile.ZipFile(args.xapk) as xapk, xapk.open(INNER_APK) as source, open(inner + ".tmp", "wb") as out:
             shutil.copyfileobj(source, out, 1 << 20)
         os.replace(inner + ".tmp", inner)
     with zipfile.ZipFile(inner) as apk:
@@ -497,7 +500,7 @@ def run_bake(args, apk):
 
     sources = dict(sorted(sources.items()))
     if args.write_lock:
-        write_json(args.lock, {"sources": sources}, compact=False)
+        write_json(args.lock, {"dataVersion": DATA_VERSION, "sources": sources}, compact=False)
     with open(args.lock, encoding="utf-8") as lock_file:
         lock = json.load(lock_file)
     if sources != lock["sources"]:

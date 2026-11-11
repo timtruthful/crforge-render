@@ -24,7 +24,7 @@ moves" in [`../parity/README.md`](../parity/README.md).
 2. **Before this, only the sound was held to its output (Known).** The 2D bakes hold their
    sources to their locks, but their output hashes were written only into manifests under
    `build/`. `tools/migration/outputs.json` now holds every file's hash. Nothing but
-   `rehearse.py` reads it.
+   `rehearse.py` reads it. (Since the follow-ups below, staging's validation holds it.)
 3. **The ledger reaches every file the bakes read (Known), and over-reports (Believed).** All
    811 locked files are cited by at least one provenance entry. On 16.635.3 → 16.635.8 the join
    names 34 entries to re-check; on 16.402.22 → 16.635.3, 73.
@@ -33,6 +33,7 @@ moves" in [`../parity/README.md`](../parity/README.md).
    are written again. Whether their output then changes is Unknown.
 5. **The version is written in 14 files, and three pins are missing (Known).** The tables, the
    client-bound files and the package's own identity are not held to the renderer's locks.
+   (Closed by the follow-ups below.)
 
 ## The bakes
 
@@ -81,13 +82,36 @@ Nothing that was run failed to reproduce. What the rehearsal could not show:
 | Gap | What is known | What is missing |
 |---|---|---|
 | `version-move` | Every step on one version | A move to another: new locks, tables, traces, tag |
-| `output-baseline` | `rehearse.py` holds all four bakes to it | Neither the bakes nor staging read it, so it goes stale when a change moves an output |
-| `version-constants` | The 14 files are listed | The version is not read from one place. `hud.lock.json` has no `dataVersion` |
-| `tables-pin` | crforge's tables name their content sha | Nothing holds them to the renderer's locks |
-| `package-identity` | VM-08's normalization, by hand | No tool computes a package's CDN-form content sha |
-| `client-files-pin` | No bake reads one yet | Shaders and `settings.csv` are in no lock |
-| `scdb-row-diff` | VM-10's row diff, by hand | No tool |
+| `output-baseline` | `rehearse.py` holds all four bakes to it | Neither the bakes nor staging read it, so it goes stale when a change moves an output (followed up: staging holds it) |
+| `version-constants` | The 14 files are listed | The version is not read from one place. `hud.lock.json` has no `dataVersion` (followed up) |
+| `tables-pin` | crforge's tables name their content sha | Nothing holds them to the renderer's locks (followed up) |
+| `package-identity` | VM-08's normalization, by hand | No tool computes a package's CDN-form content sha (followed up) |
+| `client-files-pin` | No bake reads one yet | Shaders and `settings.csv` are in no lock (followed up) |
+| `scdb-row-diff` | VM-10's row diff, by hand | No tool (followed up) |
 | `ledger-reach` | Every locked file is cited | 97 entries cite no file; `version:` lines are prose |
+
+## The follow-ups (2026-11-11)
+
+Issues #45, #46 and #47 closed the pins and the tools the rehearsal found missing. Provenance:
+`rehearsal-version-file` to `rehearsal-scdb-rows`. No bake, render or scene hash was run for them.
+
+- **One place names the version (Known).** `version.properties` holds the data version, its
+  content sha, the package and the split. The build, the plugin, the harness, the bakes, `run.sh`
+  and the staging script read it, every lock names its `dataVersion`, and the readers are unit-tested
+  (no code named the version at this change, by `git grep`).
+- **The tables and the fork are held to it (Known).** `:harness:checkPins` runs before the unit
+  tests and every harness task, and refuses tables whose `build.properties` names another data
+  version or content sha, and a fork that does not play the version.
+- **The package's identity is computed (Known).** `pins.py` reproduces `dae6c6cc…` from the
+  package, as VM-08 did by hand, after holding all 11,466 listed files to their SHA-1.
+- **The client-bound files are locked (Known).** `package.lock.json` holds VM-12's 145 files no
+  listing vouches for, and `assets.scdb`.
+- **`assets.scdb` is diffed by row (Known).** `ledger.py scdb` gives VM-10's counts on the CDN's
+  16.635.3 and 16.635.8 databases, and finds the package's database equal to the CDN's 16.635.3
+  row for row.
+- **Staging holds the bakes' output (not yet run).** Its validation runs `rehearse.py --refresh`:
+  unchanged bakes must reproduce the baseline, and changed ones refresh it for review. The
+  baseline is already stale against staging, so its first run rewrites every entry.
 
 Also found and fixed:
 

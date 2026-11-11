@@ -1,4 +1,5 @@
 {
+ "dataVersion": "16.635.3",
  "decoder": {
   "license": "ISC-style, COPYING in https://github.com/vgmstream/vgmstream",
   "name": "vgmstream-cli",

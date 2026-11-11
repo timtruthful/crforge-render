@@ -20,7 +20,7 @@ import java.util.Set;
 public final class AudioManifest {
 
   /** Where the bake's output sits on the classpath. */
-  public static final String ROOT = "crforge-render-audio/16.635.3/";
+  public static final String ROOT = "crforge-render-audio/" + GameVersion.DATA_VERSION + "/";
 
   /**
    * A row's numbers. Clip fields are -1 when the row has no such clip. {@code projectile} is the

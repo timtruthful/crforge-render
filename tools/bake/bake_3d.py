@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Bakes the 3D actors the renderer draws from the raw game package: today one, MinionGiant.
 
-Reads split_3.apk out of the XAPK into a work file, as the roster's bake does, and never runs
-anything from it. For each actor it walks the game's own data (docs/findings/3d-pipeline.md and
-docs/findings/3d-first-actor.md):
+Reads the asset split (`innerApk` in version.properties) out of the XAPK into a work file, as the
+roster's bake does, and never runs anything from it. For each actor it walks the game's own data
+(docs/findings/3d-pipeline.md and docs/findings/3d-first-actor.md):
 
   csv_logic row            PrefabAsset
   assets.scdb prefab       the model node's place and scale, its model and its ASM

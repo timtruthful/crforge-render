@@ -1,4 +1,5 @@
 {
+  "dataVersion": "16.635.3",
   "sources": {
     "assets/csv_client/client_globals.csv": "72d37d5afdc5a059",
     "assets/csv_client/health_bars.csv": "754167f71301a48e",

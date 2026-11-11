@@ -31,7 +31,7 @@ interface ArtLibrary {
   /** The bake's output on the classpath. */
   final class Baked implements ArtLibrary {
 
-    static final String ROOT = "/crforge-render/16.635.3/";
+    static final String ROOT = "/crforge-render/" + GameVersion.DATA_VERSION + "/";
 
     private static final int FILES_HELD = 48;
 

@@ -10,50 +10,67 @@ and what did not reproduce, are in [`findings/version-rehearsal.md`](findings/ve
 
 The version under work is data **16.635.3** (content sha `dae6c6cc…`), from
 `Clash Royale_160635007.xapk` (client 16.635.7, Believed), with rules read from client code
-**16.402.20**.
+**16.402.20**. The code names it in one place, [`version.properties`](../version.properties) at the
+root (below).
 
 ## What pins a version
 
 | Input | Pinned by | Checked by |
 |---|---|---|
-| The raw package's files that each bake reads | `sources` in [`tools/bake/roster.lock.json`](../tools/bake/roster.lock.json) (620 files), [`hud.lock.json`](../tools/bake/hud.lock.json) (367), [`effects.lock.json`](../tools/bake/effects.lock.json) (400), [`3d.lock.json`](../tools/bake/3d.lock.json) (316): the first 16 hex digits of each file's SHA-256. [`tools/audio/audio.lock.json`](../tools/audio/audio.lock.json) (222): SHA-1 | Each bake, before it writes anything. Another package is refused, naming the files that differ |
+| The version under work | [`version.properties`](../version.properties): `dataVersion`, `contentSha` (CDN form), `package`, `innerApk` | Every lock names the same `dataVersion` ([`tools/migration/pins.py`](../tools/migration/pins.py), run before `:harness:test` and every harness task as `:harness:checkPins`, and by staging) |
+| The package's identity | `contentSha` in `version.properties` | `pins.py check --xapk`: every file the package's own listing names matches it by SHA-1, and the listing in CDN form (VM-08) hashes to `contentSha`. Staging runs it first, on every validation |
+| The raw package's files that each bake reads | `sources` in [`tools/bake/roster.lock.json`](../tools/bake/roster.lock.json) (626 files), [`hud.lock.json`](../tools/bake/hud.lock.json) (367), [`effects.lock.json`](../tools/bake/effects.lock.json) (402), [`3d.lock.json`](../tools/bake/3d.lock.json) (316): the first 16 hex digits of each file's SHA-256. [`tools/audio/audio.lock.json`](../tools/audio/audio.lock.json) (274): SHA-1 | Each bake, before it writes anything. Another package is refused, naming the files that differ |
+| The files no listing vouches for: the client-bound files (VM-12: 139 `.shader`, `settings.csv`, `level/starting_home.json`, `version.number`), the listing's own three (`fingerprint.json`, `.assetdbhash`, `build.tag`), and `assets.scdb` | [`tools/migration/package.lock.json`](../tools/migration/package.lock.json): 145 files and the database, by the first 16 hex digits of their SHA-256. `.assetdbhash` stands for the database in CDN form, but how it is computed is Unknown (VM-08), so the database is pinned by its own hash | `pins.py check --xapk`, on staging. No bake reads a client-bound file yet |
 | The 2D forms | `formCounts` in `roster.lock.json` | The roster bake |
 | The sound's output | `output_sha256` in `audio.lock.json` | The audio bake |
-| Every bake's output, file by file | [`tools/migration/outputs.json`](../tools/migration/outputs.json) | `tools/migration/rehearse.py` only. Neither the bakes nor staging read it (`output-baseline` in [`parity/README.md`](parity/README.md)) |
+| Every bake's output, file by file | [`tools/migration/outputs.json`](../tools/migration/outputs.json) | Staging's validation, with `rehearse.py --refresh` ([`staging.md`](staging.md)): a bake whose scripts, lock and modules are unchanged must reproduce it, and one whose scripts or lock changed has its entry rewritten for review. Not the 3D bake (`3d-migration`) |
 | The sound decoder | `decoder` in `audio.lock.json`: vgmstream r2168 by SHA-256 | The audio bake, as it fetches it |
 | The 3D bake's glTF converter | `converter` in `3d.lock.json`: gltf-combiner `ca6f0bb` by the SHA-256 of its source archive, with its modules in [`tools/bake/requirements-3d.txt`](../tools/bake/requirements-3d.txt) | The 3D bake, as it fetches it. `rehearse.py` does not run the 3D bake yet (`3d-migration`) |
 | The bake's Python modules | [`tools/bake/requirements.txt`](../tools/bake/requirements.txt), and `environment` in `outputs.json` | `rehearse.py` reports a different environment. Nothing refuses one |
-| crforge's tables | The folder name `~/.crforge/tables/16.635.3` (`harness/build.gradle.kts`). Its `build.properties` names `content_sha`, `data_version` and `client_version` | crforge refuses a trace whose `content_sha` is not the tables' (VM-04). Nothing checks the tables against the renderer's locks (`tables-pin`) |
+| crforge's tables | `~/.crforge/tables/<dataVersion>` by default (`harness/build.gradle.kts`). Their `build.properties` names `content_sha`, `data_version` and `client_version` | `:harness:checkPins` (`pins.py check --tables`): `data_version` and `content_sha` must be `version.properties`'. crforge also refuses a trace whose `content_sha` is not the tables' (VM-04). `client_version` is crforge's label for the content set and is not compared |
+| crforge itself | `crforge-data.lock` in the fork: `version` and `compatible` | `:harness:checkPins` (`pins.py check --fork`): the data version must be among `compatible`, a version crforge plays (VM-02) |
 | The traces | `content_sha` in each of the 27 files under [`traces/`](../traces/) | crforge, as above |
-| Client-bound files (`.shader`, `settings.csv`; VM-12) | Nothing. No bake reads one yet | Nothing (`client-files-pin`) |
 | Client code | The ledger's `libg` entries name 16.402.20 | By hand: a new capture, re-read (the client note atop [`parity/effects.md`](parity/effects.md), `audio-version-gap` in [`parity/audio.md`](parity/audio.md)) |
 
-The version string also sits in code, and a move changes each one by hand (`version-constants`):
+### One place names the version
 
-| File | What |
+`version.properties` is read by everything that used to write the version out:
+
+| Reader | What it takes |
 |---|---|
-| `tools/bake/bake_roster.py` | `DATA_VERSION`, `INNER_APK` |
-| `tools/bake/bake_hud.py`, `tools/audio/bake_audio.py` | `split_3.apk`, written out |
-| `plugin/build.gradle.kts` | the four output folders `crforge-render/16.635.3` (the 3D bake's among them), and the default package name |
-| `plugin/src/main/java/crforgerender/ArtLibrary.java` | `ROOT` |
-| `audio/build.gradle.kts`, `audio/src/main/java/crforgerender/audio/AudioManifest.java` | `crforge-render-audio/16.635.3`, the default package name |
-| `harness/build.gradle.kts` | the tables' default folder |
-| `harness/src/main/java/crforgerender/harness/RosterSheet.java`, `WriteRosterTraces.java` | `/crforge-render/16.635.3/roster.json` |
-| `run.sh` | `DATA_VERSION`, `XAPK_NAME` |
-| `tools/staging/validate.sh` | `XAPK_NAME`, the default package name |
-| `README.md`, `docs/staging.md` | the tables' folder and the package's name |
+| The root `build.gradle.kts` | All four keys, refusing a file that lacks one. It generates `GameVersion.DATA_VERSION` for `:plugin` (`crforgerender`) and `:audio` (`crforgerender.audio`) |
+| `plugin/build.gradle.kts`, `audio/build.gradle.kts` | The baked folders `crforge-render/<dataVersion>` and `crforge-render-audio/<dataVersion>`, the default package `assets-src/<package>`, and the file as an input of every bake task |
+| `ArtLibrary.ROOT`, `AudioManifest.ROOT`, the harness's `RosterSheet` and `WriteRosterTraces` | `GameVersion.DATA_VERSION` |
+| `harness/build.gradle.kts` | The tables' default folder, and `checkPins` |
+| `tools/bake/bake_roster.py` (and through it the HUD, effects and 3D bakes), `tools/audio/bake_audio.py` | `DATA_VERSION`, written into each lock with its lock-writing flag, and `INNER_APK` |
+| `run.sh`, `tools/staging/validate.sh` | The data version and the package's name |
 
-`git grep -n -E "16\.635|160635007|split_3"` outside `docs/`, `traces/` and the locks lists them.
+The Python readers are unit-tested (`VersionReaders` in `tools/migration/test_migration.py`: `pins.read_version`
+and the bake's `read_version`, each against a temporary
+`version.properties`). That no code writes the version out is checked by hand: at this change
+`git grep -E '16\.635|160635007|split_3'` outside `docs/`, `traces/`, the locks and the tests
+found none in code, and a version move should run it again. The docs, the traces, the locks and
+the tests' own fixtures name the version on purpose: they record what was derived on it.
 
 ## The tools
 
 ```
-python3 -I tools/migration/rehearse.py --xapk <package> --python <bake python> --scratch <dir>
+python3 -I tools/migration/pins.py check [--xapk <package>] [--tables <dir>] [--fork <dir>]
+python3 -I tools/migration/pins.py write-lock --xapk <package>
+python3 -I tools/migration/rehearse.py --xapk <package> --python <bake python> --scratch <dir> [--refresh]
 python3 -I tools/migration/ledger.py diff <old listing> <new listing>
+python3 -I tools/migration/ledger.py scdb <old> <new>
 python3 -I tools/migration/ledger.py deps <path>...
 python3 -I tools/migration/ledger.py index
 python3 -I tools/migration/test_migration.py
 ```
+
+- **`pins.py`** holds the version inputs to `version.properties`: every lock's `dataVersion`,
+  crforge's tables (`--tables`), the fork's `crforge-data.lock` (`--fork`), and the package
+  (`--xapk`): its files against its own listing, the listing in CDN form against `contentSha`, and
+  the files no listing vouches for and `assets.scdb` against `package.lock.json`. With `--xapk` it
+  copies the split to a temporary folder and takes about 20 seconds. `write-lock` writes
+  `package.lock.json`, and refuses a package that is not the content `version.properties` names.
 
 - **`rehearse.py`** runs the four bakes one at a time, as the Gradle `bake` tasks run them, from the
   committed locks, into `<scratch>`. It hashes every file each one writes, holds them to
@@ -62,12 +79,20 @@ python3 -I tools/migration/test_migration.py
   removed, and says when a bake's scripts or lock changed since the baseline was written. All four
   take about 9 minutes and at most about 0.9 GB of memory. `--write-baseline` writes
   `outputs.json` from the run instead, and `--only` and `--keep` narrow and keep a run.
+  `--refresh` is staging's hold: a bake whose scripts, lock and pinned modules match the
+  baseline's must reproduce it, or the run fails; a bake whose scripts or lock changed has its
+  entry rewritten, listing each file that moved, for review in `outputs.json`'s diff.
 - **`ledger.py`** joins a listing to the provenance ledger. A listing is a lock or a content
   fingerprint (`fingerprint.json`). For each changed, added or removed file it names the bakes
   whose lock holds it and every `docs/provenance/` entry whose `asset:` or `table:` lines cite it,
   then lists the entries to re-check, each with the version it was derived on. Matching is by path
   text, and loose on purpose: it over-reports rather than miss an entry. `index` lists every locked
-  file the same way, then the entries that cite no game file, which no file diff can reach.
+  file the same way, then the entries that cite no game file or database row, which no diff can
+  reach. `scdb` diffs `assets.scdb` row by row (VM-10): each path's `meta` and `asset` fields,
+  `meta.data` counted apart, joined to the entries whose `scdb:` or `assets.scdb` source lines
+  name the row, then the entries to re-check and those that cite the database as a whole. Either
+  side is a database, the CDN's `scdb` container (its XXH3 hash is not checked), a split or a
+  package.
 
 Scratch output goes outside the repository. Run nothing else heavy alongside a bake.
 
@@ -75,13 +100,15 @@ Scratch output goes outside the repository. Run nothing else heavy alongside a b
 
 Run this on the current version first. A move starts only from a pipeline that reproduces.
 
-1. `python3 -I tools/migration/rehearse.py --xapk <package> --python <bake python> --scratch <dir>`.
-   Every bake must say `identical to the baseline`. If one differs and its scripts or lock changed
-   since the baseline, a merged change moved the output without refreshing the baseline: review
-   that change, then `--write-baseline` on a clean checkout of it. If one differs and nothing
-   changed, the pipeline does not reproduce: stop, and track it.
-2. `python3 -I tools/migration/test_migration.py`, and the bake's own tests (`README.md`).
-3. Delete `<dir>`.
+1. `python3 -I tools/migration/pins.py check --xapk <package> --tables <tables> --fork <fork>`.
+   Every pin must hold.
+2. `python3 -I tools/migration/rehearse.py --xapk <package> --python <bake python> --scratch <dir>`.
+   Every bake must say `identical to the baseline`. Staging refreshes the baseline whenever a merged
+   change moves a bake's scripts or lock, so a difference here means the checkout is ahead of the
+   last staging validation (run it), or, with nothing changed, that the pipeline does not
+   reproduce: stop, and track it.
+3. `python3 -I tools/migration/test_migration.py`, and the bake's own tests (`README.md`).
+4. Delete `<dir>`.
 
 ## The move, step by step
 
@@ -91,19 +118,24 @@ tables build for it, and the fork carries it. A newer version existing does not 
 
 1. **Branch.** One version under work. Note the old version's last commit for step 12.
 2. **The new package.** Put it in `assets-src/` (never committed). Its content sha in CDN form
-   should equal the one crforge's lock names, computed locally as in VM-08. **Not rehearsed:** no
-   tool computes it yet (`package-identity`).
+   must equal the one crforge's tables will name: `pins.py check --xapk <new package>` prints it
+   in its refusal, as the package is not yet the version `version.properties` names. **Rehearsed**
+   on the current package only: `pins.py` reproduces `dae6c6cc…` from it.
 3. **The tables.** Build crforge's tables for the new version (`./run.sh` explains how, or
-   `:tables:dataVersionTables` in the fork), and check that `build.properties` names the content
-   sha of step 2. **Not rehearsed**, as the version did not move.
+   `:tables:dataVersionTables` in the fork). Their `build.properties` must name the content sha of
+   step 2; `pins.py` checks it once step 5 names the version. **Not rehearsed**, as the version did
+   not move.
 4. **The estimate.** Diff the two content fingerprints, old and new, through the ledger:
    `ledger.py diff <old fingerprint> <new fingerprint>`. It lists the files that moved, the bakes
    and entries each one reaches, and the files no bake reads and no entry cites. Rehearsed on
    16.635.3 → 16.635.8 and 16.402.22 → 16.635.3 (the findings). A fingerprint does not list
-   `assets.scdb`'s rows: diff them by row too (VM-10). **Not rehearsed** here: no tool does the
-   row diff yet (`scdb-row-diff`).
-5. **The version constants.** Change each place in the table above, in one commit. **Not
-   rehearsed**: the version did not change.
+   `assets.scdb`'s rows, so diff them too: `ledger.py scdb <old package> <new package or CDN
+   assets.scdb>`. **Rehearsed** on 16.635.3 → 16.635.8, the CDN's two databases: 2 rows changed
+   (1 asset, 1 `meta.data` alone) and 2 added, VM-10's counts.
+5. **The version.** Change `version.properties`, then write `package.lock.json` from the new
+   package (`pins.py write-lock --xapk <package>`) and review its diff: a moved shader or
+   `settings.csv` is client-bound, and matters once a bake reads it. **Not rehearsed**: the
+   version did not change.
 6. **The new locks.** Run each bake with its lock-writing flag, one at a time, into scratch:
    `bake_roster.py`, `bake_hud.py`, `bake_effects.py` with `--write-lock`, and `bake_audio.py` with
    `--update-lock`, each with `--xapk`, `--lock`, `--work` and `--out` as the Gradle tasks pass
@@ -117,7 +149,9 @@ tables build for it, and the fork carries it. A newer version existing does not 
    description. Rehearsed on the unchanged locks: all four diffs are empty, as they should be.
 8. **The output diff.** `rehearse.py` against the old baseline lists every baked file that
    changed, was added or was removed. Look at the changed art and listen to the changed sound.
-   Then `rehearse.py --write-baseline`, and commit `outputs.json`.
+   Then `rehearse.py --write-baseline`, and commit `outputs.json`. (Staging's `--refresh` would
+   also rewrite it, since the locks moved; doing it here puts the reviewed diff in the move's own
+   change.)
 9. **The ledger.** Re-check each entry from steps 4 and 7 against the new data. Where it still
    holds, update its `version:` line. Where it does not, change the decision and its source, and
    the code with it. An entry that rests on `libg` stays marked with the client version it was read

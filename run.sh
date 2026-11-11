@@ -7,10 +7,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 CALLER_DIR="$PWD"
 
-# The data version the harness defaults to (harness/build.gradle.kts) and the replay is recorded on.
-DATA_VERSION="16.635.3"
-# The raw game package the bake defaults to (plugin/build.gradle.kts) and its lock is for.
-XAPK_NAME="Clash Royale_160635007.xapk"
+# The game version under work, named once in version.properties (docs/migration.md): the data
+# version the harness defaults to and the replay is recorded on, and the raw game package the bake
+# defaults to and its lock is for.
+version_field() { sed -n "s/^$1=//p" "$ROOT/version.properties"; }
+DATA_VERSION="$(version_field dataVersion)"
+XAPK_NAME="$(version_field package)"
+[ -n "$DATA_VERSION" ] && [ -n "$XAPK_NAME" ] || { echo "ERROR: $ROOT/version.properties names no dataVersion or package" >&2; exit 1; }
 # Modest on purpose: WSL's memory is shared with whatever else is building.
 GRADLE_JVM_ARGS="-Xmx1g -XX:MaxMetaspaceSize=384m -Dfile.encoding=UTF-8"
 BAKED_DIR="$ROOT/plugin/build/baked"
