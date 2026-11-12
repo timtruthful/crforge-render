@@ -83,6 +83,18 @@ then the sound cue gate, which holds every trace to its committed log (a new tra
 ./gradlew --no-daemon --console=plain :harness:audioReplay
 ```
 
+and last, where the renderer stands ([`map.md`](map.md)), printed and saved as `<dir>/status.md`:
+
+```
+python3 -I tools/status/status.py
+```
+
+It counts the parity rows by state and the open issues by milestone and label, lists the open
+issues a commit on staging closes, and checks that every open fidelity issue (label `gaps`) and its
+parity row name each other and that every open issue has a milestone. It is a report, not a gate:
+what it finds does not fail the validation. It reads the issues through `gh`; without `gh` it says
+so and reports the parity rows alone.
+
 The renders, traces and cue gate read the committed art, sound and tables, so the run worktree needs
 its git-lfs files downloaded. The pins check and the rehearsal need the raw package and the bake's
 Python (below).
@@ -103,6 +115,13 @@ validation above as a command gate. That gate is a deliberate no-op on a task br
 the staging-to-main run does not validate again: the full validation is run locally on the staging
 snapshot by the staging task (`CRFORGE_STAGING_FORCE=1`), and its green log is what a PR into main
 cites.
+
+The PR into main carries the validation's `status.md` in its body, or the output of
+`python3 -I tools/status/status.py` run again on the staging snapshot if issues changed since. Its
+`Closes #N` lines are what close, at the merge, the issues the batch fixed. GitHub closes an issue
+only when its closing line reaches main, and the PRs into main have been squash-merged, so the
+staging commits' own `Closes #N` lines never reach it: issue #28, fixed in the first batch, stayed
+open that way.
 
 ## How no-mistakes runs both
 
