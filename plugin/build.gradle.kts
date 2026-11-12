@@ -169,6 +169,16 @@ tasks.register<Exec>("bake3d") {
     inputs.property("xapk", xapk)
     outputs.dir(baked3d)
     clearsBeforeBaking(baked3d)
+    doFirst {
+        val probe = ProcessBuilder(python, "-I", "-c", "import flatbuffers, numpy, orjson").redirectErrorStream(true).start()
+        probe.inputStream.readBytes()
+        if (probe.waitFor() != 0) {
+            throw GradleException(
+                "$python cannot import the converter's modules: install tools/bake/requirements-3d.txt, " +
+                    "or name another Python with -Pcrforge.python",
+            )
+        }
+    }
     commandLine(
         python,
         "-I",

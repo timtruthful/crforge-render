@@ -145,11 +145,11 @@ default `${XDG_DATA_HOME:-$HOME/.local/share}/crforge-render`.
 
 - **The Python.** Unless `CRFORGE_PYTHON` is set, the script makes the venv itself, the way
   `run.sh` makes `build/bake-venv`: with uv if there is one (on `PATH` or `~/.local/bin/uv`), else
-  `python3 -m venv` and pip, from `tools/bake/requirements.txt`, into
-  `$CRFORGE_HOME/bake-venv/<first 12 hex of the requirements' sha256>/`. Naming the directory by the
+  `python3 -m venv` and pip, from `tools/bake/requirements.txt` and `requirements-3d.txt`, into
+  `$CRFORGE_HOME/bake-venv/<first 12 hex of the two files' sha256>/`. Naming the directory by the
   pins means a pin change makes a new venv instead of reusing one with the old pins. It writes
   `.complete` there last, and reuses the venv only when that marker is present and the Python
-  imports `texture2ddecoder`, `PIL` and `zstandard`; otherwise it installs again. The first run, and
+  imports `texture2ddecoder`, `PIL`, `zstandard`, `flatbuffers`, `numpy` and `orjson`; otherwise it installs again. The first run, and
   each pin change, installs (seconds with uv's cache; the network otherwise).
 - **The package.** Unless `CRFORGE_XAPK` is set, the script takes the first of
   `<repo>/assets-src/<package>` (a full checkout) and `$CRFORGE_HOME/assets-src/<package>`, where
@@ -165,7 +165,7 @@ The tables default to the committed `tables/<dataVersion>`, or `CRFORGE_TABLES`.
 
 Before any gate it exits 1, naming the missing input and how to supply it, if there is no package,
 `CRFORGE_XAPK` is not a file, `CRFORGE_PYTHON` is set but is not executable or cannot import the
-three modules, or the venv cannot be made. It prints the Python and package it chose before the
+six modules, or the venv cannot be made. It prints the Python and package it chose before the
 first Gradle call. This resolution was checked against a stub `gradlew` (every path above, including
 a failed install); its first full live use is the next staging batch.
 

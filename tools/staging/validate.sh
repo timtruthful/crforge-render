@@ -45,15 +45,16 @@ CRFORGE_HOME="${CRFORGE_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/crforge-rende
 # version.properties, the one place that names the version under work.
 XAPK_NAME="$(sed -n 's/^package=//p' "$ROOT/version.properties")"
 requirements="$ROOT/tools/bake/requirements.txt"
+requirements3d="$ROOT/tools/bake/requirements-3d.txt"
 
-has_bake_modules() { [ -x "$1" ] && "$1" -I -c 'import texture2ddecoder, PIL, zstandard' >/dev/null 2>&1; }
+has_bake_modules() { [ -x "$1" ] && "$1" -I -c 'import texture2ddecoder, PIL, zstandard, flatbuffers, numpy, orjson' >/dev/null 2>&1; }
 
 # Makes the bake's environment from the pinned requirements, once per set of pins: the directory is
 # named by the requirements' hash, so a pin change makes a new one rather than reusing a stale one.
 # `.complete` is written last, so an interrupted install is redone, not trusted.
 bake_venv() {
   local pins venv uv
-  pins=$(sha256sum "$requirements" | cut -c1-12) || return 1
+  pins=$(cat "$requirements" "$requirements3d" | sha256sum | cut -c1-12) || return 1
   venv="$CRFORGE_HOME/bake-venv/$pins"
   if [ -f "$venv/.complete" ] && has_bake_modules "$venv/bin/python"; then
     printf '%s\n' "$venv/bin/python"; return 0
@@ -64,10 +65,10 @@ bake_venv() {
   uv="$(command -v uv || echo "$HOME/.local/bin/uv")"
   if [ -x "$uv" ]; then
     "$uv" venv --quiet --clear "$venv" >&2 &&
-      "$uv" pip install --quiet --python "$venv/bin/python" -r "$requirements" >&2 || return 1
+      "$uv" pip install --quiet --python "$venv/bin/python" -r "$requirements" -r "$requirements3d" >&2 || return 1
   else
     python3 -m venv --clear "$venv" >&2 &&
-      "$venv/bin/python" -m pip install --quiet -r "$requirements" >&2 || return 1
+      "$venv/bin/python" -m pip install --quiet -r "$requirements" -r "$requirements3d" >&2 || return 1
   fi
   has_bake_modules "$venv/bin/python" || return 1
   : > "$venv/.complete"
@@ -88,11 +89,11 @@ elif [ ! -f "$CRFORGE_XAPK" ]; then
 fi
 if [ -n "${CRFORGE_PYTHON:-}" ]; then
   if ! has_bake_modules "$CRFORGE_PYTHON"; then
-    echo "staging validation: CRFORGE_PYTHON ($CRFORGE_PYTHON) must be an executable Python that imports texture2ddecoder, PIL and zstandard (a venv with tools/bake/requirements.txt); fix it, or unset it to let the script make one under $CRFORGE_HOME/bake-venv" >&2
+    echo "staging validation: CRFORGE_PYTHON ($CRFORGE_PYTHON) must be an executable Python that imports texture2ddecoder, PIL, zstandard, flatbuffers, numpy and orjson (a venv with tools/bake/requirements.txt and requirements-3d.txt); fix it, or unset it to let the script make one under $CRFORGE_HOME/bake-venv" >&2
     exit 1
   fi
 elif ! CRFORGE_PYTHON=$(bake_venv); then
-  echo "staging validation: could not make the bake's Python under $CRFORGE_HOME/bake-venv from tools/bake/requirements.txt; it needs uv (or python3 with venv and pip), and the network unless their cache already holds the pins. Get uv, or set CRFORGE_PYTHON to a Python with tools/bake/requirements.txt" >&2
+  echo "staging validation: could not make the bake's Python under $CRFORGE_HOME/bake-venv from tools/bake/requirements.txt and requirements-3d.txt; it needs uv (or python3 with venv and pip), and the network unless their cache already holds the pins. Get uv, or set CRFORGE_PYTHON to a Python with tools/bake/requirements.txt and requirements-3d.txt" >&2
   exit 1
 fi
 

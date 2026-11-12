@@ -41,9 +41,11 @@ def bodies(path, entity):
 
 
 def crop(root, tick, x, y):
-    """A square of the 720x1280 frame around a point in game units, side 0 at the bottom."""
+    """A square of the 720x1280 frame around a point in game units, side 0 at the bottom. The arena
+    is framed by the replay camera (ArenaCamera, ArenaCameraTest.arenaInsideTheView): x 72 to 648
+    across, its far edge 266.7 pixels from the top and its near edge 1085.9."""
     image = Image.open(os.path.join(root, "frames", "t%04d-3.png" % tick)).convert("RGB")
-    px, py = x * 720 / 18000, 1280 - y * 1280 / 32000
+    px, py = 72 + x * 576 / 18000, 1280 * 250 / 1200 + (32000 - y) * 819.2 / 32000
     return image.crop((int(px - HALF), int(py - HALF * 1.4), int(px + HALF), int(py + HALF * 0.6)))
 
 

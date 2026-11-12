@@ -1,0 +1,10 @@
+Each 3D actor at the first tick of each of its ASM states (at most six), cropped around it at 2x and
+labelled name, state, tick, from the staging run on staging b7bf629. Made by a scratch script from each
+run's scenes.txt Actor lines and frames/t<tick>-3.png (two ticks after the state starts).
+minion-giant.png  traces/minion-giant.json (:harness:renderActor), scenes sha256 16daf9d4872503c6692dd87be20fb7c811a67ec7be240cdb9b330411c1be7edb
+3d-forms.png      traces/3d-forms.json (:harness:renderForms3d), scenes sha256 641a0dd0203b18a579c3fb4b1703075f90bce0190a1e0a865eb38a61f4cd87a7
+                  The hero Tombstone draws as a red stand-in square (tracked: 3d-remaining in docs/parity/README.md).
+3d-random.png     traces/3d-random.json (:harness:renderRandom3d), scenes sha256 5dc93cbd21d1799e8e9d7d5623e3e79bc3e963ad827d794511f5aabc9fde2763
+                  The Ronin's two Random attack states, Attack_01 and Attack_02.
+No 3D actor has a shadow (3d-shadow). Nothing here is compared with the game.
+GL llvmpipe (LLVM 21.1.8, 256 bits)
