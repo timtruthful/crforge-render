@@ -25,6 +25,15 @@ final class Actor3d {
    */
   record Clip(int fps, int frames, int[] nodes, float[][] trs) {}
 
+  /**
+   * A mesh of the model: its triangles, a run of {@link #indices}, and the texture its material
+   * names. Every part shares the one vertex set and skin (docs/findings/3d-more-actors.md).
+   */
+  record Part(String name, int first, int count, int texture) {}
+
+  /** A material's diffuse texture as the bake wrote it, and whether its colours are sRGB-encoded. */
+  record Texture(String file, boolean srgb) {}
+
   /** An ASM state: its clip, whether it loops, and its markers' frames. */
   record State(String name, String clip, boolean loop, Map<String, Integer> markers) {}
 
@@ -63,6 +72,9 @@ final class Actor3d {
 
   final short[] indices;
 
+  /** The meshes, each a run of {@link #indices} drawn with one texture. */
+  final List<Part> parts;
+
   final Map<String, Clip> clips;
 
   final Map<String, State> states;
@@ -97,10 +109,8 @@ final class Actor3d {
 
   final float[] ambient;
 
-  final String texture;
-
-  /** Whether the texture's colours are sRGB-encoded, as its KTX2 format says. */
-  final boolean textureSrgb;
+  /** Each material's diffuse texture, by the index a {@link Part} names. */
+  final List<Texture> textures;
 
   private Actor3d(JsonValue root) {
     name = root.getString("name");
@@ -143,6 +153,29 @@ final class Actor3d {
       }
       indices[i] = (short) wide[i];
     }
+    List<Texture> textureList = new ArrayList<>();
+    for (JsonValue texture : root.get("textures")) {
+      textureList.add(new Texture(texture.getString("file"), texture.getBoolean("srgb")));
+    }
+    textures = List.copyOf(textureList);
+    List<Part> partList = new ArrayList<>();
+    int covered = 0;
+    for (JsonValue part : mesh.get("parts")) {
+      Part read =
+          new Part(part.getString("name"), part.getInt("first"), part.getInt("count"), part.getInt("material"));
+      if (read.first() != covered || read.count() <= 0 || read.count() % 3 != 0) {
+        throw new IllegalArgumentException(name + "'s parts do not tile its triangles");
+      }
+      if (read.texture() < 0 || read.texture() >= textures.size()) {
+        throw new IllegalArgumentException(name + "'s part " + read.name() + " names no texture");
+      }
+      covered += read.count();
+      partList.add(read);
+    }
+    if (covered != indices.length) {
+      throw new IllegalArgumentException(name + "'s parts do not tile its triangles");
+    }
+    parts = List.copyOf(partList);
     Map<String, Clip> clipMap = new TreeMap<>();
     for (JsonValue clip : root.get("clips")) {
       JsonValue tracks = clip.get("nodes");
@@ -178,11 +211,9 @@ final class Actor3d {
       remapMap.put(Integer.parseInt(entry.name), entry.asString());
     }
     remap = Map.copyOf(remapMap);
-    JsonValue face = root.get("face");
-    float[] head = face.get("head").asFloatArray();
-    float[] lip = face.get("lip").asFloatArray();
-    float dx = lip[0] - head[0];
-    float dy = lip[1] - head[1];
+    float[] forward = root.get("face").get("forward").asFloatArray();
+    float dx = forward[0];
+    float dy = forward[1];
     float length = (float) Math.sqrt(dx * dx + dy * dy);
     if (length == 0) {
       throw new IllegalArgumentException("a face with no direction on the ground");
@@ -201,8 +232,6 @@ final class Actor3d {
     lightIntensity = light.getFloat("intensity");
     lightColor = unit(light.get("color").asIntArray());
     ambient = unit(light.get("ambient").asIntArray());
-    texture = root.getString("texture");
-    textureSrgb = root.get("material").getBoolean("diffuseSrgb");
     if (positions.length % 3 != 0
         || normals.length != positions.length
         || uvs.length / 2 != positions.length / 3

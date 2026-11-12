@@ -19,15 +19,15 @@ class Actor3dTest {
   private static final float QUARTER = (float) Math.sqrt(0.5);
 
   /**
-   * A root, a bone a unit up, a head on it and a lip in front of the head, along -y. One joint, the
-   * bone, holds three vertices. The attack clip turns the bone a quarter about z on its frame 1.
+   * A root, a bone a unit up, a head on it and a lip in front of the head, along -y, which is the
+   * face the bake read. One joint, the bone, holds three vertices, drawn as two parts: a body and an
+   * eye, each with its texture. The attack clip turns the bone a quarter about z on its frame 1.
    */
   private static final String ACTOR =
       """
       {"name":"Giantling",
        "row":{"prefab":"p","flyingHeight":3000,"hitSpeedMs":1700,"loadTimeMs":900,"deployTimeMs":1000},
        "prefab":{"pos":[0,0.25,0],"scl":[0.75,0.75,0.75]},
-       "material":{"diffuseSrgb":true},
        "nodes":[
         {"name":"CHARACTER","parent":-1,"t":[0,0,0],"r":[0,0,0,1],"s":[1,1,1]},
         {"name":"bone","parent":0,"t":[0,0,1],"r":[0,0,0,1],"s":[1,1,1]},
@@ -37,7 +37,8 @@ class Actor3dTest {
        "inverseBind":[1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,-1,1],
        "mesh":{"positions":[1,0,1, 0,1,1, 0,0,2],"normals":[0,0,1, 0,0,1, 0,0,1],
         "uvs":[0,0, 1,0, 0,1],"joints":[0,0,0,0, 0,0,0,0, 0,0,0,0],
-        "weights":[1,0,0,0, 1,0,0,0, 1,0,0,0],"indices":[0,1,2]},
+        "weights":[1,0,0,0, 1,0,0,0, 1,0,0,0],"indices":[0,1,2, 2,1,0],
+        "parts":[{"name":"body","first":0,"count":3,"material":0},{"name":"eye","first":3,"count":3,"material":1}]},
        "clips":{
         "c/idle":{"fps":30,"frames":3,"nodes":[]},
         "c/walk":{"fps":30,"frames":5,"nodes":[]},
@@ -47,11 +48,11 @@ class Actor3dTest {
         "Walk":{"clip":"c/walk","loop":true,"markers":{"action_frame1":1}},
         "Attack":{"clip":"c/attack","loop":false,"markers":{"action_frame":13}}}},
        "remap":{"0":"Walk","1":"Idle","2":"Attack","5":"Deploy"},
-       "face":{"head":[0,0,2],"lip":[0,-1,2]},
+       "face":{"forward":[0,-1]},
        "bounds":{"reach":1,"low":0,"high":2},
        "camera":{"forward":[0,-0.6,-0.8],"up":[0,-0.8,0.6]},
        "light":{"direction":[0,0,-1],"intensity":2,"color":[255,255,255],"ambient":[132,115,106]},
-       "texture":"Giantling_diffuse.png"}
+       "textures":[{"file":"Giantling_0_diffuse.png","srgb":true},{"file":"Giantling_1_diffuse.png","srgb":false}]}
       """
           .formatted(attackTrack());
 
@@ -245,6 +246,29 @@ class Actor3dTest {
   @Test
   void meshArraysThatDisagreeAreRefused() {
     assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace("\"uvs\":[0,0, 1,0, 0,1]", "\"uvs\":[0,0]")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void eachPartIsARunOfTheTrianglesWithItsMaterialsTexture() {
+    Actor3d actor = actor();
+    assertThat(actor.parts)
+        .containsExactly(new Actor3d.Part("body", 0, 3, 0), new Actor3d.Part("eye", 3, 3, 1));
+    assertThat(actor.textures.get(actor.parts.get(1).texture()))
+        .isEqualTo(new Actor3d.Texture("Giantling_1_diffuse.png", false));
+  }
+
+  @Test
+  void partsThatDoNotTileTheTrianglesAreRefused() {
+    assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace("\"first\":3,\"count\":3", "\"first\":3,\"count\":0")))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace("\"first\":3", "\"first\":2")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void aPartNamingNoTextureIsRefused() {
+    assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace("\"material\":1}", "\"material\":2}")))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

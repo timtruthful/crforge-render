@@ -1,0 +1,130 @@
+# The 3D actors after the first
+
+**Question:** after `MinionGiant` ([`3d-first-actor.md`](3d-first-actor.md)), which of the other forms that need 3D can be drawn with what that slice built, in order of how little more each needs? What does each of the rest still need?
+
+**Answer:** four more forms now draw in 3D, through six baked rows: the evolved Electro Giant (`ElectroGiant_EV1`), the hero Ice Wizard (`IceWizardHero` and its floating ice chunks, `IceWizardHeroFloatingCube`), the hero Valkyrie (`ValkyrieHero`), and the hero Tombstone's skeletons (`TombstoneHeroSkeleton`). The first slice already had everything they need except two rules:
+
+- **Several meshes on one skin.** Every hero model splits its character into meshes (body, eyes, weapon) that share one vertex set and one skin, each mesh with its own material. The bake now takes them as parts of one mesh, and the plugin draws each part with its material's diffuse texture (Known, from the data).
+- **The face from the left and right joints.** The first slice read the face from the head to the upper lip, and only MinionGiant has a lip joint. The face is now read from the rest pose's `L_` and `R_` joint pairs. On every rig converted here, every pair lies on one line, and on MinionGiant this gives the same front as the lip (Believed: that `L_` is the character's own left).
+
+The bake also refuses two things it used to let through silently: a prefab whose model has a `MaterialOverride`, and a material with another blend mode. **None of the 18 other forms is drawn,** each for a reason listed below, and each is a tracked gap with an issue. Shading, scale and the rest of the first slice's approximations apply unchanged to the new actors (the `3d-*` rows of [`../parity/README.md`](../parity/README.md)). **Nothing is compared with the real game.**
+
+**Version.** Assets and tables 16.635.3 (client 16.635.7), crforge fork `d12a73e1`. No code was read for this work. Every rule comes from game data, from the first slice's or W-05's findings (W-05's code reads are of client 16.402.20, so rules taken from them are approximated), or from geometry. Provenance: [`../provenance/3d-more-actors.md`](../provenance/3d-more-actors.md), cited as `actor3d-1nn`.
+
+**What was run here.** A census of every row with a `PrefabAsset` against the bake's gates, using the bake's own functions. The bake, twice, into scratch space outside the repository, with the same output both times. The bake's and the plugin's unit tests. The new trace, written by the battle core, and a replay of it on the battle core alone. The new trace's cue log. **Not run here:** the plugin's GL path, any render, any scene hash. Renders and scene hashes belong to the staging validation ([`../staging.md`](../staging.md)), whose new `renderForms3d` gate is the first run of these actors through GL.
+
+## Every 3D form against the bake
+
+The census ran `prefab_parts`, `asm_states` and then the whole per-actor bake over each row a 3D form reaches (`actor3d-101`). A form is drawn only when every 3D row it shows as a troop passes, and the battle's state picks its ASM states without a choice the API does not tell.
+
+### Drawn now
+
+In order of how little each needed beyond the first slice:
+
+| Form | Rows drawn | Beyond the first slice | What is not drawn of it |
+|---|---|---|---|
+| Electro Giant, evolved | `ElectroGiant_EV1` | Only the face rule. One mesh; `Idle`, `Walk`, `Attack` (`action_frame` 15) and `Deploy`, all `AnimClip` | `Deploy`'s `Effect`. Its 2D parts (`SpawnEffect` `vfx_electrogiant_evo_deploy`, `DeathEffect`, the reflect) do not play (`3d-2d-parts`) |
+| Ice Wizard, hero | `IceWizardHero`, `IceWizardHeroFloatingCube` | Several meshes: the wizard's body and eyes (2 materials), and six ice chunks (1 material) | `Attack`'s `Audio`; every chunk state's `Effect`. Its shot `IceWizardHeroProjectile` and its 2D effects stay stand-ins (`3d-2d-parts`) |
+| Valkyrie, hero | `ValkyrieHero` | Several meshes: weapon, body, eyes (2 materials) | Its ability states `SkillLoop` and `Custom1` are never chosen (below); `Attack`'s `Effect` and `Audio`; its 2D parts |
+| Tombstone, hero | `TombstoneHeroSkeleton` | Several meshes: weapon and body (1 material) | The Tombstone itself (`TombstoneHero`, a building whose prefab holds no model) and `TombstoneHero_Monster_Passive` stay stand-ins; `TombstoneHero_Monster_Active` bakes, but no trace reaches it |
+
+Each new actor's row, prefab and ASM, as baked:
+
+| Row | Model node scale | Clips (frames at 30 fps) | Default state | Its `Loop`s |
+|---|---|---|---|---|
+| `ElectroGiant_EV1` | 0.67 | idle 61, walk 42, attack 43, deploy 30 | `Idle` | `Walk` only |
+| `IceWizardHero` | 0.87 | idle 60, walk 25, attack 41 | `Idle` | `Walk` only |
+| `IceWizardHeroFloatingCube` | 0.83 | idle 60, walk 25, attack 41, and three ability clips | `Idle` | `Walk` only |
+| `ValkyrieHero` | 0.74 | idle 60, walk 22, attack 33, run 20, ability attack 15 | `Idle` | `Walk`, `SkillLoop`, `Custom1` |
+| `TombstoneHeroSkeleton` | 0.47, at (0.025, 0.008, 0) | idle 50, walk 25, attack 30 | `Idle` | `Walk` only |
+
+**The evolved Electro Giant falls from the sky.** Its `Deploy` clip reaches 15.7 model units above its origin, so its offscreen image is sized for that on every frame and has fewer pixels for its body than its idle size would need. The scale it is drawn at is unchanged. Giant_EV1's deploy clip does the same (14.3).
+
+### Not drawn: what each still needs
+
+| Form | 3D rows | Refused or left out for | Issue |
+|---|---|---|---|
+| Ronin | `Ronin` | `Attack` is a `Random` state | [#62](https://github.com/timtruthful/crforge-render/issues/62) |
+| Knight, hero | `KnightHero` | `Attack` is a `Selector` | #62 |
+| Goblins, hero | `GoblinHero`, `GoblinHero_Flag_Building` | `Attack` is `Random`; the flag has no left and right joints | #62, [#66](https://github.com/timtruthful/crforge-render/issues/66) |
+| Dark Prince, hero | `DarkPrinceHero`, `_Walking`, `_Mount` | `Idle` is a `Selector`; `HideMesh`; the mount bakes, but its `Charge` and `Dash` states are not chosen | #62, [#65](https://github.com/timtruthful/crforge-render/issues/65), #66 |
+| Electro Wizard, hero | `ElectroWizardHero` | `Idle` is a `Selector` | #62 |
+| Angry Barbarians, evolved | `AngryBarbarian_EV1` and its projectile | `Idle` is a `Selector`; `HideMesh`; the projectile's model node is turned | #62, #65, #66 |
+| Giant, evolved | `Giant_EV1` | Bakes, but `Attack` to `Attack4` follow its `AttackSequenceList`, and the API does not say which attack a unit is in | [#63](https://github.com/timtruthful/crforge-render/issues/63) |
+| Berserker, hero | `BerserkerHero`, `_BearForm` | Bake, but `Attack` to `Attack3` follow the attack sequence | #63 |
+| Bowler, hero | `BowlerHero` and its projectiles | Bakes, but `Attack` to `Attack3` follow the attack sequence and each hides the boulder (`HideMesh`); the siege projectile has five model nodes | #63, #65, #66 |
+| Elite Archer, hero | `EliteArcherHero`, `_Dummy` | A material override; `HideMesh`; the dummy's model node is turned | [#64](https://github.com/timtruthful/crforge-render/issues/64), #65, #66 |
+| Giant, hero | `GiantHero` | A material override | #64 |
+| Musketeer, hero | `MusketeerHero`, `MusketeerTurret` | A material override (`mat_hero_musketeer_lod1` on both meshes); the turret's model node is turned | #64, #66 |
+| Wizard, hero | `WizardHero`, `WizardHero_air` | A material override, on both; a 3D flyer still on the ground (`3d-forms`) | #64 |
+| Mini P.E.K.K.A, hero | `MiniPekkaHero` | A material override | #64 |
+| Ice Golemite, hero | `IceGolemiteHero` | A material override, then `Attack` is `Random` | #64, #62 |
+| Balloon, hero | `BalloonHero`, `SkeletonTrooper`, its bomb and projectile | A material override on the balloon, a 3D flyer still on the ground; the skeleton trooper bakes but hides a mesh while deploying; the bomb and projectile have turned model nodes | #64, #65, #66 |
+| Barbarian Barrel, hero | `BarbLogBarbarianHero`, `_Naked`, its projectiles | A material override on both barbarians; the barrel projectiles pass the gates, but the plugin draws only troops as 3D actors | #64, #66 |
+| Mega Minion, hero | `MegaMinionHero` | Bakes, but its `Attack` marks `action_frame1`, not `action_frame`, so the attack cannot be timed by the established rule; its `Warp` has a marker with no frame (`actor3d-106`). A 3D flyer still on the ground | #66 |
+| Mirror, evolved | none: a spell | Its only art is `evo_prefab_mirror_battle`; how the client shows it is not read | #66 |
+
+`MinionGiant` is the first slice's. With the four drawn here, 5 of the 24 forms draw in 3D (the Tombstone only its skeletons), and the other 19 are stand-ins (`3d-forms`, `3d-remaining`).
+
+## The rules added
+
+### Several meshes (Known)
+
+On every hero model the census converted, the meshes are each on their own node, on the one skin, and every primitive names the same position, normal, texture coordinate, joint and weight accessors: one vertex set, with each mesh's triangles a separate index list and material (`actor3d-102`). The Ice Wizard's body and eyes, for example, are 4,844 and 80 triangles over 4,324 shared vertices.
+
+So the bake reads the vertices once, and keeps each primitive's indices as a part with its mesh node's name and its material. The plugin poses the one vertex set as before and draws each part with its material's diffuse texture. A model whose meshes do not share their vertices, or with a mesh off the skin, is refused.
+
+Shown at rest, every part. This holds where no `HideMesh` event and no prefab `Geometries` entry says otherwise, which is so for every baked actor (Believed that nothing else hides a mesh).
+
+**Materials.** Each part's material is `uber_pbr` with `blendMode` 4, as MinionGiant's is. What blend mode 4 means is not read; it is drawn opaque, as the first actor was, and a material with another blend mode is refused (`actor3d-105`). The eyes' material sets `ambientIntensity` 0 and `directRadianceStrength` 0.1, values the stand-in shading does not apply, so the glowing eyes are lit like skin (`3d-shading`).
+
+### Facing (Believed)
+
+The first slice read the front from `head_s` to `uplip_a_s`. Of the rigs converted here, only MinionGiant has `uplip_a_s`. So the front is now read from the rest pose: the character's right is the mean of each `R_x` joint minus its `L_x` on the ground, and its front is up times its right (`actor3d-103`).
+
+- On all 14 rigs the census converted, every pair lies within the 1 degree the bake allows (on the eight first measured, to 0.1 degree), with 3 to 33 pairs a rig, and the front is the model's -y.
+- On MinionGiant it agrees with the lip rule: -y.
+- The rig is taken to name the character's own left and right. That is a rigging convention, not read from the game.
+
+The bake refuses a rig with no pair, or a pair more than 1 degree off the others. MinionGiant's front was read as (0.0000022, -1) by the lip and is now exactly (0, -1). Its yaw moves by about 0.0001 degree, so its scene hash may move when staging regenerates it.
+
+### Gates added
+
+- **A material override is refused** (`actor3d-104`). A prefab's model component can list `Geometries`, each with a `MaterialOverride` `.rmat`; drawing the model's embedded material instead would draw a material the game does not. The first slice did not check this; no baked actor has one, so nothing drawn was wrong.
+- **A marker with no frame** is listed as not baked instead of stopping the bake (`actor3d-106`).
+
+### Choosing the state: unchanged, and what it leaves out
+
+States are chosen by the first slice's rule (`3d-state`): the battle's state to a 2D slot, the slot through the remapping, and a missing state falls back to the default.
+
+- **The evolved Electro Giant shows `Deploy` while deploying**, the first baked actor that has one.
+- **Ability states are never shown.** Valkyrie's `SkillLoop` (slot 16) and `Custom1` (24), and the ice chunks' `Custom1` to `Custom3`, are reached by slots the battle's state never names. `CASTING` maps to slot 12, `Skill`, which these lack, so a casting hero shows its default. The new trace uses no ability, so it shows none of this (#66).
+- **Both `Idle` and `Walk` loop as their ASM says.** Every new actor's `Idle` has no `Loop`, as MinionGiant's, so it plays once and holds its last frame (`3d-idle-loop`). `WizardHero`'s and `MiniPekkaHero`'s `Idle` do say `Loop`. That shows the flag is set where the authors meant it to loop, but it does not say what the client does without it.
+
+## The trace
+
+`traces/3d-forms.json` (written by `:harness:writeActorTrace`, which also writes `minion-giant.json` again, byte for byte the same) (`actor3d-107`):
+
+- **Side 0** has the Electro Giant in the evolution slot and the Ice Wizard in a hero slot. It plays the Electro Giant at the back left, then Skeletons, Ice Spirits, the Ice Wizard and Bats on the right, then the Electro Giant again, now evolved.
+- **Side 1** has the Valkyrie and the Tombstone in its hero slots and plays both.
+
+Each side plays its cards in order as soon as the tick, the hand and the elixir allow. The deal is the first under which every play is given.
+
+Replayed on the battle core alone (**Known**):
+
+| Row | Deploys | Then | Gone |
+|---|---|---|---|
+| `ValkyrieHero` | tick 321 | walks the left lane and attacks | 912 |
+| `IceWizardHero` and `IceWizardHeroFloatingCube` | 359 | walk the right lane together, attacking on the way | 833 |
+| `TombstoneHero` and its `TombstoneHeroSkeleton`s | 342; skeletons in pairs from 361 | the skeletons walk until they are killed | the building on 612 |
+| `ElectroGiant_EV1` | 864 | deploys for 19 ticks, walks the right lane, attacks from 1350 at side 1's right princess tower | killed on 1906 |
+
+The trace ends on tick 2400. **Nothing in it looks wrong for the simulation.**
+
+Its cue log (`traces/3d-forms.cues.txt`) is committed with it. No other cue log changed. Its scene hash is staging's to write, through the new `renderForms3d` gate.
+
+## What else stays as it was
+
+- **The first slice's approximations** apply to every new actor: shading, team colour, scale, lift, z-order, shadow, death, blends, idle loop, ASM events, camera and light (the `3d-*` rows).
+- **Their 2D parts** are still not baked: the roster bake skips every row a 3D form reaches (`3d-2d-parts`). So the Ice Wizard's shot is a white stand-in dot, the Tombstone building a stand-in square, and no deploy or death effect plays.
+- **The pose is in the scene's text** as before, so the scene hash holds it (`3d-pose-hash`).

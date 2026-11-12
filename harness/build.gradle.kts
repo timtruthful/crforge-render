@@ -155,15 +155,24 @@ tasks.register<JavaExec>("renderActor") {
     renders("traces/minion-giant.json", "traces/minion-giant.scenes.sha256", "render-actor")
 }
 
-// Writes traces/minion-giant.json anew: the first 3D actor's fixed replay.
+// Renders the battle of the 3D forms that followed (an evolved ElectroGiant, the hero IceWizard,
+// Valkyrie and Tombstone's skeletons) to PNG frames, with the same gates. Needs `bake3d` as well.
+tasks.register<JavaExec>("renderForms3d") {
+    group = "application"
+    description = "Renders traces/3d-forms.json to PNG frames (needs a GL context, `bake` and `bake3d`)."
+    dependsOn(":plugin:bake3d")
+    renders("traces/3d-forms.json", "traces/3d-forms.scenes.sha256", "render-forms-3d")
+}
+
+// Writes traces/minion-giant.json and traces/3d-forms.json anew: the 3D actors' fixed replays.
 tasks.register<JavaExec>("writeActorTrace") {
     group = "application"
-    description = "Plays the scripted MinionGiant battle on the battle core and writes it as a replay."
+    description = "Plays the scripted 3D actor battles on the battle core and writes them as replays."
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("crforgerender.harness.WriteActorTrace")
     systemProperty("crforge.gameTables", gameTables)
     maxHeapSize = "512m"
-    args(rootProject.file("traces/minion-giant.json").path)
+    args(rootProject.file("traces").path)
 }
 
 // Writes chosen ticks of one replay, the battle gate on: -Pcrforge.trace=<file> -Pcrforge.ticks=<a,b,...>.

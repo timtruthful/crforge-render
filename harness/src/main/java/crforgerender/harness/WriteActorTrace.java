@@ -4,44 +4,108 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.crforge.core.battle.data.GameTables;
 import org.crforge.core.battle.match.MatchCard;
+import org.crforge.core.battle.match.MatchSide;
 import org.crforge.core.battle.replay.ScenarioWriter;
 import org.crforge.core.battle.unit.Standard1v1Battle;
 import org.crforge.desktop.battle.BattleSession;
 
 /**
- * Writes the first 3D actor's fixed replay (docs/findings/3d-first-actor.md): a short Ladder battle
- * the battle core plays with a fixed script. Side 0 plays a MinionGiant in the left lane, which
- * flies to side 1's princess tower; side 1 plays a Musketeer to meet it, so the tower's and the
- * Musketeer's shots land on a flyer drawn in 3D, and it walks, attacks and, if it falls, dies.
+ * Writes the 3D actors' fixed replays: short Ladder battles the battle core plays with a fixed
+ * script, each into its file under the folder named.
  *
- * <p>Built and written as {@link WriteTrace} does, after crforge's {@code
- * desktop/src/main/java/org/crforge/desktop/replay/ExampleReplay.java} @
+ * <ul>
+ *   <li>{@code minion-giant.json} (docs/findings/3d-first-actor.md): side 0 plays a MinionGiant in
+ *       the left lane, which flies to side 1's princess tower; side 1 plays a Musketeer to meet it,
+ *       so the tower's and the Musketeer's shots land on a flyer drawn in 3D, and it walks, attacks
+ *       and, if it falls, dies.
+ *   <li>{@code 3d-forms.json} (docs/findings/3d-more-actors.md): side 0 plays its ElectroGiant
+ *       once, cycles four cards, among them its hero IceWizard, and plays the ElectroGiant again,
+ *       now evolved; side 1 plays its hero Valkyrie and its hero Tombstone, whose skeletons are 3D.
+ * </ul>
+ *
+ * <p>A side's plays are given in order, each as soon as its tick has come, its card is in the hand
+ * and the side can pay for it. The deal is the first, by the players' words counted from 0, under
+ * which every play is given before the end. Built and written as {@link WriteTrace} does, after
+ * crforge's {@code desktop/src/main/java/org/crforge/desktop/replay/ExampleReplay.java} @
  * a6bf6f4f4a54212dc10ed70ee4b3fa0b00c8085c.
  */
 public final class WriteActorTrace {
 
-  private static final String ACTOR = "MinionGiant";
+  /** A card a side plays at a point, no earlier than a tick. */
+  record Play(int side, String card, int tick, int x, int y) {}
 
-  private static final String DEFENDER = "Musketeer";
+  /** A battle to write: the decks and their slot flags, the plays, and the tick it ends on. */
+  record Script(
+      String file,
+      List<String> deck0,
+      int[] slots0,
+      List<String> deck1,
+      int[] slots1,
+      List<Play> plays,
+      int endTick) {}
 
-  private static final List<String> DECK =
-      List.of(ACTOR, DEFENDER, "Knight", "Archer", "Arrows", "Fireball", "Giant", "Goblins");
+  private static final int LEFT_LANE_X = 3500;
 
-  private static final int SIDE_0_PLAYS_AT = 170;
+  private static final int RIGHT_LANE_X = 14500;
 
-  private static final int SIDE_1_PLAYS_AT = 330;
+  private static final List<String> MINION_GIANT_DECK =
+      List.of("MinionGiant", "Musketeer", "Knight", "Archer", "Arrows", "Fireball", "Giant", "Goblins");
 
-  private static final int END_TICK = 800;
+  static final Script MINION_GIANT =
+      new Script(
+          "minion-giant.json",
+          MINION_GIANT_DECK,
+          new int[MINION_GIANT_DECK.size()],
+          MINION_GIANT_DECK,
+          new int[MINION_GIANT_DECK.size()],
+          List.of(
+              new Play(0, "MinionGiant", 170, LEFT_LANE_X, 11500),
+              new Play(1, "Musketeer", 330, LEFT_LANE_X, 23500)),
+          800);
 
-  private static final int LANE_X = 3500;
+  /** Side 0: the ElectroGiant in the evolution slot, the IceWizard in the hero slot. */
+  private static final List<String> FORMS_DECK_0 =
+      List.of("ElectroGiant", "IceWizard", "Skeletons", "IceSpirits", "Bats", "Knight", "Arrows", "Fireball");
 
-  private static final int SIDE_0_Y = 11500;
+  private static final int[] FORMS_SLOTS_0 = {
+    MatchSide.EVOLUTION_SLOT, MatchSide.HERO_SLOT, 0, 0, 0, 0, 0, 0
+  };
 
-  private static final int SIDE_1_Y = 23500;
+  /** Side 1: the Valkyrie and the Tombstone in the hero slots. */
+  private static final List<String> FORMS_DECK_1 =
+      List.of("Valkyrie", "Tombstone", "Skeletons", "IceSpirits", "Knight", "Archer", "Arrows", "Zap");
+
+  private static final int[] FORMS_SLOTS_1 = {
+    MatchSide.HERO_SLOT, MatchSide.HERO_SLOT, 0, 0, 0, 0, 0, 0
+  };
+
+  static final Script FORMS =
+      new Script(
+          "3d-forms.json",
+          FORMS_DECK_0,
+          FORMS_SLOTS_0,
+          FORMS_DECK_1,
+          FORMS_SLOTS_1,
+          List.of(
+              // The first ElectroGiant counts the evolution slot to its DarkElixirCost, 1, at the
+              // back of side 0's half, so it walks the left lane.
+              new Play(0, "ElectroGiant", 0, LEFT_LANE_X, 2500),
+              new Play(0, "Skeletons", 0, RIGHT_LANE_X, 9000),
+              new Play(0, "IceSpirits", 0, RIGHT_LANE_X, 9000),
+              new Play(0, "IceWizard", 0, RIGHT_LANE_X, 8000),
+              new Play(0, "Bats", 0, RIGHT_LANE_X, 8000),
+              // Back in the hand after four plays, and evolved.
+              new Play(0, "ElectroGiant", 0, RIGHT_LANE_X, 2500),
+              new Play(1, "Valkyrie", 300, LEFT_LANE_X, 22000),
+              new Play(1, "Tombstone", 300, RIGHT_LANE_X, 23000)),
+          2400);
+
+  static final List<Script> SCRIPTS = List.of(MINION_GIANT, FORMS);
 
   private static final String ARENA = "Arena1";
 
@@ -53,44 +117,72 @@ public final class WriteActorTrace {
 
   public static void main(String[] args) throws IOException {
     GameTables tables = GameTables.loadConfigured();
-    BattleSession session = dealt(tables);
-    while (session.tick() < END_TICK) {
-      if (session.tick() == SIDE_0_PLAYS_AT) {
-        play(session, 0, ACTOR, SIDE_0_Y);
-      }
-      if (session.tick() == SIDE_1_PLAYS_AT) {
-        play(session, 1, DEFENDER, SIDE_1_Y);
-      }
-      if (!session.step()) {
-        throw new IllegalStateException(
-            "the battle stopped on tick " + session.tick() + ": " + session.getHalted());
-      }
+    Path folder = Path.of(args[0]);
+    for (Script script : SCRIPTS) {
+      write(tables, script, folder.resolve(script.file()));
+    }
+  }
+
+  private static void write(GameTables tables, Script script, Path file) throws IOException {
+    BattleSession session = null;
+    for (int word = 0; word < MAX_DEALS && session == null; word++) {
+      session = played(tables, script, word);
+    }
+    if (session == null) {
+      throw new IllegalStateException("no deal gives every play of " + script.file());
     }
     ScenarioWriter writer = new ScenarioWriter(tables);
     var document =
         writer.write(
             writer.plan(session.getBattle(), BattleSession.LEVEL, List.of(ARENA, ARENA)),
             session.tick());
-    Path file = Path.of(args[0]);
     Files.createDirectories(file.toAbsolutePath().getParent());
     Files.writeString(
         file, new ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(document) + "\n");
     System.out.println("Wrote " + file + " on data version " + tables.version());
   }
 
-  /** The first deal, by the players' words counted from 0, with each side's card in its hand. */
-  private static BattleSession dealt(GameTables tables) {
-    for (int word = 0; word < MAX_DEALS; word++) {
-      Standard1v1Battle battle = new Standard1v1Battle(tables, BattleSession.LEVEL);
-      battle.addPlayerData(1);
-      battle.addPlayerData(1);
-      battle.startLadderMatch(DECK, DECK, word, word, new int[DECK.size()], new int[DECK.size()]);
-      BattleSession session = BattleSession.of(battle, Map.of());
-      if (slot(session, 0, ACTOR) >= 0 && slot(session, 1, DEFENDER) >= 0) {
-        return session;
+  /** The battle a deal plays to the end, or null when a play is not given before it. */
+  private static BattleSession played(GameTables tables, Script script, int word) {
+    Standard1v1Battle battle = new Standard1v1Battle(tables, BattleSession.LEVEL);
+    battle.addPlayerData(1);
+    battle.addPlayerData(1);
+    battle.startLadderMatch(
+        script.deck0(), script.deck1(), word, word, script.slots0().clone(), script.slots1().clone());
+    BattleSession session = BattleSession.of(battle, Map.of());
+    List<List<Play>> pending = List.of(new ArrayList<>(), new ArrayList<>());
+    for (Play play : script.plays()) {
+      pending.get(play.side()).add(play);
+    }
+    while (session.tick() < script.endTick()) {
+      for (int side = 0; side < 2; side++) {
+        List<Play> plays = pending.get(side);
+        if (!plays.isEmpty() && give(session, plays.get(0))) {
+          plays.remove(0);
+        }
+      }
+      if (!session.step()) {
+        throw new IllegalStateException(
+            "the battle stopped on tick " + session.tick() + ": " + session.getHalted());
       }
     }
-    throw new IllegalStateException("no deal holds " + ACTOR + " and " + DEFENDER + " in the hands");
+    return pending.get(0).isEmpty() && pending.get(1).isEmpty() ? session : null;
+  }
+
+  /** Gives a play when its tick has come, its card is in the hand and the side can pay. */
+  private static boolean give(BattleSession session, Play play) {
+    if (session.tick() < play.tick()) {
+      return false;
+    }
+    int slot = slot(session, play.side(), play.card());
+    if (slot < 0 || session.cardUnavailableReason(play.side(), slot) != null) {
+      return false;
+    }
+    if (!session.play(play.side(), slot, play.x(), play.y())) {
+      throw new IllegalStateException(
+          "side " + play.side() + " could not play its " + play.card() + ": " + session.messages());
+    }
+    return true;
   }
 
   private static int slot(BattleSession session, int side, String name) {
@@ -101,13 +193,5 @@ public final class WriteActorTrace {
       }
     }
     return -1;
-  }
-
-  private static void play(BattleSession session, int side, String name, int y) {
-    int slot = slot(session, side, name);
-    if (slot < 0 || !session.play(side, slot, LANE_X, y)) {
-      throw new IllegalStateException(
-          "side " + side + " could not play its " + name + ": " + session.messages());
-    }
   }
 }

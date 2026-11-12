@@ -58,8 +58,10 @@ class Buffer:
         return len(self.accessors) - 1
 
 
-def tiny_model(rotations=None, times=None):
-    """A root, a bone, a head and a lip; one joint; one triangle; one clip on the bone."""
+def tiny_model(rotations=None, times=None, second_mesh=False, shared=True):
+    """A root, a bone and a left and right hip; one joint; one triangle; one clip on the bone. With
+    second_mesh, an eye: a second mesh on the same skin and vertices (or not, without shared), with
+    its own material."""
     buf = Buffer()
     pos = buf.add("3f", "VEC3", 5126, [(1, 0, 1), (0, 1, 1), (0, 0, 2)])
     nor = buf.add("3b", "VEC3", 5120, [(0, 0, 127)] * 3, normalized=True)
@@ -67,6 +69,8 @@ def tiny_model(rotations=None, times=None):
     joints = buf.add("4B", "VEC4", 5121, [(0, 0, 0, 0)] * 3)
     weights = buf.add("4f", "VEC4", 5126, [(1, 0, 0, 0)] * 3)
     indices = buf.add("H", "SCALAR", 5123, [(0,), (1,), (2,)])
+    eye_indices = buf.add("H", "SCALAR", 5123, [(2,), (1,), (0,)])
+    eye_pos = buf.add("3f", "VEC3", 5126, [(1, 0, 1), (0, 1, 1), (0, 0, 2)])
     inverse = buf.add("16f", "MAT4", 5126, [(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 1)])
     times = times if times is not None else [(0.0,), (1 / 30,)]
     rotations = rotations if rotations is not None else [(0, 0, 0, 1), (0, 0, 32767, 0)]
@@ -75,21 +79,28 @@ def tiny_model(rotations=None, times=None):
     gltf = {
         "asset": {"version": "2.0"},
         # Listed child before parent, so the bake must reorder them.
+        # The character faces -y: its right (R_) is at -x.
         "nodes": [
-            {"name": "head_s", "translation": [0, 0, 1], "children": [3]},
+            {"name": "L_hip_s", "translation": [0.2, 0, 0]},
             {"name": "CHARACTER", "children": [2]},
-            {"name": "bone", "translation": [0, 0, 1], "children": [0, 4]},
-            {"name": "uplip_a_s", "translation": [0, -1, 0]},
+            {"name": "bone", "translation": [0, 0, 1], "children": [0, 3, 4]},
+            {"name": "R_hip_s", "translation": [-0.2, 0, 0]},
             {"name": "main", "mesh": 0, "skin": 0},
         ],
         "meshes": [{"primitives": [{"attributes": {"POSITION": pos, "NORMAL": nor, "TEXCOORD_0": uv, "JOINTS_0": joints, "WEIGHTS_0": weights}, "indices": indices, "material": 0}]}],
         "skins": [{"joints": [2], "inverseBindMatrices": inverse}],
-        "materials": [{"extensions": {"SC_shader": {"shader": "uber_pbr", "variables": {"textures": {"diffuseTex": "d.ktx#repeat"}}}}}],
+        "materials": [{"name": "main", "extensions": {"SC_shader": {"blendMode": 4, "shader": "uber_pbr", "variables": {"textures": {"diffuseTex": "d.ktx#repeat"}}}}}],
         "animations": [{"name": "clip", "samplers": [{"input": t, "output": r}], "channels": [{"sampler": 0, "target": {"node": 2, "path": "rotation"}}]}] * 2,
         "accessors": buf.accessors,
         "bufferViews": buf.views,
         "buffers": [{"byteLength": len(buf.data)}],
     }
+    if second_mesh:
+        gltf["nodes"].append({"name": "eye", "mesh": 1, "skin": 0})
+        gltf["nodes"][1]["children"].append(5)
+        attributes = dict(gltf["meshes"][0]["primitives"][0]["attributes"], POSITION=pos if shared else eye_pos)
+        gltf["meshes"].append({"primitives": [{"attributes": attributes, "indices": eye_indices, "material": 1}]})
+        gltf["materials"].append({"name": "eyes", "extensions": {"SC_shader": {"blendMode": 4, "shader": "uber_pbr", "variables": {"textures": {"diffuseTex": "e.ktx"}}}}})
     return read_glb(glb(gltf, buf.data))
 
 
@@ -111,13 +122,34 @@ class Glb(unittest.TestCase):
 
 class Model(unittest.TestCase):
     def test_nodes_are_ordered_parents_first_and_the_skin_follows(self):
-        model, material, _ = read_model(*tiny_model())
+        model, materials, _ = read_model(*tiny_model())
         names = [n["name"] for n in model["nodes"]]
         for node in model["nodes"]:
             if node["parent"] >= 0:
                 self.assertLess(node["parent"], names.index(node["name"]))
         self.assertEqual(names[model["joints"][0]], "bone")
-        self.assertEqual(material["extensions"]["SC_shader"]["shader"], "uber_pbr")
+        self.assertEqual([m["extensions"]["SC_shader"]["shader"] for m in materials], ["uber_pbr"])
+        self.assertEqual(model["mesh"]["parts"], [{"name": "main", "first": 0, "count": 3, "material": 0}])
+
+    def test_meshes_on_one_skin_and_vertex_set_are_parts_each_with_its_material(self):
+        model, materials, _ = read_model(*tiny_model(second_mesh=True))
+        self.assertEqual(model["mesh"]["indices"], [0, 1, 2, 2, 1, 0])
+        self.assertEqual(
+            model["mesh"]["parts"],
+            [{"name": "main", "first": 0, "count": 3, "material": 0}, {"name": "eye", "first": 3, "count": 3, "material": 1}],
+        )
+        self.assertEqual([m["name"] for m in materials], ["main", "eyes"])
+        self.assertEqual(len(model["mesh"]["positions"]), 9)
+
+    def test_meshes_that_do_not_share_their_vertices_are_refused(self):
+        with self.assertRaises(Refused):
+            read_model(*tiny_model(second_mesh=True, shared=False))
+
+    def test_a_mesh_off_the_skin_is_refused(self):
+        gltf, binary = tiny_model(second_mesh=True)
+        del gltf["nodes"][5]["skin"]
+        with self.assertRaises(Refused):
+            read_model(gltf, binary)
 
     def test_vertex_weights_that_do_not_sum_to_one_are_refused(self):
         gltf, binary = tiny_model()
@@ -160,13 +192,23 @@ class Clip(unittest.TestCase):
         with self.assertRaises(Refused):
             read_clip(gltf, binary, index, model["nodes"], [n["name"] for n in gltf["nodes"]])
 
-    def test_the_face_points_from_the_head_to_the_lip(self):
-        gltf, binary = tiny_model()
-        model, _, index = read_model(gltf, binary)
-        clip = read_clip(gltf, binary, index, model["nodes"], [n["name"] for n in gltf["nodes"]])
-        head, lip = face_direction(model, clip)
-        self.assertEqual([round(v, 6) for v in head], [0.0, 0.0, 2.0])
-        self.assertEqual([round(v, 6) for v in lip], [0.0, -1.0, 2.0])
+    def test_the_face_is_up_times_the_right_from_the_rest_poses_left_and_right_joints(self):
+        model, _, _ = read_model(*tiny_model())
+        self.assertEqual(face_direction(model), ([0.0, -1.0], 1))
+
+    def test_a_rig_with_no_left_and_right_joints_is_refused(self):
+        model, _, _ = read_model(*tiny_model())
+        for node in model["nodes"]:
+            node["name"] = node["name"].replace("L_", "left_")
+        with self.assertRaises(Refused):
+            face_direction(model)
+
+    def test_left_and_right_joints_that_disagree_are_refused(self):
+        model, _, _ = read_model(*tiny_model())
+        model["nodes"].append({"name": "L_ear_s", "parent": -1, "t": [0, 0.2, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1]})
+        model["nodes"].append({"name": "R_ear_s", "parent": -1, "t": [0, -0.2, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1]})
+        with self.assertRaises(Refused):
+            face_direction(model)
 
 
 class Ktx2(unittest.TestCase):
@@ -199,6 +241,12 @@ class Scenes(unittest.TestCase):
         part = prefab_parts(self.prefab())
         self.assertEqual((part["model"], part["asm"], part["pos"], part["scl"]), ("m", "a", [0.0, 0.25, 0.0], [0.75, 0.75, 0.75]))
 
+    def test_a_model_with_material_overrides_is_refused(self):
+        prefab = self.prefab()
+        prefab["data"]["children"][0]["components"][0]["Geometries"] = [{"Name": "main_LOD1", "MaterialOverride": "m.rmat | u"}]
+        with self.assertRaises(Refused):
+            prefab_parts(prefab)
+
     def test_a_turned_model_node_is_refused(self):
         with self.assertRaises(Refused):
             prefab_parts(self.prefab(rot=[0, 0, 90]))
@@ -218,6 +266,12 @@ class Scenes(unittest.TestCase):
         self.assertFalse(states["Idle"]["loop"])
         self.assertEqual(states["Walk"]["markers"], {"action_frame1": 1})
         self.assertEqual(states["Walk"]["unbakedEvents"], ["Audio"])
+
+    def test_a_marker_with_no_frame_is_not_baked_but_listed(self):
+        asm = {"DefaultState": "Idle", "States": [{"Type": "AnimClip", "Name": "Idle", "Animation": "i", "Events": [{"Event": "Marker", "Name": "action_frame1"}]}]}
+        states = asm_states(asm, REMAPPING)
+        self.assertEqual(states["Idle"]["markers"], {})
+        self.assertEqual(states["Idle"]["unbakedEvents"], ["Marker with no Frame"])
 
     def test_a_reachable_state_that_is_not_a_clip_is_refused(self):
         asm = {"DefaultState": "Idle", "States": [{"Type": "AnimClip", "Name": "Idle", "Animation": "i"}, {"Type": "Random", "Name": "Attack"}]}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bakes the 3D actors the renderer draws from the raw game package: today one, MinionGiant.
+"""Bakes the 3D actors the renderer draws from the raw game package (ACTORS).
 
 Reads the asset split (`innerApk` in version.properties) out of the XAPK into a work file, as the
 roster's bake does, and never runs anything from it. For each actor it walks the game's own data
@@ -8,8 +8,8 @@ roster's bake does, and never runs anything from it. For each actor it walks the
   csv_logic row            PrefabAsset
   assets.scdb prefab       the model node's place and scale, its model and its ASM
   assets.scdb ASM          the states, their clips, Loop, blend times and event frames
-  sc3d .glb (FLA2 + BIN)   the skinned mesh, skeleton and each clip's keyframes
-  .ktx (KTX2, ASTC)        the diffuse texture the model's material names
+  sc3d .glb (FLA2 + BIN)   the skinned meshes, skeleton and each clip's keyframes
+  .ktx (KTX2, ASTC)        the diffuse texture each of the model's materials names
   client_globals           the actor environment (camera and light) and the AnimState remapping
 
 The game's .glb files keep their structure in an `FLA2` FlatBuffer chunk that standard glTF readers
@@ -21,9 +21,9 @@ standard glTF it writes.
 
 Writes under <out>:
 
-  3d/<actor>.json   mesh, skeleton, each ASM state's clip as one local pose per frame, the camera,
-                    the light and where each value came from
-  3d/<actor>_diffuse.png
+  3d/<actor>.json   mesh and its parts, skeleton, each ASM state's clip as one local pose per frame,
+                    the camera, the light and where each value came from
+  3d/<actor>_<material>_diffuse.png   one per material the model's meshes use
   3d-manifest.json  versions, every source's hash, every output's hash, and what was not baked
 
 The output is deterministic: the same package gives the same bytes. The source hashes and the
@@ -52,8 +52,18 @@ from PIL import Image
 
 from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sha, unpack, write_json
 
-# The actors this bake draws. One, end to end (docs/findings/3d-first-actor.md, "Why MinionGiant").
-ACTORS = ("MinionGiant",)
+# The actors this bake draws: the first (docs/findings/3d-first-actor.md), then the forms that need
+# nothing more than several meshes on one skin and the rest-pose face rule
+# (docs/findings/3d-more-actors.md). Every other 3D form is refused by a gate here or is left out for
+# a reason that page lists.
+ACTORS = (
+    "MinionGiant",
+    "ElectroGiant_EV1",
+    "IceWizardHero",
+    "IceWizardHeroFloatingCube",
+    "TombstoneHeroSkeleton",
+    "ValkyrieHero",
+)
 
 GLOBALS = "assets/csv_client/client_globals.csv"
 SCDB = "assets/assets.scdb"
@@ -86,10 +96,14 @@ NORMALIZER = {5120: 127.0, 5121: 255.0, 5122: 32767.0, 5123: 65535.0}
 DECIMALS = 6
 # A clip's keyframes are on its frames when each time is within this of k / fps.
 FRAME_TOLERANCE = 1e-4
-# Nodes the face is read from: the head joint and the joint of the upper lip's middle.
-HEAD_NODE = "head_s"
-LIP_NODE = "uplip_a_s"
+# A left and right joint pair counts towards the face when it spans at least this on the ground, in
+# model units, and every pair must lie within this many degrees of their mean.
+FACE_MIN_SPAN = 0.01
+FACE_TOLERANCE_DEGREES = 1.0
 CONVERTER_TIMEOUT = 300
+# The one material blendMode drawn, as opaque: every material of the baked actors has it. What the
+# number means is not read (docs/parity/README.md, 3d-shading), so a material with another is refused.
+DRAWN_BLEND_MODE = 4
 
 
 # --- Pure readers: no package, no files ------------------------------------------------------------
@@ -183,6 +197,10 @@ def prefab_parts(prefab):
     def walk(node):
         components = {c.get("objectType"): c for c in node.get("components", [])}
         if MODEL_COMPONENT in components:
+            if components[MODEL_COMPONENT].get("Geometries"):
+                # A per-geometry MaterialOverride (.rmat), which this bake does not resolve
+                # (docs/findings/3d-pipeline.md, "Which material wins").
+                raise Refused("a model component with Geometries (material overrides)")
             found.append(
                 {
                     "node": node.get("name"),
@@ -225,8 +243,11 @@ def asm_states(asm, remapping):
             raise Refused("ASM state %s is a %s" % (name, state["Type"]))
         markers, unbaked = {}, []
         for event in state.get("Events", []):
-            if event["Event"] == "Marker":
+            if event["Event"] == "Marker" and "Frame" in event:
                 markers[event["Name"]] = event["Frame"]
+            elif event["Event"] == "Marker":
+                # MegaMinionHero's Warp has one; what a marker with no frame marks is not read.
+                unbaked.append("Marker with no Frame")
             else:
                 unbaked.append(event["Event"])
         states[name] = {
@@ -348,17 +369,32 @@ def rest_pose(node):
 
 
 def read_model(gltf, binary):
-    """The skinned mesh, nodes and skin of a converted model."""
-    meshes = [(index, node) for index, node in enumerate(gltf["nodes"]) if "mesh" in node]
-    if len(gltf.get("meshes", [])) != 1 or len(meshes) != 1 or len(gltf.get("skins", [])) != 1:
-        raise Refused("one skinned mesh is expected")
-    primitives = gltf["meshes"][0]["primitives"]
-    if len(primitives) != 1 or primitives[0].get("mode", 4) != 4:
-        raise Refused("one triangle list is expected")
-    attributes = primitives[0]["attributes"]
+    """The skinned meshes, nodes and skin of a converted model.
+
+    The game's models put each mesh of a character (body, eyes, a weapon) on one skin over one vertex
+    set, each with its own material (docs/findings/3d-more-actors.md, "Several meshes"). So the
+    vertices are read once, and each mesh's triangles are one part, drawn with its material. A model
+    whose meshes do not share one vertex set and one skin is refused."""
+    mesh_nodes = sorted((node["mesh"], node) for node in gltf["nodes"] if "mesh" in node)
+    if len(gltf.get("skins", [])) != 1 or not mesh_nodes:
+        raise Refused("one skin and at least one mesh are expected")
+    if [index for index, _ in mesh_nodes] != list(range(len(gltf.get("meshes", [])))):
+        raise Refused("each mesh is expected on exactly one node")
+    if any(node.get("skin") != 0 for _, node in mesh_nodes):
+        raise Refused("a mesh that is not on the skin")
+    primitives = []
+    for index, node in mesh_nodes:
+        for primitive in gltf["meshes"][index]["primitives"]:
+            if primitive.get("mode", 4) != 4:
+                raise Refused("a mesh that is not a triangle list")
+            primitives.append((node.get("name", ""), primitive))
+    attributes = primitives[0][1]["attributes"]
     for needed in ("POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0"):
         if needed not in attributes:
             raise Refused("the mesh has no %s" % needed)
+    shared = {key: attributes[key] for key in ("POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0")}
+    if any({key: p["attributes"].get(key) for key in shared} != shared for _, p in primitives):
+        raise Refused("meshes that do not share one vertex set")
     order, parent = ordered_nodes(gltf)
     new_index = {old: new for new, old in enumerate(order)}
     nodes = []
@@ -378,20 +414,31 @@ def read_model(gltf, binary):
     joints = [new_index[j] for j in skin["joints"]]
     inverse = [rounded(v) for m in accessor(gltf, binary, skin["inverseBindMatrices"]) for v in m]
     weights = accessor(gltf, binary, attributes["WEIGHTS_0"])
+    indices, parts, used = [], [], []
+    for name, primitive in primitives:
+        material = primitive.get("material", 0)
+        if material not in used:
+            used.append(material)
+        part = [int(i[0]) for i in accessor(gltf, binary, primitive["indices"])]
+        parts.append({"name": name, "first": len(indices), "count": len(part), "material": used.index(material)})
+        indices.extend(part)
     mesh = {
         "positions": [rounded(v) for p in accessor(gltf, binary, attributes["POSITION"]) for v in p],
         "normals": [rounded(v) for p in accessor(gltf, binary, attributes["NORMAL"]) for v in p],
         "uvs": [rounded(v) for p in accessor(gltf, binary, attributes["TEXCOORD_0"]) for v in p],
         "joints": [int(v) for p in accessor(gltf, binary, attributes["JOINTS_0"]) for v in p],
         "weights": [rounded(v) for p in weights for v in p],
-        "indices": [int(i[0]) for i in accessor(gltf, binary, primitives[0]["indices"])],
+        "indices": indices,
+        "parts": parts,
     }
+    if any(i >= len(mesh["positions"]) // 3 for i in indices):
+        raise Refused("a triangle names a vertex the mesh lacks")
     if any(j >= len(joints) for j in mesh["joints"]):
         raise Refused("a vertex names a joint the skin lacks")
     if any(abs(sum(w) - 1) > 0.01 for w in weights):
         raise Refused("vertex weights that do not sum to 1")
-    material = gltf.get("materials", [{}])[primitives[0].get("material", 0)]
-    return {"nodes": nodes, "joints": joints, "inverseBind": inverse, "mesh": mesh}, material, new_index
+    materials = [gltf.get("materials", [{}] * (m + 1))[m] for m in used]
+    return {"nodes": nodes, "joints": joints, "inverseBind": inverse, "mesh": mesh}, materials, new_index
 
 
 def read_clip(gltf, binary, new_index, nodes, model_names):
@@ -452,18 +499,32 @@ def pose_at(model, clip, frame):
     return local
 
 
-def face_direction(model, clip):
-    """The way the model faces in its own space, on the ground plane: from the head joint to the
-    upper lip's, in the default state's first frame. Believed: the mouth is on the front of the
-    face (docs/findings/3d-first-actor.md, "Facing")."""
+def face_direction(model):
+    """The way the model faces in its own space, on the ground plane, and how many joint pairs gave it.
+
+    Read from the rest pose's left and right joints: each `L_x` with its `R_x`. The character's right
+    is the mean of R_x minus L_x, and its front is up (z) times its right. The rig is taken to name
+    the character's own left and right (Believed); on MinionGiant this gives the same front as its
+    head and upper lip (docs/findings/3d-more-actors.md, "Facing"). A rig with no pair, or with a pair
+    off the others' line, is refused."""
     names = [n["name"] for n in model["nodes"]]
-    for needed in (HEAD_NODE, LIP_NODE):
-        if needed not in names:
-            raise Refused("no %s node to read the face from" % needed)
-    world = world_matrices(model["nodes"], pose_at(model, clip, 0))
-    head = apply4(world[names.index(HEAD_NODE)], (0, 0, 0))
-    lip = apply4(world[names.index(LIP_NODE)], (0, 0, 0))
-    return head, lip
+    world = world_matrices(model["nodes"], [(n["t"], n["r"], n["s"]) for n in model["nodes"]])
+    lateral = []
+    for index, name in enumerate(names):
+        if name.startswith("L_") and "R_" + name[2:] in names:
+            left = apply4(world[index], (0, 0, 0))
+            right = apply4(world[names.index("R_" + name[2:])], (0, 0, 0))
+            dx, dy = right[0] - left[0], right[1] - left[1]
+            if math.hypot(dx, dy) > FACE_MIN_SPAN:
+                lateral.append((dx, dy))
+    if not lateral:
+        raise Refused("no left and right joints to read the face from")
+    sx, sy = sum(v[0] for v in lateral), sum(v[1] for v in lateral)
+    span = math.hypot(sx, sy)
+    for dx, dy in lateral:
+        if (dx * sx + dy * sy) / (math.hypot(dx, dy) * span) < math.cos(math.radians(FACE_TOLERANCE_DEGREES)):
+            raise Refused("left and right joints that do not agree on the face")
+    return [rounded(-sy / span), rounded(sx / span)], len(lateral)
 
 
 def skinned_bounds(model, clips):
@@ -629,70 +690,10 @@ def run_bake(args, apk):
     os.makedirs(convert_dir)
 
     baked, gaps = [], []
+    context = Context(rows, scene, file_of, read, remapping, camera, light, convert_dir, args.python, converter)
     for name in ACTORS:
-        row = rows.merged(("CHARACTER", name))
-        if not row.get("PrefabAsset"):
-            raise Refused("%s has no PrefabAsset" % name)
-        prefab_path = row["PrefabAsset"]
-        part = prefab_parts(scene(prefab_path))
-        asm = scene(part["asm"])
-        states = asm_states(asm, remapping)
-        model_file = os.path.join(convert_dir, name + "_geo.glb")
-        with open(model_file, "wb") as out:
-            out.write(read(file_of(part["model"])))
-        model = material = new_index = model_names = None
-        clips = {}
-        for state in sorted(states):
-            clip_path = states[state]["clip"]
-            if clip_path in clips:
-                continue
-            clip_file = os.path.join(convert_dir, "%s_%d.glb" % (name, len(clips)))
-            with open(clip_file, "wb") as out:
-                out.write(read(file_of(clip_path)))
-            gltf, binary = read_glb(convert(args.python, converter, model_file, clip_file, clip_file + ".gltf.glb"))
-            if model is None:
-                model, material, new_index = read_model(gltf, binary)
-                model_names = [node.get("name", "") for node in gltf["nodes"]]
-            clips[clip_path] = read_clip(gltf, binary, new_index, model["nodes"], model_names)
-        shader = material.get("extensions", {}).get("SC_shader", {})
-        textures = shader.get("variables", {}).get("textures", {})
-        if "diffuseTex" not in textures:
-            raise Refused("%s's material names no diffuse texture" % name)
-        image, srgb = decode_ktx2(read("assets/" + textures["diffuseTex"].split("#")[0]))
-        for slot in sorted(textures):
-            if slot != "diffuseTex":
-                gaps.append({"actor": name, "texture": slot, "why": "not drawn: the shading is approximated"})
-        for state in sorted(states):
-            for event in states[state]["unbakedEvents"]:
-                gaps.append({"actor": name, "state": state, "event": event, "why": "not drawn or played from the ASM"})
-        default_clip = clips[states[asm["DefaultState"]]["clip"]]
-        head, lip = face_direction(model, default_clip)
-        reach, low, high = skinned_bounds(model, list(clips.values()))
-        actor = {
-            "name": name,
-            "row": {
-                "prefab": prefab_path,
-                "flyingHeight": int(number(row, "FlyingHeight")),
-                "hitSpeedMs": int(number(row, "HitSpeed")),
-                "loadTimeMs": int(number(row, "LoadTime")),
-                "deployTimeMs": int(number(row, "DeployTime")),
-            },
-            "prefab": part,
-            "material": {
-                "shader": shader.get("shader"),
-                "diffuse": textures["diffuseTex"].split("#")[0],
-                "diffuseSrgb": srgb,
-            },
-            "asm": {"default": asm["DefaultState"], "states": states},
-            "remap": remap_table(remapping),
-            "clips": {path: clips[path] for path in sorted(clips)},
-            "face": {"from": HEAD_NODE, "to": LIP_NODE, "head": [rounded(v) for v in head], "lip": [rounded(v) for v in lip]},
-            "bounds": {"reach": rounded(reach), "low": rounded(low), "high": rounded(high)},
-            "camera": camera,
-            "light": light,
-            **model,
-        }
-        baked.append((name, actor, image))
+        actor, images = bake_actor(context, name, gaps)
+        baked.append((name, actor, images))
 
     sources.update(rows.read_files)
     if args.write_lock:
@@ -705,12 +706,11 @@ def run_bake(args, apk):
     out_dir = os.path.join(args.out, "3d")
     os.makedirs(out_dir, exist_ok=True)
     outputs = {}
-    for name, actor, image in baked:
-        texture = "%s_diffuse.png" % name
-        actor["texture"] = texture
-        image.save(os.path.join(out_dir, texture), optimize=False)
+    for name, actor, images in baked:
+        for texture, image in zip(actor["textures"], images):
+            image.save(os.path.join(out_dir, texture["file"]), optimize=False)
         write_json(os.path.join(out_dir, name + ".json"), actor, compact=True)
-        for relative in (texture, name + ".json"):
+        for relative in [t["file"] for t in actor["textures"]] + [name + ".json"]:
             with open(os.path.join(out_dir, relative), "rb") as written:
                 outputs["3d/" + relative] = short_sha(written.read())
     write_json(
@@ -725,6 +725,93 @@ def run_bake(args, apk):
         },
         compact=False,
     )
+
+
+class Context:
+    """What baking one actor reads: the package's rows and scenes, the environment and the converter."""
+
+    def __init__(self, rows, scene, file_of, read, remapping, camera, light, convert_dir, python, converter):
+        self.rows, self.scene, self.file_of, self.read = rows, scene, file_of, read
+        self.remapping, self.camera, self.light = remapping, camera, light
+        self.convert_dir, self.python, self.converter = convert_dir, python, converter
+
+
+def bake_actor(context, name, gaps):
+    """One actor from its row: its baked data and its diffuse image. Appends what is not baked to gaps."""
+    rows, scene, file_of, read = context.rows, context.scene, context.file_of, context.read
+    remapping, camera, light, convert_dir = context.remapping, context.camera, context.light, context.convert_dir
+    row = rows.merged(("CHARACTER", name))
+    if not row.get("PrefabAsset"):
+        raise Refused("%s has no PrefabAsset" % name)
+    prefab_path = row["PrefabAsset"]
+    part = prefab_parts(scene(prefab_path))
+    asm = scene(part["asm"])
+    states = asm_states(asm, remapping)
+    model_file = os.path.join(convert_dir, name + "_geo.glb")
+    with open(model_file, "wb") as out:
+        out.write(read(file_of(part["model"])))
+    model = materials = new_index = model_names = None
+    clips = {}
+    for state in sorted(states):
+        clip_path = states[state]["clip"]
+        if clip_path in clips:
+            continue
+        clip_file = os.path.join(convert_dir, "%s_%d.glb" % (name, len(clips)))
+        with open(clip_file, "wb") as out:
+            out.write(read(file_of(clip_path)))
+        gltf, binary = read_glb(convert(context.python, context.converter, model_file, clip_file, clip_file + ".gltf.glb"))
+        if model is None:
+            model, materials, new_index = read_model(gltf, binary)
+            model_names = [node.get("name", "") for node in gltf["nodes"]]
+        clips[clip_path] = read_clip(gltf, binary, new_index, model["nodes"], model_names)
+    textures, images = [], []
+    for index, material in enumerate(materials):
+        shader = material.get("extensions", {}).get("SC_shader", {})
+        slots = shader.get("variables", {}).get("textures", {})
+        if "diffuseTex" not in slots:
+            raise Refused("%s's material %s names no diffuse texture" % (name, material.get("name")))
+        if shader.get("blendMode") != DRAWN_BLEND_MODE:
+            raise Refused("%s's material %s has blendMode %s" % (name, material.get("name"), shader.get("blendMode")))
+        image, srgb = decode_ktx2(read("assets/" + slots["diffuseTex"].split("#")[0]))
+        textures.append(
+            {
+                "material": material.get("name", ""),
+                "shader": shader.get("shader"),
+                "diffuse": slots["diffuseTex"].split("#")[0],
+                "srgb": srgb,
+                "file": "%s_%d_diffuse.png" % (name, index),
+            }
+        )
+        images.append(image)
+        for slot in sorted(slots):
+            if slot != "diffuseTex":
+                gaps.append({"actor": name, "material": material.get("name", ""), "texture": slot, "why": "not drawn: the shading is approximated"})
+    for state in sorted(states):
+        for event in states[state]["unbakedEvents"]:
+            gaps.append({"actor": name, "state": state, "event": event, "why": "not drawn or played from the ASM"})
+    forward, pairs = face_direction(model)
+    reach, low, high = skinned_bounds(model, list(clips.values()))
+    actor = {
+        "name": name,
+        "row": {
+            "prefab": prefab_path,
+            "flyingHeight": int(number(row, "FlyingHeight")),
+            "hitSpeedMs": int(number(row, "HitSpeed")),
+            "loadTimeMs": int(number(row, "LoadTime")),
+            "deployTimeMs": int(number(row, "DeployTime")),
+        },
+        "prefab": part,
+        "textures": textures,
+        "asm": {"default": asm["DefaultState"], "states": states},
+        "remap": remap_table(remapping),
+        "clips": {path: clips[path] for path in sorted(clips)},
+        "face": {"from": "rest-pose L_ and R_ joints", "pairs": pairs, "forward": forward},
+        "bounds": {"reach": rounded(reach), "low": rounded(low), "high": rounded(high)},
+        "camera": camera,
+        "light": light,
+        **model,
+    }
+    return actor, images
 
 
 def environment(env):

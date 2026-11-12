@@ -45,7 +45,7 @@ Findings: [`../findings/3d-first-actor.md`](../findings/3d-first-actor.md). Buil
 - source: the converter's output for the three clips above (18, 18, 32 keys at 30 fps; 0, 18 and 96 rotation keys about 32,767 long, all on constant channels)
 - confidence: Known. Normalising a positively scaled quaternion leaves its rotation unchanged.
 
-### actor3d-006: the face is from the head joint to the upper lip's
+### actor3d-006: the face is from the head joint to the upper lip's (superseded by `actor3d-103`)
 - decision: the model faces from `head_s` to `uplip_a_s` on the ground plane, in the default state's first frame; it turns to the battle's heading.
 - source: the model's skeleton (head (0.011, -0.874, 1.962), lip (0.011, -1.329, 2.022): facing -y)
 - confidence: Believed (that the mouth is the front). Checked by eye on a processor splat outside the repository.

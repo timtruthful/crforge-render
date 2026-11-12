@@ -65,7 +65,7 @@ Every channel's keys sit on k/30 s, so a clip is baked as one local pose per fra
 
 ### Facing (Believed)
 
-The model's face is read from its own skeleton: from the head joint (`head_s`) to the upper lip's middle joint (`uplip_a_s`) in the default state's first frame. On MinionGiant that points along the model's -y. The lip is assumed to be on the front of the face. The actor then turns about the vertical so its face points along the battle's heading, held when the battle tells none, and before the first one facing the other side, as a 2D unit does. The turn is continuous, not snapped to the 16 or 32 directions of 2D art. Checked by eye on the splat: at a heading away from the viewer the back shows, and at a heading towards the viewer the face (`actor3d-006`).
+The model's face was first read from its own skeleton: from the head joint (`head_s`) to the upper lip's middle joint (`uplip_a_s`) in the default state's first frame. On MinionGiant that points along the model's -y. The lip is assumed to be on the front of the face. **Superseded** by the rest-pose rule of [`3d-more-actors.md`](3d-more-actors.md#facing-believed) (`actor3d-103`), which needs no lip joint (no other baked rig has one) and gives MinionGiant the same front, exactly -y. The actor then turns about the vertical so its face points along the battle's heading, held when the battle tells none, and before the first one facing the other side, as a 2D unit does. The turn is continuous, not snapped to the 16 or 32 directions of 2D art. Checked by eye on the splat: at a heading away from the viewer the back shows, and at a heading towards the viewer the face (`actor3d-006`).
 
 ### Camera and light (Known for values; Believed for the rotation order)
 
@@ -92,6 +92,8 @@ The prefab's own `sun` light is not used. W-17 noted the two differ; this follow
 Its cue log (`traces/minion-giant.cues.txt`) is committed with it; its scene hash is staging's to write, as `renderActor` is a staging gate.
 
 ## What the other 23 forms still need
+
+**Followed by [`3d-more-actors.md`](3d-more-actors.md),** which draws five more rows of four forms and lists, form by form, what each remaining one is refused for. The table below is this slice's view; that page's is current.
 
 Each is a tracked gap (`3d-remaining` and the `3d-*` rows of the parity list). From W-11's list and W-17's findings, against what this slice covered:
 

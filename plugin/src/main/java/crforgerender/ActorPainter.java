@@ -21,7 +21,8 @@ import java.util.Map;
  * target with its own depth, then handed back as one image for the 2D draw order. Under an
  * orthographic camera the image does not depend on where in the arena the actor is.
  *
- * <p>The shading is a stand-in for the game's {@code uber_pbr}: the diffuse texture lit by the
+ * <p>Each mesh of the model is drawn with its own material's diffuse texture, over the one posed
+ * vertex set. The shading is a stand-in for the game's {@code uber_pbr}: the diffuse texture lit by the
  * environment's main light, a Lambert term, and its ambient colour (docs/parity/README.md,
  * 3d-shading).
  */
@@ -193,7 +194,6 @@ final class ActorPainter implements AutoCloseable {
     Gdx.gl.glDepthFunc(GL20.GL_LESS);
     Gdx.gl.glDepthMask(true);
 
-    texture(actor).bind(0);
     shader.bind();
     shader.setUniformMatrix4fv("u_view", view(actor, half), 0, 16);
     shader.setUniformi("u_texture", 0);
@@ -204,8 +204,12 @@ final class ActorPainter implements AutoCloseable {
     shader.setUniformf("u_light", c[0] * strength, c[1] * strength, c[2] * strength);
     float[] a = actor.ambient;
     shader.setUniformf("u_ambient", a[0], a[1], a[2]);
-    shader.setUniformf("u_srgb", actor.textureSrgb ? 1f : 0f);
-    mesh.render(shader, GL20.GL_TRIANGLES);
+    for (Actor3d.Part part : actor.parts) {
+      Actor3d.Texture diffuse = actor.textures.get(part.texture());
+      texture(diffuse.file()).bind(0);
+      shader.setUniformf("u_srgb", diffuse.srgb() ? 1f : 0f);
+      mesh.render(shader, GL20.GL_TRIANGLES, part.first(), part.count());
+    }
 
     Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
     Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, bound.get(0));
@@ -227,11 +231,11 @@ final class ActorPainter implements AutoCloseable {
     return mesh;
   }
 
-  private Texture texture(Actor3d actor) {
+  private Texture texture(String diffuse) {
     return textures.computeIfAbsent(
-        actor.name,
-        name -> {
-          byte[] png = library.actorTexture(actor.texture);
+        diffuse,
+        file -> {
+          byte[] png = library.actorTexture(file);
           Pixmap pixmap = new Pixmap(png, 0, png.length);
           Texture texture = new Texture(pixmap);
           texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
