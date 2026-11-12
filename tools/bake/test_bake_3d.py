@@ -16,6 +16,7 @@ from bake_3d import (
     Refused,
     accessor,
     asm_states,
+    check_hides,
     environment,
     face_direction,
     ktx2_level0,
@@ -272,6 +273,61 @@ class Scenes(unittest.TestCase):
         states = asm_states(asm, REMAPPING)
         self.assertEqual(states["Idle"]["markers"], {})
         self.assertEqual(states["Idle"]["unbakedEvents"], ["Marker with no Frame"])
+
+    BOWLER_ATTACK = {"Event": "HideMesh", "GeometryNames": ["Weapon_LOD1"], "HideMesh": True, "HasEndFrame": True, "EndFrame": 35, "Frame": 19}
+
+    def hiding(self, event):
+        return {"DefaultState": "Idle", "States": [{"Type": "AnimClip", "Name": "Idle", "Animation": "i"}, {"Type": "AnimClip", "Name": "Attack", "Animation": "a", "Events": [event]}]}
+
+    def test_a_hide_mesh_event_is_baked_as_its_geometries_and_frames(self):
+        # BowlerHero's Attack, as the package has it.
+        states = asm_states(self.hiding(self.BOWLER_ATTACK), REMAPPING)
+        self.assertEqual(states["Attack"]["hides"], [{"part": "Weapon_LOD1", "from": 19, "to": 35}])
+        self.assertEqual(states["Attack"]["unbakedEvents"], [])
+        self.assertEqual(states["Idle"]["hides"], [])
+
+    def test_each_geometry_an_event_names_is_one_hide(self):
+        event = dict(self.BOWLER_ATTACK, GeometryNames=["weapon_lod1", "weapon_fx_s"])
+        states = asm_states(self.hiding(event), REMAPPING)
+        self.assertEqual([h["part"] for h in states["Attack"]["hides"]], ["weapon_fx_s", "weapon_lod1"])
+
+    def test_a_hide_mesh_event_without_both_frames_is_refused(self):
+        # SkeletonTrooper's Deploy has neither; EliteArcherHero's Attack has no EndFrame.
+        for event in (
+            {"Event": "HideMesh", "GeometryNames": ["skydiver_wings_lod1"], "HideMesh": True},
+            {"Event": "HideMesh", "GeometryNames": ["WeaponArrow1_LOD1"], "HideMesh": True, "Frame": 17},
+            {"Event": "HideMesh", "GeometryNames": ["weapon_lod0"], "HideMesh": True, "HasEndFrame": True, "EndFrame": 127},
+        ):
+            with self.assertRaises(Refused):
+                asm_states(self.hiding(event), REMAPPING)
+
+    def test_a_hide_mesh_event_that_does_not_hide_or_runs_backwards_is_refused(self):
+        for event in (
+            {k: v for k, v in self.BOWLER_ATTACK.items() if k != "HideMesh"},
+            dict(self.BOWLER_ATTACK, EndFrame=19),
+            dict(self.BOWLER_ATTACK, Frame=18.5),
+            dict(self.BOWLER_ATTACK, GeometryNames=[]),
+        ):
+            with self.assertRaises(Refused):
+                asm_states(self.hiding(event), REMAPPING)
+
+    def test_a_hide_mesh_event_in_a_state_the_battle_cannot_reach_is_left_alone(self):
+        asm = self.hiding(self.BOWLER_ATTACK)
+        asm["States"].append({"Type": "AnimClip", "Name": "Walk_NoShield", "Animation": "w", "Events": [{"Event": "HideMesh", "GeometryNames": ["Weapon2_LOD1"], "HideMesh": True}]})
+        self.assertNotIn("Walk_NoShield", asm_states(asm, REMAPPING))
+
+    def test_a_hide_must_name_one_part_and_end_within_its_clip(self):
+        states = asm_states(self.hiding(self.BOWLER_ATTACK), REMAPPING)
+        clips = {"i": {"frames": 60}, "a": {"frames": 41}}
+        parts = [{"name": "Weapon_LOD1"}, {"name": "Eye_LOD1"}, {"name": "Bowler_LOD1"}]
+        check_hides(states, {"mesh": {"parts": parts}}, clips)
+        for wrong_parts, wrong_clips in (
+            ([{"name": "Eye_LOD1"}], clips),
+            ([{"name": "Weapon_LOD1"}, {"name": "Weapon_LOD1"}], clips),
+            (parts, {"i": {"frames": 60}, "a": {"frames": 34}}),
+        ):
+            with self.assertRaises(Refused):
+                check_hides(states, {"mesh": {"parts": wrong_parts}}, wrong_clips)
 
     def test_a_reachable_state_that_is_not_a_clip_is_refused(self):
         asm = {"DefaultState": "Idle", "States": [{"Type": "AnimClip", "Name": "Idle", "Animation": "i"}, {"Type": "Random", "Name": "Attack"}]}

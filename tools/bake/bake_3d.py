@@ -232,7 +232,9 @@ def asm_states(asm, remapping):
     """The ASM's states the battle can reach through the remapping, by name.
 
     Only `AnimClip` states are baked; a reachable state of any other type is refused, so that no
-    state is shown as another (docs/findings/3d-first-actor.md, "The ASM")."""
+    state is shown as another (docs/findings/3d-first-actor.md, "The ASM"). A `HideMesh` event is
+    baked as the geometries it hides and its frames (hide_events); one this bake cannot time is
+    refused, since drawing the geometry would show what the game hides."""
     reachable = {entry["AsmStateName"] for entry in remapping["AnimationStates"]}
     states = {}
     for state in asm["States"]:
@@ -241,9 +243,11 @@ def asm_states(asm, remapping):
             continue
         if state["Type"] != "AnimClip":
             raise Refused("ASM state %s is a %s" % (name, state["Type"]))
-        markers, unbaked = {}, []
+        markers, unbaked, hides = {}, [], []
         for event in state.get("Events", []):
-            if event["Event"] == "Marker" and "Frame" in event:
+            if event["Event"] == "HideMesh":
+                hides.extend(hide_events(name, event))
+            elif event["Event"] == "Marker" and "Frame" in event:
                 markers[event["Name"]] = event["Frame"]
             elif event["Event"] == "Marker":
                 # MegaMinionHero's Warp has one; what a marker with no frame marks is not read.
@@ -257,11 +261,44 @@ def asm_states(asm, remapping):
             "transOutS": rounded(state.get("TransOutTime", 0)),
             "baseSpeed": rounded(state.get("BaseSpeed", 1)),
             "markers": dict(sorted(markers.items())),
+            "hides": sorted(hides, key=lambda h: (h["part"], h["from"], h["to"])),
             "unbakedEvents": sorted(set(unbaked)),
         }
     if asm.get("DefaultState") not in states:
         raise Refused("the ASM's default state is not baked")
     return states
+
+
+def hide_events(state, event):
+    """A `HideMesh` event as one hide a geometry: the part it names, hidden from the clip's frame
+    `Frame` up to, not including, `EndFrame` (docs/findings/3d-more-actors.md, "Hidden meshes").
+
+    The event's fields are the game's data; what the client does with them is not read, since the
+    client whose code is read (16.402.20) has no 3D actors. So only an event that says both of its
+    frames is baked: one with no `Frame` or no `EndFrame` (the hero Balloon's skeleton's `Deploy`, the
+    Dark Prince's `_NoShield` states) is refused, as is one whose `HideMesh` is not true."""
+    if event.get("HideMesh") is not True:
+        raise Refused("ASM state %s has a HideMesh event that does not hide" % state)
+    if "Frame" not in event or not event.get("HasEndFrame") or "EndFrame" not in event:
+        raise Refused("ASM state %s hides %s with no Frame or EndFrame" % (state, event.get("GeometryNames")))
+    start, end = event["Frame"], event["EndFrame"]
+    if start != int(start) or end != int(end) or not 0 <= start < end:
+        raise Refused("ASM state %s hides %s over frames %s to %s" % (state, event.get("GeometryNames"), start, end))
+    names = event.get("GeometryNames") or []
+    if not names:
+        raise Refused("ASM state %s has a HideMesh event that names no geometry" % state)
+    return [{"part": name, "from": int(start), "to": int(end)} for name in names]
+
+
+def check_hides(states, model, clips):
+    """Each hide names exactly one of the model's parts, and ends within its state's clip."""
+    names = [part["name"] for part in model["mesh"]["parts"]]
+    for name, state in sorted(states.items()):
+        for hide in state["hides"]:
+            if names.count(hide["part"]) != 1:
+                raise Refused("ASM state %s hides %s, which is %d of the model's parts" % (name, hide["part"], names.count(hide["part"])))
+            if hide["to"] > clips[state["clip"]]["frames"]:
+                raise Refused("ASM state %s hides %s until frame %d of a clip of %d" % (name, hide["part"], hide["to"], clips[state["clip"]]["frames"]))
 
 
 def remap_table(remapping):
@@ -789,6 +826,7 @@ def bake_actor(context, name, gaps):
     for state in sorted(states):
         for event in states[state]["unbakedEvents"]:
             gaps.append({"actor": name, "state": state, "event": event, "why": "not drawn or played from the ASM"})
+    check_hides(states, model, clips)
     forward, pairs = face_direction(model)
     reach, low, high = skinned_bounds(model, list(clips.values()))
     actor = {

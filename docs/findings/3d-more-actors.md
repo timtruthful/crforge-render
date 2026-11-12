@@ -9,7 +9,7 @@
 
 The bake also refuses two things it used to let through silently: a prefab whose model has a `MaterialOverride`, and a material with another blend mode. **None of the 18 other forms is drawn,** each for a reason listed below, and each is a tracked gap with an issue. Shading, scale and the rest of the first slice's approximations apply unchanged to the new actors (the `3d-*` rows of [`../parity/README.md`](../parity/README.md)). **Nothing is compared with the real game.**
 
-**Version.** Assets and tables 16.635.3 (client 16.635.7), crforge fork `d12a73e1`. No code was read for this work. Every rule comes from game data, from the first slice's or W-05's findings (W-05's code reads are of client 16.402.20, so rules taken from them are approximated), or from geometry. Provenance: [`../provenance/3d-more-actors.md`](../provenance/3d-more-actors.md), cited as `actor3d-1nn`.
+**Version.** Assets and tables 16.635.3 (client 16.635.7), crforge fork `d12a73e1`. No code was read for this work, except a search of client 16.402.20's `libg` for the ASM's strings, which it lacks ("Hidden meshes"). Every rule comes from game data, from the first slice's or W-05's findings (W-05's code reads are of client 16.402.20, so rules taken from them are approximated), or from geometry. Provenance: [`../provenance/3d-more-actors.md`](../provenance/3d-more-actors.md), cited as `actor3d-1nn`.
 
 **What was run here.** A census of every row with a `PrefabAsset` against the bake's gates, using the bake's own functions. The bake, twice, into scratch space outside the repository, with the same output both times. The bake's and the plugin's unit tests. The new trace, written by the battle core, and a replay of it on the battle core alone. The new trace's cue log. **Not run here:** the plugin's GL path, any render, any scene hash. Renders and scene hashes belong to the staging validation ([`../staging.md`](../staging.md)), whose new `renderForms3d` gate is the first run of these actors through GL.
 
@@ -47,19 +47,19 @@ Each new actor's row, prefab and ASM, as baked:
 | Ronin | `Ronin` | `Attack` is a `Random` state | [#62](https://github.com/timtruthful/crforge-render/issues/62) |
 | Knight, hero | `KnightHero` | `Attack` is a `Selector` | #62 |
 | Goblins, hero | `GoblinHero`, `GoblinHero_Flag_Building` | `Attack` is `Random`; the flag has no left and right joints | #62, [#66](https://github.com/timtruthful/crforge-render/issues/66) |
-| Dark Prince, hero | `DarkPrinceHero`, `_Walking`, `_Mount` | `Idle` is a `Selector`; `HideMesh`; the mount bakes, but its `Charge` and `Dash` states are not chosen | #62, [#65](https://github.com/timtruthful/crforge-render/issues/65), #66 |
+| Dark Prince, hero | `DarkPrinceHero`, `_Walking`, `_Mount` | `Idle` is a `Selector`; behind it, its `_NoShield` states hide the shield with no frames, which the bake refuses ([Hidden meshes](#hidden-meshes-known-for-the-data-approximated-for-the-frames)); the mount bakes, but its `Charge` and `Dash` states are not chosen | #62, [#65](https://github.com/timtruthful/crforge-render/issues/65), #66 |
 | Electro Wizard, hero | `ElectroWizardHero` | `Idle` is a `Selector` | #62 |
-| Angry Barbarians, evolved | `AngryBarbarian_EV1` and its projectile | `Idle` is a `Selector`; `HideMesh`; the projectile's model node is turned | #62, #65, #66 |
+| Angry Barbarians, evolved | `AngryBarbarian_EV1` and its projectile | `Idle` is a `Selector`. Its `Attack2` hide (`weapon2_lod1`, frames 14 to 31) would now bake. The projectile's model node is turned | #62, #65, #66 |
 | Giant, evolved | `Giant_EV1` | Bakes, but `Attack` to `Attack4` follow its `AttackSequenceList`, and the API does not say which attack a unit is in | [#63](https://github.com/timtruthful/crforge-render/issues/63) |
 | Berserker, hero | `BerserkerHero`, `_BearForm` | Bake, but `Attack` to `Attack3` follow the attack sequence | #63 |
-| Bowler, hero | `BowlerHero` and its projectiles | Bakes, but `Attack` to `Attack3` follow the attack sequence and each hides the boulder (`HideMesh`); the siege projectile has five model nodes | #63, #65, #66 |
-| Elite Archer, hero | `EliteArcherHero`, `_Dummy` | A material override; `HideMesh`; the dummy's model node is turned | [#64](https://github.com/timtruthful/crforge-render/issues/64), #65, #66 |
+| Bowler, hero | `BowlerHero` and its projectiles | Bakes, its boulder's hides with it, but `Attack` to `Attack3` follow the attack sequence; the siege projectile has five model nodes | #63, #66 |
+| Elite Archer, hero | `EliteArcherHero`, `_Dummy` | A material override; then `Attack` and `Attack2` hide the arrow from frame 17 with no end frame, which the bake refuses; the dummy's model node is turned | [#64](https://github.com/timtruthful/crforge-render/issues/64), #65, #66 |
 | Giant, hero | `GiantHero` | A material override | #64 |
 | Musketeer, hero | `MusketeerHero`, `MusketeerTurret` | A material override (`mat_hero_musketeer_lod1` on both meshes); the turret's model node is turned | #64, #66 |
 | Wizard, hero | `WizardHero`, `WizardHero_air` | A material override, on both; a 3D flyer still on the ground (`3d-forms`) | #64 |
 | Mini P.E.K.K.A, hero | `MiniPekkaHero` | A material override | #64 |
 | Ice Golemite, hero | `IceGolemiteHero` | A material override, then `Attack` is `Random` | #64, #62 |
-| Balloon, hero | `BalloonHero`, `SkeletonTrooper`, its bomb and projectile | A material override on the balloon, a 3D flyer still on the ground; the skeleton trooper bakes but hides a mesh while deploying; the bomb and projectile have turned model nodes | #64, #65, #66 |
+| Balloon, hero | `BalloonHero`, `SkeletonTrooper`, its bomb and projectile | A material override on the balloon, a 3D flyer still on the ground; the skeleton trooper is refused: its `Deploy` hides the wings with no frames; the bomb and projectile have turned model nodes | #64, #65, #66 |
 | Barbarian Barrel, hero | `BarbLogBarbarianHero`, `_Naked`, its projectiles | A material override on both barbarians; the barrel projectiles pass the gates, but the plugin draws only troops as 3D actors | #64, #66 |
 | Mega Minion, hero | `MegaMinionHero` | Bakes, but its `Attack` marks `action_frame1`, not `action_frame`, so the attack cannot be timed by the established rule; its `Warp` has a marker with no frame (`actor3d-106`). A 3D flyer still on the ground | #66 |
 | Mirror, evolved | none: a spell | Its only art is `evo_prefab_mirror_battle`; how the client shows it is not read | #66 |
@@ -74,7 +74,7 @@ On every hero model the census converted, the meshes are each on their own node,
 
 So the bake reads the vertices once, and keeps each primitive's indices as a part with its mesh node's name and its material. The plugin poses the one vertex set as before and draws each part with its material's diffuse texture. A model whose meshes do not share their vertices, or with a mesh off the skin, is refused.
 
-Shown at rest, every part. This holds where no `HideMesh` event and no prefab `Geometries` entry says otherwise, which is so for every baked actor (Believed that nothing else hides a mesh).
+Every part is shown, except where an ASM state's `HideMesh` event hides it (below). No prefab `Geometries` entry is drawn (they are refused), and no reachable state of a baked actor has a `HideMesh` event, so every drawn actor shows every part on every frame (Believed that nothing else hides a mesh).
 
 **Materials.** Each part's material is `uber_pbr` with `blendMode` 4, as MinionGiant's is. What blend mode 4 means is not read; it is drawn opaque, as the first actor was, and a material with another blend mode is refused (`actor3d-105`). The eyes' material sets `ambientIntensity` 0 and `directRadianceStrength` 0.1, values the stand-in shading does not apply, so the glowing eyes are lit like skin (`3d-shading`).
 
@@ -87,6 +87,19 @@ The first slice read the front from `head_s` to `uplip_a_s`. Of the rigs convert
 - The rig is taken to name the character's own left and right. That is a rigging convention, not read from the game.
 
 The bake refuses a rig with no pair, or a pair more than 1 degree off the others. MinionGiant's front was read as (0.0000022, -1) by the lip and is now exactly (0, -1). Its yaw moves by about 0.0001 degree, so its scene hash may move when staging regenerates it.
+
+### Hidden meshes (Known for the data, approximated for the frames)
+
+An ASM state's `HideMesh` event names geometries and, on most battle ASMs, the frames it hides them between. BowlerHero's `Attack`, for one: `{"Event":"HideMesh","GeometryNames":["Weapon_LOD1"],"HideMesh":true,"HasEndFrame":true,"EndFrame":35,"Frame":19}`, with `action_frame` also 19, so the boulder leaves the hand at the release (`actor3d-108`).
+
+- **The bake** takes each such event as one hide for each geometry it names: the part, `from` the event's `Frame` and `to` its `EndFrame`, on the state's clip's frames as the markers are. The name must be exactly one part's name, and `to` must not pass the clip's end, or the actor is refused.
+- **The names are the parts' names.** The bake keeps one part per mesh, named by its node. On the three models with framed hides that convert (`BowlerHero`'s `Weapon_LOD1`, `Eye_LOD1`, `Bowler_LOD1`; `AngryBarbarian_EV1`'s `weapon2_lod1`, `weapon1_lod1`, `elitebarbarians_lod1`; `SkeletonTrooper`'s four), every name an event gives is one part's name, letter for letter (Known).
+- **The plugin** skips a part's triangles on the frames it is hidden. Which frame shows is already in the scene's text, so the scene hash holds this too.
+- **The frames are approximated.** No client code says what the client does with the fields: the client whose code is read (16.402.20) has no 3D actors (no `HideMesh`, `AnimClip` or `AsmAsset` string in its `libg`). The part is hidden from `Frame` up to, not including, `EndFrame`; the end could as well be inclusive, a frame of 30 a second either way. BowlerHero's hides end before their clips do (35 of 41, 24 of 32 and 28 of 38 frames), as does `AngryBarbarian_EV1`'s (31 of 40), so the boulder is back in the hand by the next attack.
+- **An event without both frames is refused**, as is one whose `HideMesh` is not true or that names no geometry. What such an event does is not in the data: whether the part is hidden for the whole state, or from its frame until something shows it again, is not read. This holds back `SkeletonTrooper` (its `Deploy` hides `skydiver_wings_lod1` with no frames, and no other of its states hides the wings, so the two readings differ once it walks) and, behind their other gates, `EliteArcherHero` (`Attack`, `Attack2`: from frame 17, no end) and the Dark Prince's `_NoShield` states (no frames). Of the 40 `HideMesh` events in the package, 22 are on battle ASMs (named `_battle`), and 5 of those have both frames: BowlerHero's three, `AngryBarbarian_EV1`'s `Attack2` and `BalloonHero`'s `Attack` (`weapon_lod1` and `weapon_fx_s`, 22 to 40; the balloon is refused for its material override first).
+- **An event in a state the battle cannot reach is left alone**, as every other event there is: the Dark Prince's `_NoShield` states are reached only through its `Selector` (#62).
+
+Today this draws nothing differently: no actor the bake draws has a hide. BowlerHero would show it, but is held back by its attack sequence (#63), and `AngryBarbarian_EV1` by its `Selector` (#62).
 
 ### Gates added
 

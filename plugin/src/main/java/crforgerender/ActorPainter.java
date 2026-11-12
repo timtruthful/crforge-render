@@ -205,6 +205,9 @@ final class ActorPainter implements AutoCloseable {
     float[] a = actor.ambient;
     shader.setUniformf("u_ambient", a[0], a[1], a[2]);
     for (Actor3d.Part part : actor.parts) {
+      if (!state.shows(part, shown.frame())) {
+        continue;
+      }
       Actor3d.Texture diffuse = actor.textures.get(part.texture());
       texture(diffuse.file()).bind(0);
       shader.setUniformf("u_srgb", diffuse.srgb() ? 1f : 0f);

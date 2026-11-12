@@ -34,8 +34,25 @@ final class Actor3d {
   /** A material's diffuse texture as the bake wrote it, and whether its colours are sRGB-encoded. */
   record Texture(String file, boolean srgb) {}
 
-  /** An ASM state: its clip, whether it loops, and its markers' frames. */
-  record State(String name, String clip, boolean loop, Map<String, Integer> markers) {}
+  /**
+   * A part an ASM state's {@code HideMesh} event hides: from the clip's frame {@code from} up to,
+   * not including, {@code to} (docs/findings/3d-more-actors.md, "Hidden meshes").
+   */
+  record Hide(String part, int from, int to) {}
+
+  /** An ASM state: its clip, whether it loops, its markers' frames, and the parts it hides. */
+  record State(String name, String clip, boolean loop, Map<String, Integer> markers, List<Hide> hides) {
+
+    /** Whether a part shows at a frame of this state's clip. */
+    boolean shows(Part part, int frame) {
+      for (Hide hide : hides) {
+        if (hide.part().equals(part.name()) && frame >= hide.from() && frame < hide.to()) {
+          return false;
+        }
+      }
+      return true;
+    }
+  }
 
   final String name;
 
@@ -202,8 +219,21 @@ final class Actor3d {
       if (!clips.containsKey(clip)) {
         throw new IllegalArgumentException("state " + state.name + " names a clip not baked: " + clip);
       }
+      List<Hide> hides = new ArrayList<>();
+      for (JsonValue hide : state.get("hides")) {
+        Hide read = new Hide(hide.getString("part"), hide.getInt("from"), hide.getInt("to"));
+        if (parts.stream().filter(part -> part.name().equals(read.part())).count() != 1) {
+          throw new IllegalArgumentException("state " + state.name + " hides " + read.part() + ", not one part");
+        }
+        if (read.from() < 0 || read.from() >= read.to() || read.to() > clips.get(clip).frames()) {
+          throw new IllegalArgumentException(
+              "state " + state.name + " hides " + read.part() + " over frames outside its clip");
+        }
+        hides.add(read);
+      }
       stateMap.put(
-          state.name, new State(state.name, clip, state.getBoolean("loop"), Map.copyOf(markers)));
+          state.name,
+          new State(state.name, clip, state.getBoolean("loop"), Map.copyOf(markers), List.copyOf(hides)));
     }
     states = Map.copyOf(stateMap);
     Map<Integer, String> remapMap = new TreeMap<>();

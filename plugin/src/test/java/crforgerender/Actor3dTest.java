@@ -44,9 +44,10 @@ class Actor3dTest {
         "c/walk":{"fps":30,"frames":5,"nodes":[]},
         "c/attack":{"fps":30,"frames":32,"nodes":[{"node":1,"trs":%s}]}},
        "asm":{"default":"Idle","states":{
-        "Idle":{"clip":"c/idle","loop":false,"markers":{}},
-        "Walk":{"clip":"c/walk","loop":true,"markers":{"action_frame1":1}},
-        "Attack":{"clip":"c/attack","loop":false,"markers":{"action_frame":13}}}},
+        "Idle":{"clip":"c/idle","loop":false,"markers":{},"hides":[]},
+        "Walk":{"clip":"c/walk","loop":true,"markers":{"action_frame1":1},"hides":[]},
+        "Attack":{"clip":"c/attack","loop":false,"markers":{"action_frame":13},
+         "hides":[{"part":"eye","from":13,"to":20}]}}},
        "remap":{"0":"Walk","1":"Idle","2":"Attack","5":"Deploy"},
        "face":{"forward":[0,-1]},
        "bounds":{"reach":1,"low":0,"high":2},
@@ -269,6 +270,33 @@ class Actor3dTest {
   @Test
   void aPartNamingNoTextureIsRefused() {
     assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace("\"material\":1}", "\"material\":2}")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void aHiddenPartIsNotShownFromItsFirstFrameUpToItsEnd() {
+    Actor3d actor = actor();
+    Actor3d.State attack = actor.states.get("Attack");
+    Actor3d.Part body = actor.parts.get(0);
+    Actor3d.Part eye = actor.parts.get(1);
+    assertThat(attack.hides()).containsExactly(new Actor3d.Hide("eye", 13, 20));
+    assertThat(attack.shows(eye, 12)).isTrue();
+    assertThat(attack.shows(eye, 13)).isFalse();
+    assertThat(attack.shows(eye, 19)).isFalse();
+    assertThat(attack.shows(eye, 20)).isTrue();
+    assertThat(attack.shows(body, 15)).isTrue();
+    assertThat(actor.states.get("Idle").shows(eye, 1)).isTrue();
+  }
+
+  @Test
+  void aHideNamingNoPartOrFramesOutsideItsClipIsRefused() {
+    assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace("\"part\":\"eye\"", "\"part\":\"weapon\"")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("not one part");
+    assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace("\"to\":20", "\"to\":33")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("outside its clip");
+    assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace("\"to\":20", "\"to\":13")))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
