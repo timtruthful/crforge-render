@@ -2,11 +2,13 @@ package crforgerender;
 
 import crforgerender.audio.BattleAudio;
 import crforgerender.effects.EffectTable;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.IntPredicate;
 import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.BattleStart;
+import org.crforge.presentation.CardCommand;
 import org.crforge.presentation.PresentContext;
 import org.crforge.presentation.PresentationPlugin;
 import org.crforge.presentation.TickFrame;
@@ -71,6 +73,13 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   private int viewBottomSide;
 
   private ArenaProjection drawnArena;
+
+  /** The card the host had selected at the last refresh, told by its context. */
+  private int selectedSide = PresentContext.NO_SELECTION;
+
+  private int selectedSlot = PresentContext.NO_SELECTION;
+
+  private final HandInput handInput = new HandInput();
 
   public CrForgeRenderPlugin() {
     clock = nextClock != null ? nextClock : new SubTickClock.Wall();
@@ -174,6 +183,8 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       hud = huds.of(latest, context.bottomSide());
     }
     viewBottomSide = context.bottomSide();
+    selectedSide = context.selectedSide();
+    selectedSlot = context.selectedSlot();
     if (latest == null) {
       return;
     }
@@ -191,13 +202,14 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     // Reported for every refresh, painted or not: what a painted one would draw with.
     drawnArena = camera.projection();
     if (sceneListener != null) {
-      sceneListener.accept(hud == null ? scene.text() : scene.text() + hud.text());
+      sceneListener.accept(
+          (hud == null ? scene.text() : scene.text() + hud.text()) + selectionText(selectedSide, selectedSlot));
     }
     if (paintTick == null || paintTick.test(scene.tick())) {
       if (renderer == null) {
         renderer = new SceneRenderer(library, hudData, roster.shadowLook, actorRows);
       }
-      renderer.paint(scene, hud == null ? null : hud.at(subTick), camera);
+      renderer.paint(scene, hud == null ? null : hud.at(subTick), camera, selectedSide, selectedSlot);
     }
   }
 
@@ -233,6 +245,29 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       return DrawnArt.NO_ENTITY;
     }
     return drawn.at(projection.x(pixelX), projection.y(pixelY));
+  }
+
+  /**
+   * The selection, for the determinism gate: nothing when no card is selected, as in every offline
+   * run, so a scene's text is unchanged there.
+   */
+  static String selectionText(int side, int slot) {
+    return side == PresentContext.NO_SELECTION || slot == PresentContext.NO_SELECTION
+        ? ""
+        : "selected " + side + " " + slot + "\n";
+  }
+
+  /**
+   * What a press or release on the drawn hand or arena asks of the host's hand, so the hand the HUD
+   * draws plays cards (docs/parity/README.md, hand-input): a press on a card selects it, a release on
+   * the arena after it plays it there, a tap on the arena plays the selected card, and a tap on the
+   * selected card lets it go. The host checks and carries out each command under its own rules. The
+   * pixel is counted as for {@link #entityAt}.
+   */
+  @Override
+  public CardCommand cardCommandAt(float pixelX, float pixelY, boolean released) {
+    List<HandInput.Cell> cells = renderer == null ? List.of() : renderer.hand();
+    return handInput.command(cells, drawnArena, selectedSide, selectedSlot, pixelX, pixelY, released);
   }
 
   @Override

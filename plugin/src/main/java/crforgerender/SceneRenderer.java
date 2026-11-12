@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.crforge.presentation.EntityKind;
+import org.crforge.presentation.PresentContext;
 
 /** Paints a {@link Scene} with libGDX, on the viewport the host has set up for the arena. */
 final class SceneRenderer implements AutoCloseable {
@@ -84,6 +85,9 @@ final class SceneRenderer implements AutoCloseable {
   /** Where the last paint drew each character's own art, for the host's pick. */
   private final DrawnArt drawn = new DrawnArt();
 
+  /** Whether the last paint drew the HUD, and so the hand {@link #hand} tells. */
+  private boolean drawnHud;
+
   SceneRenderer(ArtLibrary library, HudData hud, Roster.ShadowLook shadowLook) {
     this(library, hud, shadowLook, Map.of());
   }
@@ -103,8 +107,16 @@ final class SceneRenderer implements AutoCloseable {
    * arena keeps the host's whole rectangle, so the panels cover its ends; a location's camera frames
    * the arena as the client frames a replay (docs/parity/README.md, camera and hud-layout). The
    * plugin reports the same camera to the host, which maps its clicks and hovers back through it.
+   *
+   * <p>The card the host has selected draws as selected in its hand.
+   *
+   * @param scene what to paint
+   * @param hud the HUD over it, or null for none
+   * @param camera the camera
+   * @param selectedSide the side whose card is selected, or {@link PresentContext#NO_SELECTION}
+   * @param selectedSlot its hand slot, or {@link PresentContext#NO_SELECTION}
    */
-  void paint(Scene scene, Hud hud, ArenaCamera camera) {
+  void paint(Scene scene, Hud hud, ArenaCamera camera, int selectedSide, int selectedSlot) {
     float left = camera.left();
     float right = camera.right();
     float near = camera.near();
@@ -183,8 +195,9 @@ final class SceneRenderer implements AutoCloseable {
     if (drawing) {
       batch.flush();
     }
+    drawnHud = hud != null;
     if (hud != null) {
-      hudPainter.paint(hud, viewWidth, viewHeight);
+      hudPainter.paint(hud, viewWidth, viewHeight, selectedSide, selectedSlot);
     }
     Gdx.gl.glDisable(GL20.GL_BLEND);
     release();
@@ -193,6 +206,11 @@ final class SceneRenderer implements AutoCloseable {
   /** Where the last paint drew each character's own art. */
   DrawnArt drawn() {
     return drawn;
+  }
+
+  /** Where the last paint drew each hand card, in pixels; none when it drew no HUD. */
+  List<HandInput.Cell> hand() {
+    return drawnHud ? hudPainter.hand() : List.of();
   }
 
   private static int itemId(Scene.Item item) {

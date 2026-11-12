@@ -3,10 +3,12 @@ package crforgerender;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Matrix4;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.EntityFrame;
+import org.crforge.presentation.PresentContext;
 
 /**
  * Paints the HUD's clips, with the frame's values in their named children
@@ -53,6 +55,13 @@ final class HudPainter {
 
   private static final float BADGE_MIDDLE = 61;
 
+  /**
+   * How far the selected hand card is raised towards the arena, as a share of its cell's height. Not
+   * read: the client's selected-card look was not found, so this is chosen (docs/parity/README.md,
+   * hand-input).
+   */
+  static final float SELECTED_RAISE = 0.15f;
+
   private final ArtLibrary library;
 
   private final ArtBatch batch;
@@ -64,6 +73,14 @@ final class HudPainter {
   private final Matrix4 projection = new Matrix4();
 
   private float[] points = new float[256];
+
+  /** The hand cards the last paint drew, in pixels, for the viewer's presses on them. */
+  private final List<HandInput.Cell> hand = new ArrayList<>();
+
+  /** The view's size while a paint runs, from which a cell's pixels follow. */
+  private int viewWidth;
+
+  private int viewHeight;
 
   /** While a clip is measured rather than drawn: the least and most x its vertices reach. */
   private float[] measure;
@@ -107,8 +124,14 @@ final class HudPainter {
    * @param hud what it shows
    * @param viewportWidth the rectangle's width in pixels
    * @param viewportHeight the rectangle's height in pixels
+   * @param selectedSide the side whose card the host has selected, or {@link
+   *     PresentContext#NO_SELECTION}
+   * @param selectedSlot that card's hand slot, or {@link PresentContext#NO_SELECTION}
    */
-  void paint(Hud hud, int viewportWidth, int viewportHeight) {
+  void paint(Hud hud, int viewportWidth, int viewportHeight, int selectedSide, int selectedSlot) {
+    hand.clear();
+    viewWidth = viewportWidth;
+    viewHeight = viewportHeight;
     float stageHeight = STAGE_WIDTH * viewportHeight / viewportWidth;
     projection.setToOrtho(0, STAGE_WIDTH, stageHeight, 0, -1, 1);
     batch.begin(projection);
@@ -118,12 +141,59 @@ final class HudPainter {
     // In a replay the client takes these two layouts, side 0's view at the bottom.
     Hud.Panel bottom = hud.panels().get(0);
     Hud.Panel top = hud.panels().get(1);
-    export(art, "Replay_HUD_player_bottomMiddle", 0, centre, stageHeight, time, new PanelValues(bottom, hud.subTick()));
-    export(art, "Replay_HUD_enermy_topMiddle", 0, centre, 0, time, new PanelValues(top, hud.subTick()));
+    // The arena lies up the stage from the bottom panel and down it from the top one.
+    export(
+        art, "Replay_HUD_player_bottomMiddle", 0, centre, stageHeight, time,
+        new PanelValues(bottom, hud.subTick(), -1, selectedIn(bottom, selectedSide, selectedSlot)));
+    export(
+        art, "Replay_HUD_enermy_topMiddle", 0, centre, 0, time,
+        new PanelValues(top, hud.subTick(), 1, selectedIn(top, selectedSide, selectedSlot)));
     clock(art, hud, centre, time);
     export(art, "HUD_rightMiddle", 0, STAGE_WIDTH, stageHeight / 2, time, new CrownValues(bottom, top));
     banner(art, hud, centre, stageHeight / 2, time);
     batch.flush();
+  }
+
+  /** The hand cards the last paint drew, in pixels of its rectangle. */
+  List<HandInput.Cell> hand() {
+    return List.copyOf(hand);
+  }
+
+  /** The panel's selected slot, or {@link PresentContext#NO_SELECTION} when its side has none. */
+  static int selectedIn(Hud.Panel panel, int selectedSide, int selectedSlot) {
+    return panel.side() == selectedSide && selectedSlot >= 0 && selectedSlot < panel.hand().size()
+        ? selectedSlot
+        : PresentContext.NO_SELECTION;
+  }
+
+  /**
+   * A cell of the hand's box in the view's pixels, columns from its left and rows from its bottom:
+   * the bounds of its four corners placed by the marker's matrix on the stage, whose y runs down and
+   * whose unit is the view's width over {@link #STAGE_WIDTH} pixels.
+   *
+   * @param m the marker's placement on the stage
+   * @param left the cell's left edge, in the marker's units
+   * @param top its top edge
+   * @param right its right edge
+   * @param bottom its bottom edge, below its top: the marker's y runs down
+   * @return the pixel bounds: left, bottom, right, top
+   */
+  static float[] cellPixels(
+      float[] m, float left, float top, float right, float bottom, int viewWidth, int viewHeight) {
+    float perUnit = viewWidth / STAGE_WIDTH;
+    float minX = Float.POSITIVE_INFINITY;
+    float maxX = Float.NEGATIVE_INFINITY;
+    float minY = Float.POSITIVE_INFINITY;
+    float maxY = Float.NEGATIVE_INFINITY;
+    for (float[] corner : new float[][] {{left, top}, {right, top}, {left, bottom}, {right, bottom}}) {
+      float x = (m[0] * corner[0] + m[2] * corner[1] + m[4]) * perUnit;
+      float y = viewHeight - (m[1] * corner[0] + m[3] * corner[1] + m[5]) * perUnit;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    return new float[] {minX, minY, maxX, maxY};
   }
 
   /**
@@ -602,9 +672,17 @@ final class HudPainter {
 
     private final float subTick;
 
-    PanelValues(Hud.Panel panel, float subTick) {
+    /** The way to the arena along the stage's y: -1 up, from the bottom panel; 1 down, from the top. */
+    private final int towardArena;
+
+    /** The slot selected in this panel's hand, or {@link PresentContext#NO_SELECTION}. */
+    private final int selectedSlot;
+
+    PanelValues(Hud.Panel panel, float subTick, int towardArena, int selectedSlot) {
       this.panel = panel;
       this.subTick = subTick;
+      this.towardArena = towardArena;
+      this.selectedSlot = selectedSlot;
     }
 
     @Override
@@ -684,9 +762,14 @@ final class HudPainter {
       if ("cardArea".equals(name)) {
         List<CardFrame> hand = panel.hand();
         float cell = (float) (field.right() - field.left()) / Math.max(hand.size(), 1);
+        float height = field.bottom() - field.top();
         for (int i = 0; i < hand.size(); i++) {
           float left = field.left() + i * cell;
-          card(hand.get(i), matrix, left, field.top(), left + cell, field.bottom(), true);
+          // The cell the viewer presses is the slot's place, raised or not.
+          float[] pixels = cellPixels(matrix, left, field.top(), left + cell, field.bottom(), viewWidth, viewHeight);
+          HudPainter.this.hand.add(new HandInput.Cell(panel.side(), i, pixels[0], pixels[1], pixels[2], pixels[3]));
+          float raise = i == selectedSlot ? raise(matrix, towardArena * SELECTED_RAISE * height) : 0;
+          card(hand.get(i), matrix, left, field.top() + raise, left + cell, field.bottom() + raise, true);
         }
         return true;
       }
@@ -695,6 +778,14 @@ final class HudPainter {
         return true;
       }
       return false;
+    }
+
+    /**
+     * A move of {@code distance} marker units, signed so that it goes towards the arena on screen: the
+     * marker may be flipped, and the distance stays a fraction of the cell's own height.
+     */
+    private float raise(float[] matrix, float distance) {
+      return distance * Math.signum(matrix[3]);
     }
 
     @Override

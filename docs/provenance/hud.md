@@ -237,3 +237,22 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - version: code 16.402.20; art 16.635.3
 - method: Ghidra queries over a private copy of the analysed project (FIND on the child names, XREFS, DECOMPILE, VTBL on the helper, PTRS on `0x01a7f388` and `0x0043c860`); the asset through `bake_hud.py`'s SC reader.
 - confidence: Known for the move, its length, the `ghost`'s share, the tip's place and play, the flow's trigger and that the requirement bar is hidden in a replay. Believed: that `bar_flow` loops once played (it is started by setting the play state to 0, not by a frame range), that slots `0x38` and `0x40` are the x and y scales, that the API's `wholeElixir` is the client's `FUN_010a1c84` (`FUN_01099808` was not read), and that a replay's 1v1 panels take the first update's class (both read classes give the same rules here). Not followed: the panel update shows the body and `ghost` only while a player field at `0x2fc` is above 0, which was not identified, and they are always drawn; when the elixir rises by more than 1 at once, it plays `bar_refund` and a clip at `0x1f0`, neither in the replay's export; when a field it reads exceeds the most elixir it takes the whole elixir unclamped; the client starts the move on the frame after the change and the renderer at the change's tick; and where the client's stored whole elixir starts was not read, so a run's first frame is taken as settled.
+
+### hud-025: Playing from the drawn hand
+- decision: the plugin answers the host's `cardCommandAt` from the hand cells its last paint drew: a press on a card selects it; a release away from the hand after it plays the card at the position drawn under the release; a release back on the hand keeps it selected; a press away from the hand with a card selected plays it there; a press and release on the selected card deselects it. The selected card draws raised towards the arena by 0.15 of its cell.
+- source:
+    - crforge: presentation-api/src/main/java/org/crforge/presentation/PresentationPlugin.java (`cardCommandAt`), CardCommand.java, PresentContext.java (`selectedSide`, `selectedSlot`), fork `a8877a5f`
+    - crforge: desktop/src/main/java/org/crforge/desktop/screen/DebugGameScreen.java (`askedOfHand`, `playAsked`, `selectCard`, `updateHover`), fork `a8877a5f`
+    - asset: sc/ui.sc, the `cardArea` marker of `Replay_HUD_player_bottomMiddle` and `Replay_HUD_enermy_topMiddle` (the cells, as `hud-layout` places the cards)
+- version: fork `a8877a5f`; clips 16.635.3
+- method: code read of the fork; the plugin's own painter for the cells.
+- confidence: Known for what the host does with each command. The input moves and the raise are chosen: no client code was read for the hand's input or a selected card's look (`hud-019` read the card item's creation, drag and release, and recorded no rule from them).
+
+### hud-026: The card item's touch handlers, read in part
+- decision: nothing drawn changes. A press on a hand card selects it, as the renderer already does (`hud-025`); the client's drag threshold is recorded, not followed.
+- source:
+    - libg: the card item class (vtable `0x019996c0`), its own slots 34 to 37: `FUN_009e2894` (a press), `FUN_009e2948` (a move), `FUN_009e2c04` (a release), `FUN_009e2e38` (a cancel). On a press with no touch held (`+0x2a4` is -1), the item keeps the touch's id and point and, when its flag at `+0x280` is 0, calls `FUN_009e11b4(item, 1, 1, 0)` and then sets the HUD's index of the item's card through `FUN_009d54fc` and `FUN_009d53d4`. On a move of the same touch, while the item is not dragging (`+0x318` is 0), it starts a drag (`FUN_009e2a74`) once the squared distance from the press point is over 225, that is 15 of the touch's units; while dragging it moves the card (`FUN_009e29f4`). A release takes its point, tests it with `FUN_00ce1500` and goes through `FUN_009e1004`, whose branches were not followed. A cancel calls `FUN_009e1004(-1, -1, item, 0, 1)`
+    - libg: `TID_NO_SPELL_SELECTED_TAP` is referenced from `FUN_00ce1120`, the battle screen's touch handler, not followed
+- version: 16.402.20
+- method: decompile read (Ghidra, `PTRS` on the vtable, `DECOMPILE` of the slots).
+- confidence: Known for the handlers' arithmetic and calls. Believed that the press selects the card: `FUN_009e11b4` and `FUN_009d53d4` were not read, and that `+0x280` marks a card that cannot be played. The touch's units, what the release plays and the selected card's look are Unknown.
