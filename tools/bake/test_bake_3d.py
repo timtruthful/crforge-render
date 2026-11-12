@@ -17,6 +17,7 @@ from bake_3d import (
     accessor,
     asm_states,
     check_hides,
+    check_override,
     environment,
     face_direction,
     ktx2_level0,
@@ -25,7 +26,9 @@ from bake_3d import (
     read_clip,
     read_glb,
     read_model,
+    read_rmat,
     remap_table,
+    resolve_rmat,
 )
 
 REMAPPING = {"AnimationStates": [{"AsmStateName": "Walk"}, {"AnimState": 1, "AsmStateName": "Idle"}, {"AnimState": 2, "AsmStateName": "Attack"}]}
@@ -103,6 +106,87 @@ def tiny_model(rotations=None, times=None, second_mesh=False, shared=True):
         gltf["meshes"].append({"primitives": [{"attributes": attributes, "indices": eye_indices, "material": 1}]})
         gltf["materials"].append({"name": "eyes", "extensions": {"SC_shader": {"blendMode": 4, "shader": "uber_pbr", "variables": {"textures": {"diffuseTex": "e.ktx"}}}}})
     return read_glb(glb(gltf, buf.data))
+
+
+def flatbuffer(root):
+    """A FlatBuffer of nested tables, each a dict of field index to (kind, value): "u32", "u8",
+    "str", "table" (a dict like root) or "tables" (a list of them). Every offset points forward, as
+    in the package's .rmat files."""
+    out, pending = bytearray(4), []
+
+    def align():
+        out.extend(b"\0" * (-len(out) % 4))
+
+    def place_table(fields):
+        align()
+        count = max(fields) + 1 if fields else 0
+        slots, at = {}, 4
+        for index in sorted(fields):
+            slots[index], at = at, at + 4
+        vtable = len(out)
+        out.extend(struct.pack("<HH", 4 + 2 * count, at) + b"".join(struct.pack("<H", slots.get(i, 0)) for i in range(count)))
+        align()
+        table = len(out)
+        out.extend(struct.pack("<i", table - vtable))
+        for index in sorted(fields):
+            kind, value = fields[index]
+            if kind == "u32":
+                out.extend(struct.pack("<I", value))
+            elif kind == "u8":
+                out.extend(bytes([value, 0, 0, 0]))
+            else:
+                pending.append((len(out), kind, value))
+                out.extend(b"\0" * 4)
+        return table
+
+    def place(kind, value):
+        if kind == "table":
+            return place_table(value)
+        align()
+        at = len(out)
+        if kind == "str":
+            text = value.encode()
+            out.extend(struct.pack("<I", len(text)) + text + b"\0")
+        else:
+            out.extend(struct.pack("<I", len(value)))
+            for element in value:
+                pending.append((len(out), "table", element))
+                out.extend(b"\0" * 4)
+        return at
+
+    struct.pack_into("<I", out, 0, place_table(root))
+    while pending:
+        at, kind, value = pending.pop(0)
+        struct.pack_into("<I", out, at, place(kind, value) - at)
+    return bytes(out)
+
+
+def rmat(parent=None, shader=None, blend=None, textures=(), floats=()):
+    """A .rmat as the package writes one: textures and floats are (name, value) pairs."""
+    variables = [{0: ("str", name), 1: ("u8", 6), 2: ("table", {0: ("str", path)})} for name, path in textures]
+    variables += [{0: ("str", name), 1: ("u8", 1), 2: ("table", {0: ("u32", struct.unpack("<I", struct.pack("<f", v))[0])})} for name, v in floats]
+    root = {0: ("u32", 1), 2: ("tables", variables)}
+    if parent is not None:
+        root[1] = ("str", parent)
+    if shader is not None:
+        root[5] = ("str", shader)
+    if blend is not None:
+        root[6] = ("u32", blend)
+    return flatbuffer(root)
+
+
+BASE_PBR = rmat(shader="uber_pbr", textures=[("diffuseTex", ""), ("normalTex", "")], floats=[("emissiveStrength", 1.0)])
+
+
+def package(files):
+    """read for resolve_rmat over these files, which counts each read."""
+    reads = []
+
+    def read(path):
+        reads.append(path)
+        return files[path]
+
+    return read, reads
 
 
 class Glb(unittest.TestCase):
@@ -232,6 +316,64 @@ class Ktx2(unittest.TestCase):
             ktx2_level0(b"\0" * 100)
 
 
+class Materials(unittest.TestCase):
+    def test_a_rmat_gives_its_parent_shader_field_6_and_texture_paths(self):
+        material = read_rmat(rmat(parent="sc3d/base.rmat", blend=5, textures=[("maskTex", "m.ktx"), ("diffuseTex", "")], floats=[("fr_IOR", 1.5)]))
+        self.assertEqual(material, {"parent": "sc3d/base.rmat", "shader": None, "blend": 5, "textures": {"diffuseTex": "", "maskTex": "m.ktx"}})
+        self.assertEqual(read_rmat(BASE_PBR)["shader"], "uber_pbr")
+
+    def test_bytes_that_are_not_a_rmat_are_refused(self):
+        for data in (b"", b"\x40\0\0\0", rmat(shader="s")[:12]):
+            with self.assertRaises(Refused):
+                read_rmat(data)
+
+    def test_the_nearest_rmat_that_declares_a_slot_gives_its_texture(self):
+        read, reads = package({"assets/eyes.rmat": rmat(parent="base.rmat", textures=[("diffuseTex", "eye.ktx")]), "assets/base.rmat": BASE_PBR})
+        resolved = resolve_rmat("assets/eyes.rmat", read)
+        self.assertEqual(resolved, {"chain": ["assets/eyes.rmat", "assets/base.rmat"], "shader": "uber_pbr", "blends": [], "textures": {"diffuseTex": "eye.ktx", "normalTex": ""}})
+        self.assertEqual(reads, ["assets/eyes.rmat", "assets/base.rmat"])
+        check_override(resolved)
+
+    def test_a_chain_that_loops_is_refused(self):
+        read, _ = package({"assets/a.rmat": rmat(parent="b.rmat"), "assets/b.rmat": rmat(parent="a.rmat")})
+        with self.assertRaises(Refused):
+            resolve_rmat("assets/a.rmat", read)
+
+    def test_an_override_with_another_shader_a_field_6_or_no_diffuse_is_refused(self):
+        files = {
+            "assets/wings.rmat": rmat(parent="vfx.rmat", textures=[("mainTex", "r.ktx")]),
+            "assets/vfx.rmat": rmat(shader="vfx_mask2", blend=6),
+            "assets/glass.rmat": rmat(parent="base.rmat", blend=5, textures=[("diffuseTex", "g.ktx")]),
+            "assets/normal.rmat": rmat(parent="base.rmat", textures=[("normalTex", "n.ktx")]),
+            "assets/base.rmat": BASE_PBR,
+        }
+        read, _ = package(files)
+        for path in ("assets/wings.rmat", "assets/glass.rmat", "assets/normal.rmat"):
+            with self.assertRaises(Refused, msg=path):
+                check_override(resolve_rmat(path, read))
+
+    def overridden(self, name="eye", index=1, material="eyes_override"):
+        return {"geomIndex": index, "name": name, "material": material, "resolved": {"chain": ["assets/%s.rmat" % material]}}
+
+    def test_an_overridden_mesh_is_drawn_with_the_override_and_the_rest_with_their_own(self):
+        model, materials, _ = read_model(*tiny_model(second_mesh=True), [self.overridden()])
+        self.assertEqual([p["material"] for p in model["mesh"]["parts"]], [0, 1])
+        self.assertEqual(materials[0]["name"], "main")
+        self.assertEqual(materials[1]["name"], "eyes_override")
+        self.assertEqual(materials[1]["override"]["resolved"]["chain"], ["assets/eyes_override.rmat"])
+
+    def test_meshes_overridden_with_one_rmat_share_one_material(self):
+        overrides = [self.overridden("main", 0, "m"), self.overridden("eye", 1, "m")]
+        model, materials, _ = read_model(*tiny_model(second_mesh=True), overrides)
+        self.assertEqual([p["material"] for p in model["mesh"]["parts"]], [0, 0])
+        self.assertEqual([m["name"] for m in materials], ["m"])
+
+    def test_an_override_whose_name_is_not_its_meshs_node_is_refused(self):
+        for override in (self.overridden(name="main"), self.overridden(index=2)):
+            with self.assertRaises(Refused):
+                read_model(*tiny_model(second_mesh=True), [override])
+
+
 class Scenes(unittest.TestCase):
     def prefab(self, **model):
         node = {"name": "model", "pos": [0, 0.25, 0], "rot": [0, 0, 0], "scl": [0.75, 0.75, 0.75], "components": [{"objectType": 5001, "Model": "m | u"}, {"objectType": 5003, "AsmAsset": "a | u"}]}
@@ -242,11 +384,26 @@ class Scenes(unittest.TestCase):
         part = prefab_parts(self.prefab())
         self.assertEqual((part["model"], part["asm"], part["pos"], part["scl"]), ("m", "a", [0.0, 0.25, 0.0], [0.75, 0.75, 0.75]))
 
-    def test_a_model_with_material_overrides_is_refused(self):
+    def test_a_model_with_no_geometries_lists_no_overrides(self):
+        self.assertNotIn("overrides", prefab_parts(self.prefab()))
+
+    def test_material_overrides_are_listed_by_geometry_and_an_absent_index_is_0(self):
         prefab = self.prefab()
-        prefab["data"]["children"][0]["components"][0]["Geometries"] = [{"Name": "main_LOD1", "MaterialOverride": "m.rmat | u"}]
-        with self.assertRaises(Refused):
-            prefab_parts(prefab)
+        prefab["data"]["children"][0]["components"][0]["Geometries"] = [
+            {"Name": "eye_LOD1", "MaterialOverride": "e | u", "GeomIndex": 3},
+            {"Name": "main_LOD1", "MaterialOverride": "m | u"},
+        ]
+        self.assertEqual(
+            prefab_parts(prefab)["overrides"],
+            [{"geomIndex": 0, "name": "main_LOD1", "material": "m"}, {"geomIndex": 3, "name": "eye_LOD1", "material": "e"}],
+        )
+
+    def test_a_geometry_with_no_override_or_two_are_refused(self):
+        for geometries in ([{"Name": "main_LOD1"}], [{"Name": "a", "MaterialOverride": "m | u"}, {"Name": "b", "MaterialOverride": "n | u", "GeomIndex": 0}]):
+            prefab = self.prefab()
+            prefab["data"]["children"][0]["components"][0]["Geometries"] = geometries
+            with self.assertRaises(Refused):
+                prefab_parts(prefab)
 
     def test_a_turned_model_node_is_refused(self):
         with self.assertRaises(Refused):

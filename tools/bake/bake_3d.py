@@ -6,7 +6,10 @@ roster's bake does, and never runs anything from it. For each actor it walks the
 (docs/findings/3d-pipeline.md and docs/findings/3d-first-actor.md):
 
   csv_logic row            PrefabAsset
-  assets.scdb prefab       the model node's place and scale, its model and its ASM
+  assets.scdb prefab       the model node's place and scale, its model, its material overrides and
+                           its ASM
+  .rmat (FlatBuffer)       each material override through its parent chain: shader and textures
+                           (docs/findings/3d-more-actors.md, "Material overrides")
   assets.scdb ASM          the states, their clips, Loop, blend times and event frames
   sc3d .glb (FLA2 + BIN)   the skinned meshes, skeleton and each clip's keyframes
   .ktx (KTX2, ASTC)        the diffuse texture each of the model's materials names
@@ -105,6 +108,26 @@ CONVERTER_TIMEOUT = 300
 # number means is not read (docs/parity/README.md, 3d-shading), so a material with another is refused.
 DRAWN_BLEND_MODE = 4
 
+# A .rmat is a FlatBuffer with no schema in the package; its fields were read from all 1,900 of them
+# (docs/findings/3d-more-actors.md, "Material overrides"). The root table: the parent .rmat's path,
+# the variables, the shader (only the last .rmat of a chain names one), and field 6, believed to be
+# the blend mode: 5 or 6 on 1,691 of the 1,695 vfx materials, and on 9 of the 186 uber_pbr ones,
+# which are glass, bubbles, masks and an "invisible" material; 177 uber_pbr materials leave it unset.
+# Each variable is a table of its name, a type byte and a value table; a texture's value table holds
+# its path, empty where a base material only declares the slot.
+RMAT_PARENT = 1
+RMAT_VARIABLES = 2
+RMAT_SHADER = 5
+RMAT_BLEND = 6
+VARIABLE_NAME = 0
+VARIABLE_TYPE = 1
+VARIABLE_VALUE = 2
+TEXTURE_VARIABLE = 6
+# The one shader drawn: the one the embedded materials of every baked actor name.
+DRAWN_SHADER = "uber_pbr"
+# Longer than any chain in the package (three .rmat files); a longer one is refused as a likely loop.
+RMAT_CHAIN_LIMIT = 8
+
 
 # --- Pure readers: no package, no files ------------------------------------------------------------
 
@@ -141,6 +164,97 @@ def accessor(gltf, binary, index):
             values = tuple(max(-1.0, v / scale) for v in values)
         out.append(values)
     return out
+
+
+def read_rmat(data):
+    """A .rmat's parent, shader, field 6 and texture variables (see RMAT_PARENT). A FlatBuffer that
+    does not read as one is refused."""
+
+    def u32(at):
+        if at < 0:
+            raise Refused("an offset before the start")
+        return struct.unpack_from("<I", data, at)[0]
+
+    def fields(table):
+        vtable = table - struct.unpack_from("<i", data, table)[0]
+        if vtable < 0 or table < 0:
+            raise Refused("a table before the start")
+        size = struct.unpack_from("<H", data, vtable)[0]
+        found = {}
+        for index in range((size - 4) // 2):
+            offset = struct.unpack_from("<H", data, vtable + 4 + 2 * index)[0]
+            if offset:
+                found[index] = table + offset
+        return found
+
+    def string(at):
+        start = at + u32(at)
+        length = u32(start)
+        if start + 4 + length > len(data):
+            raise Refused("a string past the end")
+        return data[start + 4 : start + 4 + length].decode("utf-8")
+
+    def referenced(at):
+        return at + u32(at)
+
+    try:
+        root = fields(u32(0))
+        textures = {}
+        if RMAT_VARIABLES in root:
+            vector = referenced(root[RMAT_VARIABLES])
+            for element in range(u32(vector)):
+                variable = fields(referenced(vector + 4 + 4 * element))
+                if variable.get(VARIABLE_TYPE) is None or data[variable[VARIABLE_TYPE]] != TEXTURE_VARIABLE:
+                    continue
+                name = string(variable[VARIABLE_NAME])
+                value = fields(referenced(variable[VARIABLE_VALUE])) if VARIABLE_VALUE in variable else {}
+                textures[name] = string(value[0]) if 0 in value else ""
+        return {
+            "parent": string(root[RMAT_PARENT]) if RMAT_PARENT in root else None,
+            "shader": string(root[RMAT_SHADER]) if RMAT_SHADER in root else None,
+            "blend": u32(root[RMAT_BLEND]) if RMAT_BLEND in root else None,
+            "textures": dict(sorted(textures.items())),
+        }
+    except (struct.error, IndexError, KeyError, UnicodeDecodeError) as error:
+        raise Refused("a .rmat that does not read as a material: %s" % error) from None
+
+
+def resolve_rmat(path, read):
+    """A material override's .rmat through its parent chain (docs/findings/3d-pipeline.md, P-005):
+    the shader the chain names, each field 6 it states, and each texture slot's path from the
+    nearest .rmat that declares the slot. read takes a package path and gives its bytes."""
+    chain, shader, blends, textures = [], None, [], {}
+    while path is not None:
+        if path in chain or len(chain) == RMAT_CHAIN_LIMIT:
+            raise Refused("the .rmat chain from %s does not end" % chain[0])
+        chain.append(path)
+        material = read_rmat(read(path))
+        if material["shader"] is not None and shader is None:
+            shader = material["shader"]
+        if material["blend"] is not None:
+            blends.append(material["blend"])
+        for slot, texture in material["textures"].items():
+            textures.setdefault(slot, texture)
+        path = "assets/" + material["parent"] if material["parent"] else None
+    return {"chain": chain, "shader": shader, "blends": blends, "textures": dict(sorted(textures.items()))}
+
+
+def check_override(resolved):
+    """Refuses a resolved override that would not be drawn as the game draws it: a shader but
+    uber_pbr, a stated field 6 (believed the blend mode; an opaque hero material never states it), or
+    no diffuse texture. With no diffuse of its own, the drawn texture would depend on whether an
+    override replaces the model's embedded material or is laid over it, which is not read."""
+    source = resolved["chain"][0]
+    if resolved["shader"] != DRAWN_SHADER:
+        raise Refused("the material override %s resolves to shader %s" % (source, resolved["shader"]))
+    if resolved["blends"]:
+        raise Refused("the material override %s states field 6 (believed the blend mode) %s" % (source, resolved["blends"]))
+    if not resolved["textures"].get("diffuseTex"):
+        named = ", ".join(sorted(slot for slot, path in resolved["textures"].items() if path)) or "no texture"
+        raise Refused(
+            "the material override %s sets no diffuse texture of its own (%s): whether an override replaces "
+            "the embedded material or is laid over it is not read" % (source, named)
+        )
 
 
 def rounded(value):
@@ -190,27 +304,45 @@ def asset_name(reference):
     return reference.split("|")[0].strip()
 
 
+def geometry_overrides(model_component):
+    """A model component's `Geometries`: each names a geometry (`Name`, and `GeomIndex`, absent for
+    0) and the `MaterialOverride` .rmat it is drawn with (docs/findings/3d-more-actors.md, "Material
+    overrides"). One override a geometry."""
+    overrides = []
+    for geometry in model_component.get("Geometries", []):
+        if not geometry.get("Name") or not geometry.get("MaterialOverride"):
+            raise Refused("a Geometries entry without a Name and a MaterialOverride")
+        overrides.append(
+            {
+                "geomIndex": int(geometry.get("GeomIndex", 0)),
+                "name": geometry["Name"],
+                "material": asset_name(geometry["MaterialOverride"]),
+            }
+        )
+    if len({o["geomIndex"] for o in overrides}) != len(overrides):
+        raise Refused("two material overrides for one geometry")
+    return sorted(overrides, key=lambda o: o["geomIndex"])
+
+
 def prefab_parts(prefab):
-    """The model node's transform, model and ASM, from a battle prefab's node tree."""
+    """The model node's transform, model, material overrides and ASM, from a battle prefab's node tree."""
     found = []
 
     def walk(node):
         components = {c.get("objectType"): c for c in node.get("components", [])}
         if MODEL_COMPONENT in components:
-            if components[MODEL_COMPONENT].get("Geometries"):
-                # A per-geometry MaterialOverride (.rmat), which this bake does not resolve
-                # (docs/findings/3d-pipeline.md, "Which material wins").
-                raise Refused("a model component with Geometries (material overrides)")
-            found.append(
-                {
-                    "node": node.get("name"),
-                    "pos": [rounded(v) for v in node.get("pos", [0, 0, 0])],
-                    "rot": [rounded(v) for v in node.get("rot", [0, 0, 0])],
-                    "scl": [rounded(v) for v in node.get("scl", [1, 1, 1])],
-                    "model": asset_name(components[MODEL_COMPONENT]["Model"]),
-                    "asm": asset_name(components[ASM_COMPONENT]["AsmAsset"]) if ASM_COMPONENT in components else None,
-                }
-            )
+            part = {
+                "node": node.get("name"),
+                "pos": [rounded(v) for v in node.get("pos", [0, 0, 0])],
+                "rot": [rounded(v) for v in node.get("rot", [0, 0, 0])],
+                "scl": [rounded(v) for v in node.get("scl", [1, 1, 1])],
+                "model": asset_name(components[MODEL_COMPONENT]["Model"]),
+                "asm": asset_name(components[ASM_COMPONENT]["AsmAsset"]) if ASM_COMPONENT in components else None,
+            }
+            overrides = geometry_overrides(components[MODEL_COMPONENT])
+            if overrides:
+                part["overrides"] = overrides
+            found.append(part)
         for child in node.get("children", []):
             walk(child)
 
@@ -405,13 +537,17 @@ def rest_pose(node):
     )
 
 
-def read_model(gltf, binary):
-    """The skinned meshes, nodes and skin of a converted model.
+def read_model(gltf, binary, overrides=()):
+    """The skinned meshes, nodes and skin of a converted model, and each part's material.
 
     The game's models put each mesh of a character (body, eyes, a weapon) on one skin over one vertex
     set, each with its own material (docs/findings/3d-more-actors.md, "Several meshes"). So the
     vertices are read once, and each mesh's triangles are one part, drawn with its material. A model
-    whose meshes do not share one vertex set and one skin is refused."""
+    whose meshes do not share one vertex set and one skin is refused.
+
+    overrides are the prefab's material overrides (geometry_overrides), each with its resolved .rmat
+    as "resolved". An override's GeomIndex is a mesh index, and its Name must be that mesh's node's,
+    or it is refused. Its mesh's part is drawn with the override instead of the embedded material."""
     mesh_nodes = sorted((node["mesh"], node) for node in gltf["nodes"] if "mesh" in node)
     if len(gltf.get("skins", [])) != 1 or not mesh_nodes:
         raise Refused("one skin and at least one mesh are expected")
@@ -419,18 +555,26 @@ def read_model(gltf, binary):
         raise Refused("each mesh is expected on exactly one node")
     if any(node.get("skin") != 0 for _, node in mesh_nodes):
         raise Refused("a mesh that is not on the skin")
+    by_mesh = {}
+    for override in overrides:
+        index = override["geomIndex"]
+        if index >= len(mesh_nodes) or mesh_nodes[index][1].get("name") != override["name"]:
+            raise Refused("the override for geometry %d names %s, which is not that mesh's node" % (index, override["name"]))
+        if len(gltf["meshes"][index]["primitives"]) != 1:
+            raise Refused("a material override on a mesh of several primitives")
+        by_mesh[index] = override
     primitives = []
     for index, node in mesh_nodes:
         for primitive in gltf["meshes"][index]["primitives"]:
             if primitive.get("mode", 4) != 4:
                 raise Refused("a mesh that is not a triangle list")
-            primitives.append((node.get("name", ""), primitive))
+            primitives.append((node.get("name", ""), primitive, by_mesh.get(index)))
     attributes = primitives[0][1]["attributes"]
     for needed in ("POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0"):
         if needed not in attributes:
             raise Refused("the mesh has no %s" % needed)
     shared = {key: attributes[key] for key in ("POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0")}
-    if any({key: p["attributes"].get(key) for key in shared} != shared for _, p in primitives):
+    if any({key: p["attributes"].get(key) for key in shared} != shared for _, p, _ in primitives):
         raise Refused("meshes that do not share one vertex set")
     order, parent = ordered_nodes(gltf)
     new_index = {old: new for new, old in enumerate(order)}
@@ -451,13 +595,20 @@ def read_model(gltf, binary):
     joints = [new_index[j] for j in skin["joints"]]
     inverse = [rounded(v) for m in accessor(gltf, binary, skin["inverseBindMatrices"]) for v in m]
     weights = accessor(gltf, binary, attributes["WEIGHTS_0"])
-    indices, parts, used = [], [], []
-    for name, primitive in primitives:
-        material = primitive.get("material", 0)
-        if material not in used:
-            used.append(material)
+    indices, parts, used, materials = [], [], [], []
+    for name, primitive, override in primitives:
+        if override is None:
+            key = ("embedded", primitive.get("material", 0))
+        else:
+            key = ("override", override["material"])
+        if key not in used:
+            used.append(key)
+            if override is None:
+                materials.append(gltf.get("materials", [{}] * (key[1] + 1))[key[1]])
+            else:
+                materials.append({"name": override["material"].rsplit("/", 1)[-1], "override": override})
         part = [int(i[0]) for i in accessor(gltf, binary, primitive["indices"])]
-        parts.append({"name": name, "first": len(indices), "count": len(part), "material": used.index(material)})
+        parts.append({"name": name, "first": len(indices), "count": len(part), "material": used.index(key)})
         indices.extend(part)
     mesh = {
         "positions": [rounded(v) for p in accessor(gltf, binary, attributes["POSITION"]) for v in p],
@@ -474,7 +625,6 @@ def read_model(gltf, binary):
         raise Refused("a vertex names a joint the skin lacks")
     if any(abs(sum(w) - 1) > 0.01 for w in weights):
         raise Refused("vertex weights that do not sum to 1")
-    materials = [gltf.get("materials", [{}] * (m + 1))[m] for m in used]
     return {"nodes": nodes, "joints": joints, "inverseBind": inverse, "mesh": mesh}, materials, new_index
 
 
@@ -782,6 +932,11 @@ def bake_actor(context, name, gaps):
         raise Refused("%s has no PrefabAsset" % name)
     prefab_path = row["PrefabAsset"]
     part = prefab_parts(scene(prefab_path))
+    overrides = []
+    for override in part.get("overrides", []):
+        resolved = resolve_rmat(file_of(override["material"]), read)
+        check_override(resolved)
+        overrides.append(dict(override, resolved=resolved))
     asm = scene(part["asm"])
     states = asm_states(asm, remapping)
     model_file = os.path.join(convert_dir, name + "_geo.glb")
@@ -798,27 +953,35 @@ def bake_actor(context, name, gaps):
             out.write(read(file_of(clip_path)))
         gltf, binary = read_glb(convert(context.python, context.converter, model_file, clip_file, clip_file + ".gltf.glb"))
         if model is None:
-            model, materials, new_index = read_model(gltf, binary)
+            model, materials, new_index = read_model(gltf, binary, overrides)
             model_names = [node.get("name", "") for node in gltf["nodes"]]
         clips[clip_path] = read_clip(gltf, binary, new_index, model["nodes"], model_names)
     textures, images = [], []
     for index, material in enumerate(materials):
-        shader = material.get("extensions", {}).get("SC_shader", {})
-        slots = shader.get("variables", {}).get("textures", {})
-        if "diffuseTex" not in slots:
-            raise Refused("%s's material %s names no diffuse texture" % (name, material.get("name")))
-        if shader.get("blendMode") != DRAWN_BLEND_MODE:
-            raise Refused("%s's material %s has blendMode %s" % (name, material.get("name"), shader.get("blendMode")))
+        override = material.get("override")
+        if override is None:
+            shader = material.get("extensions", {}).get("SC_shader", {})
+            slots = shader.get("variables", {}).get("textures", {})
+            if "diffuseTex" not in slots:
+                raise Refused("%s's material %s names no diffuse texture" % (name, material.get("name")))
+            if shader.get("blendMode") != DRAWN_BLEND_MODE:
+                raise Refused("%s's material %s has blendMode %s" % (name, material.get("name"), shader.get("blendMode")))
+            shader_name = shader.get("shader")
+        else:
+            # check_override has refused any other shader, a stated field 6 and no diffuse.
+            slots = {slot: path for slot, path in override["resolved"]["textures"].items() if path}
+            shader_name = override["resolved"]["shader"]
         image, srgb = decode_ktx2(read("assets/" + slots["diffuseTex"].split("#")[0]))
-        textures.append(
-            {
-                "material": material.get("name", ""),
-                "shader": shader.get("shader"),
-                "diffuse": slots["diffuseTex"].split("#")[0],
-                "srgb": srgb,
-                "file": "%s_%d_diffuse.png" % (name, index),
-            }
-        )
+        texture = {
+            "material": material.get("name", ""),
+            "shader": shader_name,
+            "diffuse": slots["diffuseTex"].split("#")[0],
+            "srgb": srgb,
+            "file": "%s_%d_diffuse.png" % (name, index),
+        }
+        if override is not None:
+            texture["override"] = override["resolved"]["chain"]
+        textures.append(texture)
         images.append(image)
         for slot in sorted(slots):
             if slot != "diffuseTex":

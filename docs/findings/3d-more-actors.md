@@ -7,9 +7,9 @@
 - **Several meshes on one skin.** Every hero model splits its character into meshes (body, eyes, weapon) that share one vertex set and one skin, each mesh with its own material. The bake now takes them as parts of one mesh, and the plugin draws each part with its material's diffuse texture (Known, from the data).
 - **The face from the left and right joints.** The first slice read the face from the head to the upper lip, and only MinionGiant has a lip joint. The face is now read from the rest pose's `L_` and `R_` joint pairs. On every rig converted here, every pair lies on one line, and on MinionGiant this gives the same front as the lip (Believed: that `L_` is the character's own left).
 
-The bake also refuses two things it used to let through silently: a prefab whose model has a `MaterialOverride`, and a material with another blend mode. **None of the 18 other forms is drawn,** each for a reason listed below, and each is a tracked gap with an issue. Shading, scale and the rest of the first slice's approximations apply unchanged to the new actors (the `3d-*` rows of [`../parity/README.md`](../parity/README.md)). **Nothing is compared with the real game.**
+The bake also refuses two things it used to let through silently: a prefab whose model has a `MaterialOverride`, and a material with another blend mode. **Material overrides are now resolved** (issue #64, [below](#material-overrides)): an override is drawn when its `.rmat` chain gives `uber_pbr` and a diffuse texture of its own, and refused otherwise. That lets two more rows bake, but neither of their forms draws yet. **None of the 18 other forms is drawn,** each for a reason listed below, and each is a tracked gap with an issue. Shading, scale and the rest of the first slice's approximations apply unchanged to the new actors (the `3d-*` rows of [`../parity/README.md`](../parity/README.md)). **Nothing is compared with the real game.**
 
-**Version.** Assets and tables 16.635.3 (client 16.635.7), crforge fork `d12a73e1`. No code was read for this work, except a search of client 16.402.20's `libg` for the ASM's strings, which it lacks ("Hidden meshes"). Every rule comes from game data, from the first slice's or W-05's findings (W-05's code reads are of client 16.402.20, so rules taken from them are approximated), or from geometry. Provenance: [`../provenance/3d-more-actors.md`](../provenance/3d-more-actors.md), cited as `actor3d-1nn`.
+**Version.** Assets and tables 16.635.3 (client 16.635.7), crforge fork `d12a73e1`. No code was read for this work, except a search of client 16.402.20's `libg` for the ASM's strings, which it lacks ("Hidden meshes"), and, for the material overrides, its strings, which hold none of the prefab's override fields. Every rule comes from game data, from the first slice's or W-05's findings (W-05's code reads are of client 16.402.20, so rules taken from them are approximated), or from geometry. Provenance: [`../provenance/3d-more-actors.md`](../provenance/3d-more-actors.md), cited as `actor3d-1nn`.
 
 **What was run here.** A census of every row with a `PrefabAsset` against the bake's gates, using the bake's own functions. The bake, twice, into scratch space outside the repository, with the same output both times. The bake's and the plugin's unit tests. The new trace, written by the battle core, and a replay of it on the battle core alone. The new trace's cue log. **Not run here:** the plugin's GL path, any render, any scene hash. Renders and scene hashes belong to the staging validation ([`../staging.md`](../staging.md)), whose new `renderForms3d` gate is the first run of these actors through GL.
 
@@ -53,14 +53,14 @@ Each new actor's row, prefab and ASM, as baked:
 | Giant, evolved | `Giant_EV1` | Bakes, but `Attack` to `Attack4` follow its `AttackSequenceList`, and the API does not say which attack a unit is in | [#63](https://github.com/timtruthful/crforge-render/issues/63) |
 | Berserker, hero | `BerserkerHero`, `_BearForm` | Bake, but `Attack` to `Attack3` follow the attack sequence | #63 |
 | Bowler, hero | `BowlerHero` and its projectiles | Bakes, its boulder's hides with it, but `Attack` to `Attack3` follow the attack sequence; the siege projectile has five model nodes | #63, #66 |
-| Elite Archer, hero | `EliteArcherHero`, `_Dummy` | A material override; then `Attack` and `Attack2` hide the arrow from frame 17 with no end frame, which the bake refuses; the dummy's model node is turned | [#64](https://github.com/timtruthful/crforge-render/issues/64), #65, #66 |
-| Giant, hero | `GiantHero` | A material override | #64 |
-| Musketeer, hero | `MusketeerHero`, `MusketeerTurret` | A material override (`mat_hero_musketeer_lod1` on both meshes); the turret's model node is turned | #64, #66 |
-| Wizard, hero | `WizardHero`, `WizardHero_air` | A material override, on both; a 3D flyer still on the ground (`3d-forms`) | #64 |
-| Mini P.E.K.K.A, hero | `MiniPekkaHero` | A material override | #64 |
-| Ice Golemite, hero | `IceGolemiteHero` | A material override, then `Attack` is `Random` | #64, #62 |
-| Balloon, hero | `BalloonHero`, `SkeletonTrooper`, its bomb and projectile | A material override on the balloon, a 3D flyer still on the ground; the skeleton trooper is refused: its `Deploy` hides the wings with no frames; the bomb and projectile have turned model nodes | #64, #65, #66 |
-| Barbarian Barrel, hero | `BarbLogBarbarianHero`, `_Naked`, its projectiles | A material override on both barbarians; the barrel projectiles pass the gates, but the plugin draws only troops as 3D actors | #64, #66 |
+| Elite Archer, hero | `EliteArcherHero`, `_Dummy` | Its override (the eyes) resolves; then `Attack` and `Attack2` hide the arrow from frame 17 with no end frame, which the bake refuses; the dummy's model node is turned | #65, #66 |
+| Giant, hero | `GiantHero` | Its override sets a normal map and no diffuse texture: whether it replaces the embedded material or is laid over it is not read | [#64](https://github.com/timtruthful/crforge-render/issues/64) |
+| Musketeer, hero | `MusketeerHero`, `MusketeerTurret` | Its override (`mat_hero_musketeer_lod1` on the weapon and body) sets a normal map and no diffuse; the turret's model node is turned | #64, #66 |
+| Wizard, hero | `WizardHero`, `WizardHero_air` | Both wing meshes' overrides are `vfx_mask2`, an effect shader, not `uber_pbr`; the flying one's model node is turned. A 3D flyer still on the ground (`3d-forms`) | [#72](https://github.com/timtruthful/crforge-render/issues/72), #66 |
+| Mini P.E.K.K.A, hero | `MiniPekkaHero` | Its override (all four meshes) sets a normal map and no diffuse | #64 |
+| Ice Golemite, hero | `IceGolemiteHero` | Its override sets a normal map and no diffuse, then `Attack` is `Random` | #64, #62 |
+| Balloon, hero | `BalloonHero`, `SkeletonTrooper`, its bomb and projectile | The balloon's model node is turned, and its override (the pilot) sets rim light and no diffuse; a 3D flyer still on the ground; the skeleton trooper is refused: its `Deploy` hides the wings with no frames; the bomb and projectile have turned model nodes | #66, #64, #65 |
+| Barbarian Barrel, hero | `BarbLogBarbarianHero`, `_Naked`, its projectiles | Both overrides (the eyes) resolve. `BarbLogBarbarianHeroNaked` bakes; `BarbLogBarbarianHero`'s `Idle` is a `Selector`. The barrel projectiles pass the gates, but the plugin draws only troops as 3D actors | #62, #66 |
 | Mega Minion, hero | `MegaMinionHero` | Bakes, but its `Attack` marks `action_frame1`, not `action_frame`, so the attack cannot be timed by the established rule; its `Warp` has a marker with no frame (`actor3d-106`). A 3D flyer still on the ground | #66 |
 | Mirror, evolved | none: a spell | Its only art is `evo_prefab_mirror_battle`; how the client shows it is not read | #66 |
 
@@ -103,7 +103,7 @@ Today this draws nothing differently: no actor the bake draws has a hide. Bowler
 
 ### Gates added
 
-- **A material override is refused** (`actor3d-104`). A prefab's model component can list `Geometries`, each with a `MaterialOverride` `.rmat`; drawing the model's embedded material instead would draw a material the game does not. The first slice did not check this; no baked actor has one, so nothing drawn was wrong.
+- **A material override is refused** (`actor3d-104`). A prefab's model component can list `Geometries`, each with a `MaterialOverride` `.rmat`; drawing the model's embedded material instead would draw a material the game does not. The first slice did not check this; no baked actor has one, so nothing drawn was wrong. Since #64 the override is resolved instead, and refused only for what it resolves to ([Material overrides](#material-overrides)).
 - **A marker with no frame** is listed as not baked instead of stopping the bake (`actor3d-106`).
 
 ### Choosing the state: unchanged, and what it leaves out
@@ -113,6 +113,34 @@ States are chosen by the first slice's rule (`3d-state`): the battle's state to 
 - **The evolved Electro Giant shows `Deploy` while deploying**, the first baked actor that has one.
 - **Ability states are never shown.** Valkyrie's `SkillLoop` (slot 16) and `Custom1` (24), and the ice chunks' `Custom1` to `Custom3`, are reached by slots the battle's state never names. `CASTING` maps to slot 12, `Skill`, which these lack, so a casting hero shows its default. The new trace uses no ability, so it shows none of this (#66).
 - **Both `Idle` and `Walk` loop as their ASM says.** Every new actor's `Idle` has no `Loop`, as MinionGiant's, so it plays once and holds its last frame (`3d-idle-loop`). `WizardHero`'s and `MiniPekkaHero`'s `Idle` do say `Loop`. That shows the flag is set where the authors meant it to loop, but it does not say what the client does without it.
+
+## Material overrides
+
+Issue #64. A battle prefab's model component can list `Geometries`, each naming one of the model's meshes and the `MaterialOverride` `.rmat` it is drawn with instead of the material embedded in the model. Ten rows the 3D forms reach have one. The bake now resolves each override and draws it where the result is established, and refuses it, naming why, where it is not (`actor3d-111`).
+
+**What a `.rmat` holds (Known, but field 6 Believed).** A FlatBuffer with no schema in the package. Its root holds the parent `.rmat`'s path, a list of variables, the shader name (only a chain's last `.rmat` names one) and a number in field 6. Each variable has a name, a type and a value; a texture's value is its path, empty where a base material only declares the slot (`actor3d-109`). Read from all 1,900 `.rmat` files: every chain is one to three files long. `sc3d/shared/materials/base_pbr.rmat` names `uber_pbr` and declares every texture slot empty, and the heroes' overrides are its children. Field 6 is believed to be the blend mode. It is 5 or 6 on almost every effect material, and unset on 177 of the 186 `uber_pbr` ones. The 9 where it is set are glass, bubbles, masks and an invisible material. But its numbers are not those of the embedded materials' `blendMode`. That it is the blend mode is Believed, not proven. The bake keeps the guard on purpose, failing closed rather than drawing a transparent material as opaque. Tracked gap: these 9 `uber_pbr` materials set field 6 and so would be refused as overrides: `sc3d/characters/archerqueen/materials/mat_archerqueen_invisible` (3), `sc3d/characters/hero/hero_berserker/mat_hero_berserker_bear_mask` and `mat_hero_berserker_bear_mask_lod1` (5), `sc3d/external_lookdev/test/mat_test2` (5), `sc3d/props/elixir_pump/materials/mat_prop_elixir_pump` and `mat_prop_elixir_pump_glass` (5), `sc3d/rulers/loong/default/materials/mat_bubble`, `mat_glass` and `mat_glass2` (6). No 3D-form row names one of them as an override today; the only override chains that set field 6 are the hero Wizard's wings (`mat_wizard_hero_wings_inner` 6, `mat_wizard_hero_wings` 5), refused first for their `vfx_mask2` shader (#72).
+
+**Which mesh (Known that they agree).** `GeomIndex` (absent for 0) is the mesh's index in the model, and `Name` is that mesh's node. On all 18 entries both agree, and the bake refuses an entry where they do not (`actor3d-110`).
+
+**The rule.** Follow the override through its parents: the shader is the one the chain names, and each texture slot is taken from the nearest `.rmat` that declares it (Believed). The override is drawn only when that gives `uber_pbr`, no field 6 on the chain, and a diffuse texture of the override's own. It is drawn with that diffuse texture, as an embedded material is.
+
+**What is not read: replace or lay over.** Whether an override replaces the embedded material, or is laid over it with only the variables it sets, is not established. The analysed client (16.402.20) has no string for these fields at all. An override with its own diffuse is drawn the same either way, because the stand-in shading draws only the diffuse. An override without one is not: replaced, the mesh would have no texture, and laid over, it would keep the embedded one. So it is refused, and that question stays with #64.
+
+| Row | Overrides (geometry) | Resolves to | Now |
+|---|---|---|---|
+| `EliteArcherHero` | `Eye_LOD1` (3): `mat_heroes_glowy_eyes` | `uber_pbr`, diffuse `chr_hero_glowy_eye_diff.ktx` | Bakes; held back by `HideMesh` (#65) |
+| `BarbLogBarbarianHeroNaked` | `Eye_LOD1` (2): `mat_heroes_glowy_eyes_pupils` | `uber_pbr`, diffuse `chr_hero_glowy_eye_pupil_diff.ktx` | Bakes; not drawn, because its form's other barbarian is refused |
+| `BarbLogBarbarianHero` | the same | the same | `Idle` is a `Selector` (#62) |
+| `GiantHero` | `Main_LOD1` (0): `mat_hero_giant_lod1` | `uber_pbr`, only `normalTex` `chr_basic_eye_n.ktx` | Refused: no diffuse (#64) |
+| `MusketeerHero` | `weapon_LOD1` (0), `main_LOD1` (1): `mat_hero_musketeer_lod1` | the same as the Giant's | Refused: no diffuse (#64) |
+| `MiniPekkaHero` | all four meshes: `mat_hero_minipekka_lod1` | the same | Refused: no diffuse (#64) |
+| `IceGolemiteHero` | `Icegolem__LOD1` (0): `mat_override_normal_map` | the same | Refused: no diffuse (#64); then `Random` (#62) |
+| `BalloonHero` | `pilot_lod1` (1): `mat_rimlight_heroes_collection_fixed_rotation` | `uber_pbr`, rim light values, no texture | Refused first for its turned model node (#66); no diffuse (#64) |
+| `WizardHero`, `WizardHero_air` | `wings_LOD1` (0), `innerWing_LOD1` (1): the wing materials; `Eye_LOD1` (3): `mat_heroes_glowy_eyes` | wings: `vfx_mask2`, field 6 set | Refused: an effect shader ([#72](https://github.com/timtruthful/crforge-render/issues/72)); the flying one's model node is also turned (#66) |
+
+Four of the overrides carry only one texture, `chr_basic_eye_n.ktx`. Through the untested vkFormat 165 decode, it is one value, 127, in every channel and pixel. That fits a neutral normal map laid over the body's own material, but it does not establish the rule.
+
+**What did not change.** No actor the bake draws has an override. The whole bake, run before and after this change into scratch space, gives the same outputs and the same lock, byte for byte (measured on the base before the `HideMesh` change, #73; the resolution adds nothing to an actor without overrides). No new row is drawn, so no form, no trace and no cue log changes.
 
 ## The trace
 
