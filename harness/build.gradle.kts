@@ -121,6 +121,14 @@ val migrationTests = tasks.register<Exec>("migrationTests") {
     runsPython(rootProject.file("tools/migration/test_migration.py").path)
 }
 
+// The status summary's own tests (tools/status/test_status.py): no game data or network, under a second.
+// They also hold every committed parity row's state to the list's states.
+val statusTests = tasks.register<Exec>("statusTests") {
+    group = "verification"
+    description = "Runs the status summary's unit tests (needs Python)."
+    runsPython(rootProject.file("tools/status/test_status.py").path)
+}
+
 /** The committed baked folders the window, renders and sound read, by module. */
 val bakedFolders =
     listOf("plugin/baked/roster", "plugin/baked/hud", "plugin/baked/effects", "plugin/baked/3d", "audio/baked")
@@ -160,7 +168,7 @@ val replay = rootProject.file("traces/archer-duel.json")
 // The headless W-20 gates on every committed trace (SimTracesTest): no window, no bake, no sound.
 // They need the game tables; with none at the configured folder the tests are skipped, and say so.
 tasks.test {
-    dependsOn(checkPins, checkCommitted, migrationTests)
+    dependsOn(checkPins, checkCommitted, migrationTests, statusTests)
     systemProperty("crforge.gameTables", gameTables)
     systemProperty("crforgerender.traces", rootProject.file("traces").path)
     maxHeapSize = "768m"
