@@ -64,7 +64,16 @@ MOMENTS = (
     "DamageEffect",
     "DamageEffectSpecial",
     "ProjectileEffect",
+    "KamikazeEffect",
+    "LandingEffect",
+    "DestroyAtLimitEffect",
 )
+# A row whose kamikaze attack ends it: its death told with cause KAMIKAZE sounds its
+# `KamikazeEffect`, if any, and no death effect (docs/provenance/audio.md, audio-024).
+KAMIKAZE = "Kamikaze"
+# `DestroyAtLimitEffect` fires only on a row with `DestroyAtLimit`, as it leaves at its spawn limit
+# (audio-025); a row without the flag keeps no such moment.
+LIMIT = ("DestroyAtLimitEffect", "DestroyAtLimit")
 ROW_KINDS = ("CHARACTER", "BUILDING")
 # What a unit holds while it is out of deploying: an effect that lasts as long as its owner, so its
 # sounds play while the owner is there (docs/provenance/audio.md, audio-018).
@@ -779,7 +788,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
                 )
     shutil.rmtree(bank_dir, ignore_errors=True)
 
-    moment_lines = [m for m in moments if m.startswith("override\t") or m.split("\t")[5] in plans]
+    moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t")) or m.split("\t")[5] in plans]
     for m in moments:
         fields = m.split("\t")
         if fields[0] == "moment" and fields[5] not in plans:
@@ -873,11 +882,16 @@ def walk_rows(rows, effects, read_asset):
             effect = row_value(rows, kind, name, column)
             if not isinstance(effect, str) or not effect:
                 continue
+            if column == LIMIT[0] and not row_value(rows, kind, name, LIMIT[1]):
+                continue
             found.extend(moment_effects(effects, name, column, effect, gaps))
         continuous = row_value(rows, kind, name, CONTINUOUS)
         held = []
         if isinstance(continuous, str) and continuous:
             held = moment_effects(effects, name, CONTINUOUS, continuous, gaps)
+        if row_value(rows, kind, name, KAMIKAZE):
+            # Listed even when silent: a kamikaze's end sounds no death effect.
+            moments.append("kamikaze\t%s" % name)
         if not found and not held:
             continue
         hit, load, deploy = (row_value(rows, kind, name, c) for c in ROW_NUMBERS)

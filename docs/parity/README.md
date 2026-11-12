@@ -125,7 +125,7 @@ Six rows today, baked by `tools/bake/bake_3d.py` (`:plugin:bake3d`) and drawn by
 | `stand-in-arena` | placeholder | An arena of any size but 18,000 by 32,000, such as `RosterSheet`'s, shows the checked stand-in ground with the host's rectangle as the camera, and its towers as squares | The location's art is laid out for the standard arena only, so there is no layout for another size | `arena-camera` |
 | `z-order` | approximated | Ground, ruins, ground effects, then decos with what walks by depth, then what flies, then `Above` parts, then health bars | W-05 found 14 fixed layers and left the base sort key as a tracked gap. Within a group, parts keep their entity's order. `SortValue` is not read. All 278 of this location's decos are on the `Object` layer, and the bake refuses any on another, as nothing paints those | `w22-placeholders`, `roster-area-effects`, `arena-layers` |
 | `emotes` | tracked-gap | Nothing | Out of this slice, and on the map | none yet |
-| `audio` | tracked-gap | Real samples on the tick clock, for the moments established | Its own list: [`audio.md`](audio.md). Shots, impacts, hits, deaths, area, held and buff effects, and looping sounds sound by the effects read's rules. A spell's cast, a kamikaze, dash, charge and landing are silent, and no FMOD mix runs | `audio-001` |
+| `audio` | tracked-gap | Real samples on the tick clock, for the moments established | Its own list: [`audio.md`](audio.md). Shots, impacts, hits, deaths, area, held and buff effects, and looping sounds sound by the effects read's rules; a kamikaze's end, a jump's landing and a spawner's leave at its limit by the client's. A spell's cast, a dash's start and landing, and a charge are silent, and no FMOD mix runs | `audio-001` |
 
 ### The HUD
 

@@ -74,19 +74,23 @@ public final class AudioManifest {
 
   private final Set<String> overrides;
 
+  private final Set<String> kamikazes;
+
   private AudioManifest(
       String version,
       Map<String, Row> rows,
       Map<String, List<MomentSound>> moments,
       Map<String, String> globals,
       Map<String, Event> events,
-      Set<String> overrides) {
+      Set<String> overrides,
+      Set<String> kamikazes) {
     this.version = version;
     this.rows = rows;
     this.moments = moments;
     this.globals = globals;
     this.events = events;
     this.overrides = overrides;
+    this.kamikazes = kamikazes;
   }
 
   /** The baked manifest, or null when no bake has run. */
@@ -110,6 +114,7 @@ public final class AudioManifest {
     Map<String, Boolean> loops = new HashMap<>();
     Map<String, List<List<Object>>> parts = new HashMap<>();
     Set<String> overrides = new HashSet<>();
+    Set<String> kamikazes = new HashSet<>();
     try (BufferedReader lines = new BufferedReader(text)) {
       String line;
       while ((line = lines.readLine()) != null) {
@@ -127,6 +132,7 @@ public final class AudioManifest {
                           f[5],
                           f.length > 6 ? Integer.parseInt(f[6]) : 0));
           case "override" -> overrides.add(f[1]);
+          case "kamikaze" -> kamikazes.add(f[1]);
           case "global" -> globals.put(f[1], f[2]);
           case "event" -> {
             loops.put(f[1], f[2].equals("1"));
@@ -169,7 +175,7 @@ public final class AudioManifest {
       }
       events.put(event.getKey(), new Event(event.getValue(), loops.get(event.getKey()), List.copyOf(built)));
     }
-    return new AudioManifest(version, rows, moments, globals, events, Set.copyOf(overrides));
+    return new AudioManifest(version, rows, moments, globals, events, Set.copyOf(overrides), Set.copyOf(kamikazes));
   }
 
   private static Row row(String[] f) {
@@ -228,6 +234,14 @@ public final class AudioManifest {
    */
   public boolean overridesDeath(String buff) {
     return overrides.contains(buff);
+  }
+
+  /**
+   * Whether a row's kamikaze attack ends it (`Kamikaze`): its death told with cause KAMIKAZE sounds
+   * its `KamikazeEffect` moment and no death effect, true even when that moment is silent.
+   */
+  public boolean kamikaze(String row) {
+    return kamikazes.contains(row);
   }
 
   /** The event of a named global, or null. */

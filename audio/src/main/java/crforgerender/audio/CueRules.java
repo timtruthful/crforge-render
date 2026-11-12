@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
@@ -98,6 +99,8 @@ public final class CueRules {
     int lastWindUpCycle = -1;
     int runTicks = -1;
     boolean continuing;
+    EntityState state;
+    boolean died;
     List<String> buffs = List.of();
     final Map<String, Integer> buffSince = new HashMap<>();
   }
@@ -171,6 +174,9 @@ public final class CueRules {
     }
     strikes(frame, alive, cues);
     deaths(frame, alive, cues);
+    if (told) {
+      limits(frame.tick(), alive, cues);
+    }
     tracks.clear();
     tracks.putAll(alive);
     told = true;
@@ -246,12 +252,23 @@ public final class CueRules {
   }
 
   /**
-   * `DeathEffect` on each death the API tells, whatever its cause (W-05 G6, closed on 16.402.20), or
-   * the first held buff's `DeathEffectOverride` where one has it: the client's accessor takes a
-   * buff's value before the row's (audio-020). The buffs are those last told on the dying entity.
+   * `DeathEffect` on each death the API tells (W-05 G6, closed on 16.402.20), or the first held
+   * buff's `DeathEffectOverride` where one has it: the client's accessor takes a buff's value before
+   * the row's (audio-020). The buffs are those last told on the dying entity. A kamikaze's end, a
+   * death told with cause KAMIKAZE of a `Kamikaze` row, sounds its `KamikazeEffect` instead and no
+   * death effect: the 16.402.20 fire routine hands that effect over and marks the object, and the
+   * death effect getter then returns nothing, before any buff's override (audio-024).
    */
   private void deaths(TickFrame frame, Map<Integer, Track> alive, List<Cue> cues) {
     for (DeathFrame death : frame.deaths()) {
+      Track dying = alive.containsKey(death.id()) ? alive.get(death.id()) : tracks.get(death.id());
+      if (dying != null) {
+        dying.died = true;
+      }
+      if (death.cause() == DeathCause.KAMIKAZE && manifest.kamikaze(death.name())) {
+        sounds(frame.tick(), death.name(), "KamikazeEffect", death.side(), death.id(), cues);
+        continue;
+      }
       Track track = alive.get(death.id());
       if (track == null) {
         track = tracks.get(death.id());
@@ -270,6 +287,26 @@ public final class CueRules {
       } else {
         sounds(frame.tick(), death.name(), "DeathEffect", death.side(), death.id(), cues);
       }
+    }
+  }
+
+  /**
+   * `DestroyAtLimitEffect` as a unit leaves without a death told: the 16.402.20 spawn routine, once
+   * a `DestroyAtLimit` row has spawned its `SpawnLimit`, marks the object to go and spawns that
+   * effect at it (audio-025). The API tells a spawner's leaving at its limit as no death, so a row
+   * the bake keeps the moment for, gone with no death told, is taken as that leave. In id order.
+   */
+  private void limits(int tick, Map<Integer, Track> alive, List<Cue> cues) {
+    List<Integer> gone = new ArrayList<>();
+    for (Map.Entry<Integer, Track> entry : tracks.entrySet()) {
+      if (!alive.containsKey(entry.getKey()) && !entry.getValue().died) {
+        gone.add(entry.getKey());
+      }
+    }
+    gone.sort(null);
+    for (int id : gone) {
+      Track track = tracks.get(id);
+      sounds(tick, track.name, "DestroyAtLimitEffect", track.side, id, cues);
     }
   }
 
@@ -381,6 +418,12 @@ public final class CueRules {
     if (first && told && (entity.kind() == EntityKind.TROOP || entity.kind() == EntityKind.BUILDING)) {
       moment(tick, entity, "SpawnEffect", cues);
     }
+    // `LandingEffect` as a unit leaves logic state 5, JUMPING: the 16.402.20 state setter plays it
+    // through the unit's graphics then (audio-026).
+    if (!first && track.state == EntityState.JUMPING && entity.state() != EntityState.JUMPING) {
+      moment(tick, entity, "LandingEffect", cues);
+    }
+    track.state = entity.state();
     if (entity.state() == EntityState.ATTACKING) {
       track.attackTicks++;
       if (windUp(row, track) && told) {

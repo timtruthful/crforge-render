@@ -223,6 +223,51 @@ class Tables(unittest.TestCase):
         bake.add_moments(effects, "Row", [("ContinuousEffect", 0, "R")], keys, moments, gaps, lasting=True)
         self.assertEqual(moments, ["moment\tRow\tContinuousEffect\t0\t0\tb/r\t400"])
 
+    def test_a_kamikaze_row_is_listed_even_when_its_effect_is_silent(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Balloon]\nKamikaze = true\nKamikazeEffect = "boom"\n'
+            '[CHARACTER.Spirit]\n  Kamikaze = true\n  DeathEffect = "silent"\n'
+            '[CHARACTER.Knight]\nKamikaze = false\nKamikazeEffect = "boom"\n',
+            rows,
+        )
+        effects = {"boom": {"RenderableComponents": [{"Sound": "soundbanks/b/boom"}]}, "silent": {}}
+        with mock.patch.object(bake, "clips_of", return_value=("-", "-")):
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        side0 = [m for m in moments if m.startswith("kamikaze") or m.split("\t")[3] == "0"]
+        self.assertEqual(
+            side0,
+            [
+                "kamikaze\tBalloon",
+                "moment\tBalloon\tKamikazeEffect\t0\t0\tb/boom\t0",
+                "moment\tKnight\tKamikazeEffect\t0\t0\tb/boom\t0",
+                "kamikaze\tSpirit",
+            ],
+        )
+
+    def test_a_limit_effect_needs_destroy_at_limit_and_landing_is_kept(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Egg]\nDestroyAtLimit = true\nDestroyAtLimitEffect = "crack"\n'
+            '[CHARACTER.Hut]\nDestroyAtLimitEffect = "crack"\n'
+            '[CHARACTER.Hog]\nLandingEffect = "land"\n',
+            rows,
+        )
+        effects = {
+            "crack": {"RenderableComponents": [{"Sound": "soundbanks/b/crack"}]},
+            "land": {"RenderableComponents": [{"Sound": "soundbanks/b/land"}]},
+        }
+        with mock.patch.object(bake, "clips_of", return_value=("-", "-")):
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        self.assertEqual(
+            [m for m in moments if m.split("\t")[3] == "0"],
+            [
+                "moment\tEgg\tDestroyAtLimitEffect\t0\t0\tb/crack\t0",
+                "moment\tHog\tLandingEffect\t0\t0\tb/land\t0",
+            ],
+        )
+        self.assertEqual([r.split("\t")[1] for r in row_lines], ["Egg", "Hog"])
+
     def test_area_buff_and_unit_rows_give_their_moments(self):
         rows = {}
         bake.read_rows(
