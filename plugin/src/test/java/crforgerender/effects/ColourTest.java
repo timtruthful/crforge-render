@@ -22,7 +22,9 @@ class ColourTest {
       {"ruins":[],
        "filterFile":"effects","cloneFilter":"filter_hologram_character",
        "rows":{
-        "Knight":{"CHARACTER":{"columns":{"DeathEffect":"die","TargetedHitEffect":"beam"},"hitFilter":"filter_damage"}},
+        "Knight":{"CHARACTER":{"columns":{"DeathEffect":"die","TargetedHitEffect":"beam"},"hitFilter":"filter_damage","deployFilter":"drop","useAnimator":true}},
+        "Walker":{"CHARACTER":{"deployFilter":"drop"}},
+        "Hut":{"BUILDING":{"deployFilter":"drop"}},
         "Ghost":{"CHARACTER":{"cloneFilter":"custom"}},
         "Freeze":{"BUFF":{"filter":"effects:cold"}},
         "Rage":{"BUFF":{"filter":"effects:warm"}},
@@ -46,6 +48,7 @@ class ColourTest {
         "effects:warm":{"fps":20,"frames":[[200,100,255,255,100,0,120,1,0,0,1,0,0]]},
         "effects:target":{"fps":20,"frames":[[255,255,255,255,90,0,0,1,0,0,1,0,0],[255,255,255,255,45,0,0,1,0,0,1,0,0]]},
         "effects:filter_hologram_character":{"fps":20,"frames":[[255,255,255,218,0,100,100,1,0,0,1,0,0]]},
+        "effects:drop":{"fps":20,"frames":[[255,255,255,102,150,150,150,1,0,0,1.5,0,-10],[255,255,255,255,0,0,0,1,0,0,1,0,-5]]},
         "effects:custom":{"fps":20,"frames":[[255,255,255,128,0,0,0,1,0,0,1,0,0]]},
         "effects:filter_damage_down":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,0,4],[255,255,255,255,17,8,0,1,0,0,1,0,2],[255,255,255,255,17,8,0,1,0,0,1,0,1]]},
         "effects:filter_damage_left":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,-4,0],[255,255,255,255,17,8,0,1,0,0,1,-2,0],[255,255,255,255,17,8,0,1,0,0,1,-1,0]]},
@@ -55,6 +58,11 @@ class ColourTest {
 
   private static final ClipFacts CLIPS =
       new ClipFacts() {
+        @Override
+        public boolean directional(EntityFrame entity) {
+          return !entity.name().equals("Hut");
+        }
+
         @Override
         public int frames(String sc, String export) {
           return 10;
@@ -126,6 +134,58 @@ class ColourTest {
     Look look = effects.look(1, 0);
     assertThat(List.of(look.mulR(), look.mulG(), look.mulB(), look.mulA())).containsExactly(200, 100, 255, 250);
     assertThat(List.of(look.addR(), look.addG(), look.addB())).containsExactly(100, 50, 255);
+  }
+
+  private static EntityFrame deploying(int id, String name) {
+    return unit(id, EntityKind.TROOP, 0, name, 1, 1, EntityState.DEPLOYING, List.of(), false, false, 0, 0);
+  }
+
+  @Test
+  void a_unit_starting_to_deploy_plays_its_row_s_deploy_clip_as_a_matrix_alone_then_drops_it() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    effects.tick(tick(1, deploying(1, "Knight")), 0);
+    // The clip's matrix moves the body; its alpha and add are not applied, as a hit's are not.
+    assertThat(effects.look(1, 0)).isEqualTo(new Look(255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 1.5f, 0, -10));
+    effects.tick(tick(2, deploying(1, "Knight")), 0);
+    assertThat(effects.look(1, 0).ty()).isEqualTo(-5);
+    // Two frames at 20 a second: past its last, the slot is empty, though the unit still deploys.
+    effects.tick(tick(3, deploying(1, "Knight")), 0);
+    assertThat(effects.look(1, 0)).isNull();
+  }
+
+  @Test
+  void a_unit_already_deploying_at_the_first_tick_told_or_with_no_deploy_clip_shows_none() {
+    Effects effects = effects();
+    effects.tick(tick(0, deploying(1, "Knight")), 0);
+    assertThat(effects.look(1, 0)).isNull();
+    effects.tick(tick(1, deploying(1, "Knight"), deploying(2, "Ghost")), 0);
+    assertThat(effects.look(1, 0)).isNull();
+    assertThat(effects.look(2, 0)).isNull();
+  }
+
+  @Test
+  void a_unit_with_directional_clips_drops_in_only_with_use_animator_and_a_timeline_row_always() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    EntityFrame hut = unit(3, EntityKind.BUILDING, 0, "Hut", 1, 1, EntityState.DEPLOYING, List.of(), false, false, 0, 0);
+    effects.tick(tick(1, deploying(2, "Walker"), hut), 0);
+    assertThat(effects.look(2, 0)).isNull();
+    assertThat(effects.look(3, 0).ty()).isEqualTo(-10);
+  }
+
+  @Test
+  void a_hit_replaces_the_deploy_clip_in_its_one_slot() {
+    Effects effects = effects();
+    EntityFrame hitter = troop(9, 1, "Zapper", 1, 2000);
+    effects.tick(tick(0, hitter), 0);
+    effects.tick(tick(1, hitter, deploying(1, "Knight")), 0);
+    assertThat(effects.look(1, 0).ty()).isEqualTo(-10);
+    effects.tick(
+        events(2, List.of(), List.of(new StrikeFrame(9, 1, false)), hitter, deploying(1, "Knight")), 0);
+    // The hit's first frame, pushed one of four ways by 4, in place of the deploy clip's second.
+    Look look = effects.look(1, 0);
+    assertThat(Math.abs(look.tx()) + Math.abs(look.ty())).isEqualTo(4);
   }
 
   @Test

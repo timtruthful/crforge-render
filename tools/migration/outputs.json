@@ -816,10 +816,10 @@
    "tree": "827ad087d57f30e7d464603624f3befc1e875811bdb1f33efc1861817836db6b"
   },
   "effects": {
-   "code": "9f47ddea2061906cbfd99f5fb7b1679bef088b9356d1ce69b985b9ede9ca3d71",
+   "code": "748f7e9eb7047304ad53f421da0292afa2b2af77a334aa2cd74ead5b07d32bd3",
    "files": {
-    "effects-manifest.json": "079493a55b1431d686615c5f8921ee4dc2cff8b22b048e3bf6099fcc25c14c7d",
-    "effects.json": "d5a0c4a21f71e6053bf067afd51a6aaf7f991a81aab9a74c098a2963f1b1686d",
+    "effects-manifest.json": "ebf7d920433e65dde6aaf7d66108c63fe841085b0f04f4c5766e62087aad9284",
+    "effects.json": "d56a621162bbca49b11a9ea8885360401012237ca48741e14387d69235550975",
     "sc/fx_building_clanwars_towers.json": "14f0bfca1ad534bdeb2598d00220306f99585f23b58a22beb52c188992e0e34c",
     "sc/fx_building_clanwars_towers_0.png": "6f3333b216f74e4a1028e085ed9000f5d4becebb67381a192ead269931046cd2",
     "sc/fx_building_mega_bomb.json": "6d39d1469d47f255a1c51e4e12d9cd12472c36c8790b5084d098ace76fa221ab",
@@ -915,16 +915,16 @@
     "sc/fx_vfx_autochess.json": "cb237df91d7f669772a5a8c891bdd30a6d9ceaf76a5efc214040467c84338e84",
     "sc/fx_vfx_autochess_0.png": "cdbbb4b070348a21dda4dd14e0f5b8d745cd54d05b3f2ee601ddab8a412aa5a1"
    },
-   "tree": "ece3dca121ddd6fb544f74df19f3d34d907e2e27076cfa173f60badf160632f4"
+   "tree": "a468183b422c8702cd402d5591a3ddaa243fc5352c402f562c89b76d42c10ebe"
   },
   "hud": {
-   "code": "625f938f6cd3a2350d7f1b0df44becfffc5def16d13c966dcd2ba558c6c5fc10",
+   "code": "6fd73e357d04ab284e97e57d9d1bccf9c222d464ea5896414fb8a9c590eb5e28",
    "files": {
-    "hud-manifest.json": "e8dac7b7a8f39728fe7b8072c4d5acd0f1caca9a39b3b2317182827c0a9cbff8",
-    "hud.json": "f065fc32622cfe801b513d106e6da1f6caf724861133b1cda8e47e6608921c5b",
+    "hud-manifest.json": "38fc46650d56202fd1675374487f8d4a17d89301017426a32ba66a5762840791",
+    "hud.json": "e27f8d10a368c7b160070e37f82f136fb9ca64b1de84150dac4ade37962d3c5f",
     "sc/hud_font_backbeat.png": "bb261882536b4658fb72c57c75dc25445dd1d37575b223d4513124e6a213f6c9",
     "sc/hud_font_magic.png": "c3fd63fa708599c0f0563b6d5a23ffd3470519da731362a1c851e55513e36c60",
-    "sc/hud_ui.json": "e6e30c98e81fd9a3506d290ff74e16e2b0f6ca4bb102cf90d6d4075974a1d4ff",
+    "sc/hud_ui.json": "4f06e5daec9f75b80a75d62fc18c4ae816e0cc75b8281ca84dc2cf8b4a38655b",
     "sc/hud_ui_0.png": "963def90aee25c277916ac6c02ccd359806eb311695aaf00c503a966ec6f9041",
     "sc/hud_ui_1.png": "e42c643f64a1ab5f0a6202f822ba7ebaa3a48481f4818786332bef5fc85e1018",
     "sc/hud_ui_2.png": "fcdaf672bda52987d4a9240e17691853d0cae90e39b561fe517bda98edae57c1",
@@ -979,7 +979,7 @@
     "sc/hud_ui_spells_0.png": "063d8d2960a516a25563932cd3ee69a7ee460dd2433100d007df7da1567c0ea9",
     "sc/hud_ui_spells_1.png": "4fd71803761703abe7bedceb1ce87a94db4687ca97d5babf39440d79a0084918"
    },
-   "tree": "61d1e81e80d753fb83d000da6a6c73fbd969205f571bbaed96523216a77c3270"
+   "tree": "88dd66cd8c10372a2beac7327939f939736d170310103da1681b703d1441820a"
   },
   "roster": {
    "code": "7206faef0618721c81d2aba360c324212f3babba0d80757283a93287ddaf6093",

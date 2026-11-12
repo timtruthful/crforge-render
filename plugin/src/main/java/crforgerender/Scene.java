@@ -810,6 +810,8 @@ final class Scene {
       return switch (layer) {
         case "Object" -> OBJECT;
         case "Above", "HealthBars", "Overlay" -> ABOVE;
+        // Not a scene layer of the client's: where the timer's container sits was not read.
+        case EffectsHook.TIMER_LAYER -> BARS;
         default -> GROUND;
       };
     }

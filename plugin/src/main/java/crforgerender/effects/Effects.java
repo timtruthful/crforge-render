@@ -160,6 +160,7 @@ public final class Effects {
     for (EntityFrame entity : frame.entities()) {
       attacking(entity);
       cloneLook(entity);
+      deployLook(entity, known.get(entity.id()));
     }
     for (EntityFrame entity : frame.entities()) {
       if (!known.containsKey(entity.id())) {
@@ -503,6 +504,26 @@ public final class Effects {
     Row row = entityRow(entity);
     String export = row != null && row.cloneFilter() != null ? row.cloneFilter() : table.cloneFilter();
     looks.start(entity.id(), table.ownFilter(export), true);
+  }
+
+  /**
+   * The drop in (16.402.20's character graphics; docs/findings/deploy.md): on the tick a unit is first
+   * told deploying, its row's deploy clip plays from its start in the hit's slot, its matrix alone. A
+   * unit with directional clips drops in only if its row has UseAnimator, and the client then starts the
+   * clip once the deploy time passes a mark its play hands over, taken here as 0 (docs/parity/README.md,
+   * deploy). At a battle's first tick told nothing has just started, so a unit already deploying shows
+   * none.
+   */
+  private void deployLook(EntityFrame entity, EntityFrame last) {
+    if (first
+        || entity.state() != EntityState.DEPLOYING
+        || last != null && last.state() == EntityState.DEPLOYING) {
+      return;
+    }
+    Row row = entityRow(entity);
+    if (row != null && row.deployFilter() != null && (row.useAnimator() || !clips.directional(entity))) {
+      looks.deploy(entity.id(), table.ownFilter(row.deployFilter()));
+    }
   }
 
   /**

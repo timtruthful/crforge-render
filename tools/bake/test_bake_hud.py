@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from bake_hud import HudFile, Refused, replay_framing, unit_bar
+from bake_hud import HudFile, Refused, deploy_timer, replay_framing, unit_bar
 
 
 def hud_file(fields):
@@ -87,6 +87,39 @@ class ReplayFramingTest(unittest.TestCase):
     def test_a_missing_row_refuses_the_bake(self):
         with self.assertRaises(Refused):
             replay_framing(self.HEADER, [["REPLAY_BACKGROUND_Y_SIZE", "1200", "", ""]])
+
+
+class DeployTimerTest(unittest.TestCase):
+    HEADER = ["Name", "SummonCharacter", "SummonNumber", "SummonCharacterSecond", "SummonCharacterSecondCount"]
+    ROWS = {
+        "Knight": {"DeployTime": 1000},
+        "Barbarian": {"DeployTime": 1000},
+        "Miner": {"DeployTime": 1000, "SpawnPathfindSpeed": 650},
+        "Spear": {"DeployTime": 1200},
+    }
+
+    def timer(self, row):
+        return deploy_timer(self.HEADER, row, self.ROWS.get)
+
+    def test_a_blank_number_is_one_unit(self):
+        self.assertEqual(
+            self.timer(["Knight", "Knight", "", "", ""]),
+            {"player": {"row": "Knight", "ms": 1000}, "enemy": {"row": "Knight", "ms": 1000}, "units": 1},
+        )
+
+    def test_the_count_adds_the_second_group(self):
+        self.assertEqual(self.timer(["Barbarians", "Barbarian", "5", "Spear", "2"])["units"], 7)
+
+    def test_a_row_that_tunnels_shows_no_timer(self):
+        self.assertIsNone(self.timer(["Miner", "Miner", "", "", ""]))
+
+    def test_only_the_own_side_reads_the_second_row_when_there_is_no_first(self):
+        self.assertEqual(
+            self.timer(["Spears", "", "", "Spear", "3"]), {"player": {"row": "Spear", "ms": 1200}, "units": 3}
+        )
+
+    def test_a_spell_summons_nothing(self):
+        self.assertIsNone(self.timer(["Zap", "", "", "", ""]))
 
 
 if __name__ == "__main__":

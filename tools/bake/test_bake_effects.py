@@ -222,6 +222,21 @@ class RowTest(unittest.TestCase):
             },
         )
 
+    def test_a_unit_keeps_its_deploy_clip_and_whether_its_chain_ends_in_an_animator(self):
+        rows = {
+            ("CHARACTER", "Knight"): {"DeployBaseAnimExportName": "custom"},
+            ("CHARACTER", "Giant3d"): {"DeployBaseAnimExportName": "custom", "UseAnimator": True},
+            ("CHARACTER", "Rider"): {"DeployBaseAnimExportName": "custom", "AttachedCharacter": "Giant3d"},
+            ("BUILDING", "Hut"): {"DeployBaseAnimExportName": "missing"},
+        }
+        table, state = self.state(rows)
+        self.assertEqual(bake_effects.row_value(table, state, "Knight"), {"CHARACTER": {"deployFilter": "custom"}})
+        animator = {"CHARACTER": {"deployFilter": "custom", "useAnimator": True}}
+        self.assertEqual(bake_effects.row_value(table, state, "Giant3d"), animator)
+        self.assertEqual(bake_effects.row_value(table, state, "Rider"), animator)
+        self.assertIsNone(bake_effects.row_value(table, state, "Hut"))
+        self.assertIn({"where": "Hut", "filter": "missing", "file": "sc/effects.sc", "why": "no such filter clip"}, state.gaps)
+
     def test_a_buff_with_only_a_filter_is_kept(self):
         table, state = self.state({("BUFF", "Freeze"): {"FilterFile": "sc/effects.sc", "FilterExportName": "f"}})
         self.assertEqual(bake_effects.row_value(table, state, "Freeze"), {"BUFF": {"filter": "effects:f"}})
