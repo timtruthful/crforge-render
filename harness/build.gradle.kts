@@ -261,7 +261,17 @@ tasks.register<JavaExec>("renderForms3d") {
     renders("traces/3d-forms.json", "traces/3d-forms.scenes.sha256", "render-forms-3d")
 }
 
-// Writes traces/minion-giant.json and traces/3d-forms.json anew: the 3D actors' fixed replays.
+// Renders the battle of the 3D forms whose attack is an ASM Random state (the Ronin and the hero
+// Goblins) to PNG frames, with the same gates. Needs `bake3d` as well.
+tasks.register<JavaExec>("renderRandom3d") {
+    group = "application"
+    description = "Renders traces/3d-random.json to PNG frames (needs a GL context, `bake` and `bake3d`)."
+    dependsOn(":plugin:bake3d")
+    renders("traces/3d-random.json", "traces/3d-random.scenes.sha256", "render-random-3d")
+}
+
+// Writes traces/minion-giant.json, traces/3d-forms.json and traces/3d-random.json anew: the 3D
+// actors' fixed replays.
 tasks.register<JavaExec>("writeActorTrace") {
     group = "application"
     description = "Plays the scripted 3D actor battles on the battle core and writes them as replays."

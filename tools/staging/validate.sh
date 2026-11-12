@@ -129,7 +129,7 @@ echo "staging validation: tools/migration/committed.py check"
 python3 -I tools/migration/committed.py check \
   || finding staging-committed-assets tools/migration/outputs.json "committed: the baked assets committed under plugin/baked or audio/baked are not what the bakes produce (see the gate log)"
 
-for gate in renderSlice:traces/archer-duel.json renderBattle:traces/roster-battle.json rosterSweep:traces/sweep renderActor:traces/minion-giant.json renderForms3d:traces/3d-forms.json; do
+for gate in renderSlice:traces/archer-duel.json renderBattle:traces/roster-battle.json rosterSweep:traces/sweep renderActor:traces/minion-giant.json renderForms3d:traces/3d-forms.json renderRandom3d:traces/3d-random.json; do
   task=${gate%%:*} trace=${gate#*:}
   name=$(basename "${trace%.json}")
   run "staging-$name-$task-update" "$trace" "$task: regenerating the scene hash of $trace failed" ":harness:$task" -Pcrforge.renderOut="$out/$task" -Pcrforge.updateGolden

@@ -100,7 +100,7 @@ Each is a tracked gap (`3d-remaining` and the `3d-*` rows of the parity list). F
 | Need | Forms | Status |
 |---|---|---|
 | More than one model node, attachments or a turned model node | Many hero prefabs (W-17: 45 prefab roots across the hero closure) | The bake refuses them today |
-| `Random` (9 on hero ASMs), `Selector` and `Sequence` states | Heroes | Need the presentation seed (W-13) and a rule for each type |
+| `Random` (9 on hero ASMs), `Selector` and `Sequence` states | Heroes | Need the presentation seed (W-13) and a rule for each type. Since read in code: `Random` states now draw, `Selector`s on `EquipState` and `PropState` stay gaps ([`3d-more-actors.md`](3d-more-actors.md#random-selector-and-sequence-states)) |
 | `AttackSequenceList` and `Attack2` to `Attack4` | `BowlerHero` and others | Need the API's attack sequence index (`attack-sequences`) |
 | `HideMesh` events (40 across hero ASMs) | `BowlerHero` among them | Since [`3d-more-actors.md`](3d-more-actors.md#hidden-meshes-known-for-the-data-approximated-for-the-frames): one with both frames hides its part between them; one without is refused |
 | `Effect` and `Audio` ASM events (397 and 334) | Heroes, and MinionGiant's own `Audio` | Not played: the ASM's sounds are not cued (`3d-asm-events`) |

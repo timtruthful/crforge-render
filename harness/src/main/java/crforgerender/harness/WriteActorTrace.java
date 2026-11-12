@@ -26,6 +26,10 @@ import org.crforge.desktop.battle.BattleSession;
  *   <li>{@code 3d-forms.json} (docs/findings/3d-more-actors.md): side 0 plays its ElectroGiant
  *       once, cycles four cards, among them its hero IceWizard, and plays the ElectroGiant again,
  *       now evolved; side 1 plays its hero Valkyrie and its hero Tombstone, whose skeletons are 3D.
+ *   <li>{@code 3d-random.json} (docs/findings/3d-more-actors.md): side 0 plays a Ronin in the left
+ *       lane and its hero Goblins in the right, both of whose attacks are ASM {@code Random} states,
+ *       and both walk to side 1's princess towers and attack them; side 1 plays a Knight to meet the
+ *       Ronin.
  * </ul>
  *
  * <p>A side's plays are given in order, each as soon as its tick has come, its card is in the hand
@@ -105,7 +109,29 @@ public final class WriteActorTrace {
               new Play(1, "Tombstone", 300, RIGHT_LANE_X, 23000)),
           2400);
 
-  static final List<Script> SCRIPTS = List.of(MINION_GIANT, FORMS);
+  /** Side 0: the Ronin, and the Goblins in a hero slot. */
+  private static final List<String> RANDOM_DECK_0 =
+      List.of("Ronin", "Goblins", "Skeletons", "IceSpirits", "Knight", "Archer", "Arrows", "Fireball");
+
+  private static final int[] RANDOM_SLOTS_0 = {0, MatchSide.HERO_SLOT, 0, 0, 0, 0, 0, 0};
+
+  private static final List<String> RANDOM_DECK_1 =
+      List.of("Knight", "Archer", "Skeletons", "IceSpirits", "Musketeer", "Arrows", "Zap", "Fireball");
+
+  static final Script RANDOM =
+      new Script(
+          "3d-random.json",
+          RANDOM_DECK_0,
+          RANDOM_SLOTS_0,
+          RANDOM_DECK_1,
+          new int[RANDOM_DECK_1.size()],
+          List.of(
+              new Play(0, "Ronin", 0, LEFT_LANE_X, 9000),
+              new Play(0, "Goblins", 0, RIGHT_LANE_X, 9000),
+              new Play(1, "Knight", 300, LEFT_LANE_X, 22000)),
+          2000);
+
+  static final List<Script> SCRIPTS = List.of(MINION_GIANT, FORMS, RANDOM);
 
   private static final String ARENA = "Arena1";
 
