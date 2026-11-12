@@ -120,8 +120,9 @@ FRAME_TOLERANCE = 1e-4
 FACE_MIN_SPAN = 0.01
 FACE_TOLERANCE_DEGREES = 1.0
 CONVERTER_TIMEOUT = 300
-# The one material blendMode drawn, as opaque: every material of the baked actors has it. What the
-# number means is not read (docs/parity/README.md, 3d-shading), so a material with another is refused.
+# The one material blendMode drawn: every material of the baked actors has it. It is "opaque" in
+# client 16.402.20's blend modes (docs/findings/3d-more-actors.md, "Several meshes"); a material with
+# another is refused.
 DRAWN_BLEND_MODE = 4
 
 # A .rmat is a FlatBuffer with no schema in the package; its fields were read from all 1,900 of them
@@ -129,6 +130,8 @@ DRAWN_BLEND_MODE = 4
 # the variables, the shader (only the last .rmat of a chain names one), and field 6, believed to be
 # the blend mode: 5 or 6 on 1,691 of the 1,695 vfx materials, and on 9 of the 186 uber_pbr ones,
 # which are glass, bubbles, masks and an "invisible" material; 177 uber_pbr materials leave it unset.
+# Its values fit the client's blend modes (5 alpha, 6 additive_alpha, unset the default, 4 opaque),
+# but the client's .rmat parser was not found, so it stays a fail-closed guard.
 # Each variable is a table of its name, a type byte and a value table; a texture's value table holds
 # its path, empty where a base material only declares the slot.
 RMAT_PARENT = 1
@@ -257,20 +260,23 @@ def resolve_rmat(path, read):
 
 def check_override(resolved):
     """Refuses a resolved override that would not be drawn as the game draws it: a shader but
-    uber_pbr, a stated field 6 (believed the blend mode; an opaque hero material never states it), or
-    no diffuse texture. With no diffuse of its own, the drawn texture would depend on whether an
-    override replaces the model's embedded material or is laid over it, which is not read."""
+    uber_pbr, or a stated field 6 (believed the blend mode; an opaque hero material never states
+    it). An uber_pbr override is laid over the mesh's embedded material (overlay_textures)."""
     source = resolved["chain"][0]
     if resolved["shader"] != DRAWN_SHADER:
         raise Refused("the material override %s resolves to shader %s" % (source, resolved["shader"]))
     if resolved["blends"]:
         raise Refused("the material override %s states field 6 (believed the blend mode) %s" % (source, resolved["blends"]))
-    if not resolved["textures"].get("diffuseTex"):
-        named = ", ".join(sorted(slot for slot, path in resolved["textures"].items() if path)) or "no texture"
-        raise Refused(
-            "the material override %s sets no diffuse texture of its own (%s): whether an override replaces "
-            "the embedded material or is laid over it is not read" % (source, named)
-        )
+
+
+def overlay_textures(resolved, embedded):
+    """The texture slots of an uber_pbr override laid over the mesh's embedded material, as client
+    16.402.20 does (docs/findings/3d-more-actors.md, "Material overrides"): each slot the override's
+    chain gives a path keeps it, and each it leaves empty or does not declare takes the embedded
+    material's. embedded is the embedded material's SC_shader texture slots."""
+    slots = {slot: path for slot, path in embedded.items() if path}
+    slots.update({slot: path for slot, path in resolved["textures"].items() if path})
+    return dict(sorted(slots.items()))
 
 
 def rounded(value):
@@ -424,7 +430,7 @@ def state_fields(name, state):
     markers, unbaked, hides = {}, [], []
     for event in state.get("Events", []):
         if event["Event"] == "HideMesh":
-            hides.extend(hide_events(name, event))
+            hides.extend(hide_events(name, event, state.get("StartFrame", 0)))
         elif event["Event"] == "Marker" and "Frame" in event:
             markers[event["Name"]] = event["Frame"]
         elif event["Event"] == "Marker":
@@ -438,41 +444,60 @@ def state_fields(name, state):
         "transOutS": rounded(state.get("TransOutTime", 0)),
         "baseSpeed": rounded(state.get("BaseSpeed", 1)),
         "markers": dict(sorted(markers.items())),
-        "hides": sorted(hides, key=lambda h: (h["part"], h["from"], h["to"])),
+        "hides": sorted(hides, key=lambda h: (h["part"], h["from"], h["to"] is None, h["to"] or 0)),
         "unbakedEvents": sorted(set(unbaked)),
     }
 
 
-def hide_events(state, event):
-    """A `HideMesh` event as one hide a geometry: the part it names, hidden from the clip's frame
-    `Frame` up to, not including, `EndFrame` (docs/findings/3d-more-actors.md, "Hidden meshes").
+def hide_events(state, event, start_frame=0):
+    """A `HideMesh` event as one hide of each geometry it names: the part, hidden on the clip's
+    frames `from` up to, not including, `to` (docs/findings/3d-more-actors.md, "Hidden meshes").
 
-    The event's fields are the game's data; what the client does with them is not read yet (its
-    16.402.20 code does read them: issue #87). So only an event that says both of its
-    frames is baked: one with no `Frame` or no `EndFrame` (the hero Balloon's skeleton's `Deploy`, the
-    Dark Prince's `_NoShield` states) is refused, as is one whose `HideMesh` is not true."""
+    The client's rule, read in 16.402.20 (so approximated for 16.635): the event hides its parts
+    when the clip's frame reaches `Frame` (0 where the data leaves it out), and shows them again when
+    it reaches `EndFrame`, which counts only with `HasEndFrame`. A part still hidden when the actor
+    changes state is shown again then, but not when the same state is entered again. So an event
+    with an end frame hides from `Frame` to `EndFrame`; one without, at the clip's first frame, hides
+    for the whole state (`to` None, filled by check_hides with the clip's frame count), as on the
+    hero Balloon's skeleton's `Deploy`. One without an end frame that hides later in the clip (the
+    hero Elite Archer's attacks) stays hidden into the state's next entry, which a hide by the
+    clip's frames cannot say, so it is refused, as is an event whose `HideMesh` is not true (it
+    shows its parts) or that names no geometry."""
+    names = event.get("GeometryNames") or []
     if event.get("HideMesh") is not True:
         raise Refused("ASM state %s has a HideMesh event that does not hide" % state)
-    if "Frame" not in event or not event.get("HasEndFrame") or "EndFrame" not in event:
-        raise Refused("ASM state %s hides %s with no Frame or EndFrame" % (state, event.get("GeometryNames")))
-    start, end = event["Frame"], event["EndFrame"]
-    if start != int(start) or end != int(end) or not 0 <= start < end:
-        raise Refused("ASM state %s hides %s over frames %s to %s" % (state, event.get("GeometryNames"), start, end))
-    names = event.get("GeometryNames") or []
     if not names:
         raise Refused("ASM state %s has a HideMesh event that names no geometry" % state)
-    return [{"part": name, "from": int(start), "to": int(end)} for name in names]
+    start = event.get("Frame", 0)
+    if start != int(start) or start < 0:
+        raise Refused("ASM state %s hides %s from frame %s" % (state, names, start))
+    if event.get("HasEndFrame"):
+        end = event.get("EndFrame", 0)
+        if end != int(end) or not start < end:
+            raise Refused("ASM state %s hides %s over frames %s to %s" % (state, names, start, end))
+        end = int(end)
+    elif start == start_frame:
+        end = None
+    else:
+        raise Refused("ASM state %s hides %s from frame %s until the state changes, with no EndFrame" % (state, names, start))
+    return [{"part": name, "from": int(start) if end is not None else 0, "to": end} for name in names]
 
 
 def check_hides(states, model, clips):
-    """Each hide names exactly one of the model's parts, and ends within its state's clip."""
+    """Each hide names exactly one of the model's parts, and ends within its state's clip. A hide
+    for the whole state (`to` None, hide_events) is given the clip's frame count as its end."""
     names = [part["name"] for part in model["mesh"]["parts"]]
     for name, state in sorted(states.items()):
         for hide in state["hides"]:
             if names.count(hide["part"]) != 1:
                 raise Refused("ASM state %s hides %s, which is %d of the model's parts" % (name, hide["part"], names.count(hide["part"])))
-            if hide["to"] > clips[state["clip"]]["frames"]:
-                raise Refused("ASM state %s hides %s until frame %d of a clip of %d" % (name, hide["part"], hide["to"], clips[state["clip"]]["frames"]))
+            if "clip" not in state:
+                raise Refused("ASM state %s hides %s with no clip of its own" % (name, hide["part"]))
+            frames = clips[state["clip"]]["frames"]
+            if hide["to"] is None:
+                hide["to"] = frames
+            if hide["to"] > frames:
+                raise Refused("ASM state %s hides %s until frame %d of a clip of %d" % (name, hide["part"], hide["to"], frames))
 
 
 def attack_sequence(row, states, remap):
@@ -618,7 +643,8 @@ def read_model(gltf, binary, overrides=()):
 
     overrides are the prefab's material overrides (geometry_overrides), each with its resolved .rmat
     as "resolved". An override's GeomIndex is a mesh index, and its Name must be that mesh's node's,
-    or it is refused. Its mesh's part is drawn with the override instead of the embedded material."""
+    or it is refused. Its mesh's part is drawn with the override laid over the embedded material,
+    so a part's material is the pair of the two (keyed "embedded" in the material)."""
     mesh_nodes = sorted((node["mesh"], node) for node in gltf["nodes"] if "mesh" in node)
     if len(gltf.get("skins", [])) != 1 or not mesh_nodes:
         raise Refused("one skin and at least one mesh are expected")
@@ -668,16 +694,18 @@ def read_model(gltf, binary, overrides=()):
     weights = accessor(gltf, binary, attributes["WEIGHTS_0"])
     indices, parts, used, materials = [], [], [], []
     for name, primitive, override in primitives:
+        embedded_index = primitive.get("material", 0)
+        embedded = gltf.get("materials", [{}] * (embedded_index + 1))[embedded_index]
         if override is None:
-            key = ("embedded", primitive.get("material", 0))
+            key = ("embedded", embedded_index)
         else:
-            key = ("override", override["material"])
+            key = ("override", override["material"], embedded_index)
         if key not in used:
             used.append(key)
             if override is None:
-                materials.append(gltf.get("materials", [{}] * (key[1] + 1))[key[1]])
+                materials.append(embedded)
             else:
-                materials.append({"name": override["material"].rsplit("/", 1)[-1], "override": override})
+                materials.append({"name": override["material"].rsplit("/", 1)[-1], "override": override, "embedded": embedded})
         part = [int(i[0]) for i in accessor(gltf, binary, primitive["indices"])]
         parts.append({"name": name, "first": len(indices), "count": len(part), "material": used.index(key)})
         indices.extend(part)
@@ -1039,8 +1067,11 @@ def bake_actor(context, name, gaps):
                 raise Refused("%s's material %s has blendMode %s" % (name, material.get("name"), shader.get("blendMode")))
             shader_name = shader.get("shader")
         else:
-            # check_override has refused any other shader, a stated field 6 and no diffuse.
-            slots = {slot: path for slot, path in override["resolved"]["textures"].items() if path}
+            # check_override has refused any other shader and a stated field 6.
+            embedded = material["embedded"].get("extensions", {}).get("SC_shader", {}).get("variables", {}).get("textures", {})
+            slots = overlay_textures(override["resolved"], embedded)
+            if "diffuseTex" not in slots:
+                raise Refused("%s's material override %s and its embedded material give no diffuse texture" % (name, material.get("name")))
             shader_name = override["resolved"]["shader"]
         image, srgb = decode_ktx2(read("assets/" + slots["diffuseTex"].split("#")[0]))
         texture = {
