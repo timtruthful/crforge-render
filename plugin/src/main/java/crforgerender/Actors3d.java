@@ -30,6 +30,14 @@ final class Actors3d {
     /** The trace-seeded stream a {@code Random} state draws from (W-13), apart from the battle's. */
     SplittableRandom random;
 
+    /**
+     * The step of the row's attack sequence whose state an attack shows: 0 when the actor is made
+     * (where the client first sets it is not read), then the battle's step from the tick its clip
+     * starts its wind-up (docs/findings/3d-more-actors.md, "Attack sequences"). Kept across
+     * states, as the client keeps it.
+     */
+    int shownStep;
+
     /** The last heading the battle told, in the arena: x along the width, y towards side 1. */
     int headingX;
 
@@ -85,6 +93,11 @@ final class Actors3d {
         track.stateTick = frame.tick();
         track.draws.clear();
       }
+      int step = entity.attack().sequenceIndex();
+      if (step != track.shownStep
+          && switchesStep(actor, step, Scene.Units.action(entity), frame.tick() - track.stateTick)) {
+        track.shownStep = step;
+      }
       if (entity.headingX() != 0 || entity.headingY() != 0) {
         track.headingX = entity.headingX();
         track.headingY = entity.headingY();
@@ -111,6 +124,46 @@ final class Actors3d {
         };
     String name = actor.remap.get(slot);
     return name != null && actor.states.containsKey(name) ? name : actor.defaultState;
+  }
+
+  /**
+   * Whether an attack shows the battle's sequence step {@code step} from this tick on, by the
+   * client's rule (read in client 16.402.20, so approximated; docs/findings/3d-more-actors.md,
+   * "Attack sequences"): while attacking, the step whose clip shows stays until the battle's step
+   * differs and that step's clip, timed on the attack timer within its cycle as a first attack is,
+   * would show a frame past 0, which is once its wind-up has begun. Until then the step before goes
+   * on, through its follow-through. The timer is the derived one every attack frame uses ({@link
+   * Scene.Units#attackTimerMs}).
+   */
+  static boolean switchesStep(Actor3d actor, int step, String token, int ticksInState) {
+    if (actor.attackSequence.isEmpty()
+        || !token.equals("attack1")
+        || actor.hitSpeedMs <= 0
+        || step < 0
+        || step >= actor.attackSequence.size()) {
+      return false;
+    }
+    Actor3d.State state = actor.states.get(actor.sequenceState(step));
+    Actor3d.Clip clip = actor.clips.get(state.clip());
+    int timer = Scene.Units.attackTimerMs(actor.loadTimeMs, ticksInState);
+    return ClipClock.attackFrame(
+            timer % actor.hitSpeedMs,
+            actor.hitSpeedMs,
+            clip.frames() * 1000 / clip.fps(),
+            clip.frames(),
+            state.markers().get("action_frame"))
+        > 0;
+  }
+
+  /**
+   * The ASM state an actor shows in a battle state: an attack of a row drawn by its attack sequence
+   * shows the state of the step shown ({@link #switchesStep}); any other, the battle state's own.
+   */
+  static String shownState(Actor3d actor, String state, String token, int shownStep) {
+    if (actor.attackSequence.isEmpty() || !token.equals("attack1")) {
+      return state;
+    }
+    return actor.sequenceState(shownStep);
   }
 
   /** A clip state and its frame, as a tick shows an ASM state. */
@@ -213,8 +266,15 @@ final class Actors3d {
       return null;
     }
     Actor3d actor = actors.get(entity.name());
+    String token = Scene.Units.action(entity);
     Shown shown =
-        shown(actor, track.state, Scene.Units.action(entity), tick - track.stateTick, track.draws, track.random);
+        shown(
+            actor,
+            shownState(actor, track.state, token, track.shownStep),
+            token,
+            tick - track.stateTick,
+            track.draws,
+            track.random);
     Actor3d.State state = shown.state();
     int frame = shown.frame();
     // The view turns the arena half round for side 1 at the bottom.

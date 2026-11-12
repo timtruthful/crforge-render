@@ -57,8 +57,9 @@ from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sh
 
 # The actors this bake draws: the first (docs/findings/3d-first-actor.md), then the forms that need
 # nothing more than several meshes on one skin and the rest-pose face rule, then the forms whose attack
-# is a Random state (docs/findings/3d-more-actors.md). Every other 3D form is refused by a gate here or
-# is left out for a reason that page lists.
+# is a Random state, then the forms whose attacks follow their row's attack sequence
+# (docs/findings/3d-more-actors.md). Every other 3D form is refused by a gate here or is left out for a
+# reason that page lists.
 ACTORS = (
     "MinionGiant",
     "ElectroGiant_EV1",
@@ -70,12 +71,23 @@ ACTORS = (
     "GoblinHero",
     "GoblinHero_Base",
     "Goblin_dummy",
+    "Giant_EV1",
+    "BerserkerHero",
+    "BerserkerHero_BearForm",
+    "BowlerHero",
 )
 
 GLOBALS = "assets/csv_client/client_globals.csv"
 SCDB = "assets/assets.scdb"
 ENV_GLOBAL = "VANILLA_3D_ACTOR_ENV"
 REMAP_GLOBAL = "VANILLA_3D_ACTOR_ANIMATION_REMAPPING"
+
+# An attacking unit's AnimState slot by its row's attack sequence (docs/findings/3d-more-actors.md,
+# "Attack sequences", read in client 16.402.20): the entry of AttackSequence at the battle's sequence
+# index picks slot 5 + entry when it is 1 to 3 (Attack2 to Attack4), and the attack's own slot 2
+# otherwise.
+ATTACK_SLOT = 2
+SEQUENCE_SLOTS = {1: 6, 2: 7, 3: 8}
 
 # Prefab components, by the objectType the census in docs/provenance/3d-pipeline.md read.
 MODEL_COMPONENT = 5001
@@ -461,6 +473,35 @@ def check_hides(states, model, clips):
                 raise Refused("ASM state %s hides %s, which is %d of the model's parts" % (name, hide["part"], names.count(hide["part"])))
             if hide["to"] > clips[state["clip"]]["frames"]:
                 raise Refused("ASM state %s hides %s until frame %d of a clip of %d" % (name, hide["part"], hide["to"], clips[state["clip"]]["frames"]))
+
+
+def attack_sequence(row, states, remap):
+    """The row's AttackSequence when the client picks the attack's ASM state by it, or None.
+
+    The client does so only for a row with more than one entry, an `AttackStateCount` under 2 and an
+    animation at slot 6 or 7 (docs/findings/3d-more-actors.md, "Attack sequences"). A row the client
+    times by `AttackStateCount`, or that sets `ResetHitTimerWhenNoTarget` (another branch of the
+    switch, not read in full), is refused rather than drawn by the wrong rule; so is a step whose
+    state is not baked, is a `Random`, or has no `action_frame` to time its switch by."""
+    order = row.get("AttackSequence") or []
+    if not isinstance(order, list) or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in order):
+        raise Refused("AttackSequence is not a list of entries: %r" % (order,))
+    if len(order) < 2 or (remap.get("6") not in states and remap.get("7") not in states):
+        return None
+    if number(row, "AttackStateCount") >= 2:
+        raise Refused("the attack states follow AttackStateCount, which is not drawn")
+    if row.get("ResetHitTimerWhenNoTarget"):
+        raise Refused("ResetHitTimerWhenNoTarget changes the attack sequence's switch, which is not drawn")
+    for entry in order:
+        name = remap.get(str(SEQUENCE_SLOTS.get(entry, ATTACK_SLOT)))
+        state = states.get(name)
+        if state is None:
+            raise Refused("attack sequence entry %d's ASM state %s is not baked" % (entry, name))
+        if "random" in state:
+            raise Refused("attack sequence entry %d's ASM state %s is a Random" % (entry, name))
+        if state["markers"].get("action_frame", 0) <= 0:
+            raise Refused("attack sequence entry %d's ASM state %s has no action_frame" % (entry, name))
+    return list(order)
 
 
 def remap_table(remapping):
@@ -1022,19 +1063,25 @@ def bake_actor(context, name, gaps):
     check_hides(states, model, clips)
     forward, pairs = face_direction(model)
     reach, low, high = skinned_bounds(model, list(clips.values()))
+    remap = remap_table(remapping)
+    row_fields = {
+        "prefab": prefab_path,
+        "flyingHeight": int(number(row, "FlyingHeight")),
+        "hitSpeedMs": int(number(row, "HitSpeed")),
+        "loadTimeMs": int(number(row, "LoadTime")),
+        "deployTimeMs": int(number(row, "DeployTime")),
+    }
+    sequence = attack_sequence(row, states, remap)
+    if sequence is not None:
+        # Written only for a row the client draws by its sequence, so the other actors' bytes stay.
+        row_fields["attackSequence"] = sequence
     actor = {
         "name": name,
-        "row": {
-            "prefab": prefab_path,
-            "flyingHeight": int(number(row, "FlyingHeight")),
-            "hitSpeedMs": int(number(row, "HitSpeed")),
-            "loadTimeMs": int(number(row, "LoadTime")),
-            "deployTimeMs": int(number(row, "DeployTime")),
-        },
+        "row": row_fields,
         "prefab": part,
         "textures": textures,
         "asm": {"default": asm["DefaultState"], "states": states},
-        "remap": remap_table(remapping),
+        "remap": remap,
         "clips": {path: clips[path] for path in sorted(clips)},
         "face": {"from": "rest-pose L_ and R_ joints", "pairs": pairs, "forward": forward},
         "bounds": {"reach": rounded(reach), "low": rounded(low), "high": rounded(high)},

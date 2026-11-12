@@ -47,7 +47,7 @@ An observer can reach much of Missing-E today by calling getters on the live ent
 | | Tick `SpawnEffect` fires; deploy clip choice | Missing-C | No row or code found that says so | Unknown |
 | **Attack wind-up** | First attack begins | Derivable | State becomes attacking | Believed |
 | | Each later attack cycle begins | Missing-E | Hook at `core:pathfinding/target/TargetingVisit.java:602-604` emits no event; no hook named for it in `WorldObserver.java` | Known |
-| | Attack timer, load timer, start delay, sequence index, burst, special load | Missing-E | Fields at `core:pathfinding/target/TargetingState.java:109-231` (class-level `@Getter` `:28`); `EntityView.java:66-104` has none | Known |
+| | Attack timer, load timer, start delay, sequence index, burst, special load | Missing-E | Fields at `core:pathfinding/target/TargetingState.java:109-231` (class-level `@Getter` `:28`); `EntityView.java:66-104` has none. Since exposed, but for burst and special load: `EntityFrame.attack()` (fork `02f70e6e`) | Known |
 | | Clip choice and clip frame | Missing-C | See [attack clips](#attack-clips-do-not-follow-from-state-alone) | Unknown |
 | **Attack release** | Projectile launched | Available | `projectileLaunched`; launch path `core:pathfinding/target/HitApplication.java:199` | Known |
 | | Direct strike, keyed by attacker | Missing-E | `hitSink` at `TargetingVisit.java:690,729` emits nothing; see [direct hits](#direct-hits-carry-no-attacker) | Known |

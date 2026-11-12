@@ -16,6 +16,7 @@ from bake_3d import (
     Refused,
     accessor,
     asm_states,
+    attack_sequence,
     check_hides,
     check_override,
     environment,
@@ -561,6 +562,48 @@ class Scenes(unittest.TestCase):
     def test_a_light_that_points_up_is_refused(self):
         with self.assertRaises(Refused):
             environment(self.env(light_rot=(60, 0, 0)))
+
+
+class AttackSequences(unittest.TestCase):
+    REMAP = {"0": "Walk", "1": "Idle", "2": "Attack", "6": "Attack2", "7": "Attack3", "8": "Attack4"}
+
+    def states(self, *names, frame=13):
+        return {name: {"clip": "c/" + name, "markers": {"action_frame": frame}} for name in names}
+
+    def test_a_row_drawn_by_its_sequence_keeps_its_entries_in_order(self):
+        row = {"AttackSequence": [0, 1, 2, 3]}
+        states = self.states("Attack", "Attack2", "Attack3", "Attack4")
+        self.assertEqual(attack_sequence(row, states, self.REMAP), [0, 1, 2, 3])
+
+    def test_no_sequence_one_entry_or_no_slot_6_or_7_state_is_not_drawn_by_it(self):
+        states = self.states("Attack", "Attack2")
+        self.assertIsNone(attack_sequence({}, states, self.REMAP))
+        self.assertIsNone(attack_sequence({"AttackSequence": [1]}, states, self.REMAP))
+        self.assertIsNone(attack_sequence({"AttackSequence": [0, 3]}, self.states("Attack", "Attack4"), self.REMAP))
+
+    def test_an_entry_past_3_picks_the_attacks_own_slot(self):
+        states = self.states("Attack", "Attack2")
+        self.assertEqual(attack_sequence({"AttackSequence": [1, 4]}, states, self.REMAP), [1, 4])
+
+    def test_a_step_whose_state_is_missing_random_or_untimed_is_refused(self):
+        row = {"AttackSequence": [0, 1, 2]}
+        missing = self.states("Attack", "Attack2")
+        random = dict(self.states("Attack", "Attack2"), Attack3={"random": ["Attack"], "markers": {}})
+        untimed = dict(self.states("Attack", "Attack2"), **self.states("Attack3", frame=0))
+        for states in (missing, random, untimed):
+            with self.assertRaises(Refused):
+                attack_sequence(row, states, self.REMAP)
+
+    def test_a_row_timed_by_attack_state_count_or_resetting_its_timer_is_refused(self):
+        states = self.states("Attack", "Attack2")
+        for extra in ({"AttackStateCount": 2}, {"ResetHitTimerWhenNoTarget": True}):
+            with self.assertRaises(Refused):
+                attack_sequence(dict({"AttackSequence": [0, 1]}, **extra), states, self.REMAP)
+
+    def test_a_sequence_that_is_not_a_list_of_entries_is_refused(self):
+        for order in ([0, -1], [0, "1"], [True, 1], "0,1"):
+            with self.assertRaises(Refused):
+                attack_sequence({"AttackSequence": order}, self.states("Attack", "Attack2"), self.REMAP)
 
 
 if __name__ == "__main__":

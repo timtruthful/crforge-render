@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.util.List;
 import java.util.Map;
+import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
@@ -397,5 +398,120 @@ class Actor3dTest {
       }
     }
     assertThat(first.toString()).isEqualTo(second.toString());
+  }
+
+  /** ACTOR's row, as its text block reads once its indentation is stripped. */
+  private static final String ROW =
+      "\"row\":{\"prefab\":\"p\",\"flyingHeight\":3000,\"hitSpeedMs\":1700,\"loadTimeMs\":900,\"deployTimeMs\":1000}";
+
+  /** ACTOR's remapping. */
+  private static final String REMAP = "\"remap\":{\"0\":\"Walk\",\"1\":\"Idle\",\"2\":\"Attack\",\"5\":\"Deploy\"}";
+
+  /**
+   * ACTOR with an attack sequence of two steps: step 0 is entry 0, the attack's own slot 2, and step
+   * 1 is entry 1, slot 6, {@code Attack2}: the attack clip again, with its action_frame at 7, so its
+   * wind-up is shorter than {@code Attack}'s.
+   */
+  private static Actor3d sequenceActor(String sequence, String attack2Markers) {
+    assertThat(ACTOR).contains(ROW).contains(REMAP).contains(CLIP_ATTACK);
+    return Actor3d.parse(
+        ACTOR.replace(ROW, ROW.replace("}", ",\"attackSequence\":" + sequence + "}"))
+            .replace(REMAP, REMAP.replace("}", ",\"6\":\"Attack2\"}"))
+            .replace(
+                CLIP_ATTACK,
+                CLIP_ATTACK
+                    + ",\"Attack2\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":"
+                    + attack2Markers
+                    + ",\"hides\":[]}"));
+  }
+
+  private static Actor3d sequenceActor() {
+    return sequenceActor("[0,1]", "{\"action_frame\":7}");
+  }
+
+  /** A Giantling whose battle is at a step of its attack sequence. */
+  private static EntityFrame giantling(int id, EntityState state, int step) {
+    return new EntityFrame(
+        id, EntityKind.TROOP, 0, "Giantling", 3000, 9000, 750, 50, 100, 0, 0, true, false, state, false, false,
+        false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3, new AttackFrame(0, 0, 0, 1700, 900, step));
+  }
+
+  @Test
+  void anEntryPicksSlot5PlusItselfFrom1To3AndTheAttacksOwnSlotOtherwise() {
+    assertThat(Actor3d.sequenceSlot(0)).isEqualTo(2);
+    assertThat(Actor3d.sequenceSlot(1)).isEqualTo(6);
+    assertThat(Actor3d.sequenceSlot(2)).isEqualTo(7);
+    assertThat(Actor3d.sequenceSlot(3)).isEqualTo(8);
+    assertThat(Actor3d.sequenceSlot(4)).isEqualTo(2);
+    Actor3d actor = sequenceActor();
+    assertThat(actor.attackSequence).containsExactly(0, 1);
+    assertThat(actor.sequenceState(0)).isEqualTo("Attack");
+    assertThat(actor.sequenceState(1)).isEqualTo("Attack2");
+    assertThat(actor().attackSequence).isEmpty();
+  }
+
+  @Test
+  void aSequenceWithOneEntryOrAStepWithNoTimedClipStateIsRefused() {
+    for (Runnable parse :
+        List.<Runnable>of(
+            () -> sequenceActor("[1]", "{\"action_frame\":7}"),
+            () -> sequenceActor("[0,2]", "{\"action_frame\":7}"),
+            () -> sequenceActor("[0,-1]", "{\"action_frame\":7}"),
+            () -> sequenceActor("[0,1]", "{}"))) {
+      assertThatThrownBy(parse::run).isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
+  @Test
+  void theBattlesStepShowsOnceItsClipWindsUpAndTheStepBeforeGoesOnUntilThen() {
+    Actor3d actor = sequenceActor();
+    // Attack2's lead is min(1700, 1066) * 7 / 32 = 233 ms, from 1467: its frame is still 0 at a timer
+    // of 900 + 12 * 50 = 1500 and 2 at 1550, 12 ticks into the attack. Attack's lead, 433 ms, began
+    // at 1267, so the step before has been winding up since.
+    assertThat(Actors3d.switchesStep(actor, 1, "attack1", 11)).isFalse();
+    assertThat(Actors3d.switchesStep(actor, 1, "attack1", 12)).isTrue();
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor));
+    for (int tick = 100; tick <= 112; tick++) {
+      EntityFrame attacking = giantling(7, EntityState.ATTACKING, 1);
+      actors.tick(tick(tick, attacking));
+      Scene.Actor shown = actors.scene(attacking, tick, 0, 0, 0);
+      if (tick < 112) {
+        assertThat(shown.state()).isEqualTo("Attack");
+        assertThat(shown.frame()).isEqualTo(Actors3d.frame(actor, actor.states.get("Attack"), "attack1", tick - 100));
+      } else {
+        assertThat(shown.state()).isEqualTo("Attack2");
+        assertThat(shown.frame()).isEqualTo(2);
+      }
+    }
+  }
+
+  @Test
+  void theStepShownStaysThroughOtherStatesAndAStepNotInTheSequence() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", sequenceActor()));
+    for (int tick = 100; tick <= 120; tick++) {
+      actors.tick(tick(tick, giantling(7, EntityState.ATTACKING, 1)));
+    }
+    // Walking does not move it; nor does a step past the sequence or none.
+    EntityFrame walking = giantling(7, EntityState.MOVING, 0);
+    for (int tick = 121; tick <= 140; tick++) {
+      actors.tick(tick(tick, walking));
+    }
+    assertThat(actors.scene(walking, 140, 0, 0, 0).state()).isEqualTo("Walk");
+    for (int step : new int[] {AttackFrame.NO_SEQUENCE_STEP, 2}) {
+      EntityFrame attacking = giantling(7, EntityState.ATTACKING, step);
+      actors.tick(tick(141, attacking));
+      actors.tick(tick(170, attacking));
+      assertThat(actors.scene(attacking, 170, 0, 0, 0).state()).isEqualTo("Attack2");
+    }
+  }
+
+  @Test
+  void anActorNotDrawnByASequenceShowsItsAttackWhateverTheStep() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor()));
+    for (int tick = 100; tick <= 130; tick++) {
+      EntityFrame attacking = giantling(7, EntityState.ATTACKING, 1);
+      actors.tick(tick(tick, attacking));
+      assertThat(actors.scene(attacking, tick, 0, 0, 0).state()).isEqualTo("Attack");
+    }
   }
 }

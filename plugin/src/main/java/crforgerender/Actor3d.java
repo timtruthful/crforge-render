@@ -74,6 +74,13 @@ final class Actor3d {
 
   final int deployTimeMs;
 
+  /**
+   * The row's {@code AttackSequence}, when the client picks the attack's ASM state by it: the
+   * entry at the battle's sequence index names the state, through {@link #sequenceSlot}. Empty for
+   * a row it does not (docs/findings/3d-more-actors.md, "Attack sequences").
+   */
+  final List<Integer> attackSequence;
+
   /** The prefab's model node: its place and scale under the prefab's root. */
   final float[] modelPos;
 
@@ -146,6 +153,14 @@ final class Actor3d {
     hitSpeedMs = row.getInt("hitSpeedMs");
     loadTimeMs = row.getInt("loadTimeMs");
     deployTimeMs = row.getInt("deployTimeMs");
+    JsonValue sequence = row.get("attackSequence");
+    List<Integer> sequenceList = new ArrayList<>();
+    if (sequence != null) {
+      for (int entry : sequence.asIntArray()) {
+        sequenceList.add(entry);
+      }
+    }
+    attackSequence = List.copyOf(sequenceList);
     JsonValue prefab = root.get("prefab");
     modelPos = prefab.get("pos").asFloatArray();
     modelScale = prefab.get("scl").asFloatArray();
@@ -306,6 +321,38 @@ final class Actor3d {
     if (!states.containsKey(defaultState)) {
       throw new IllegalArgumentException(name + "'s default state is not baked");
     }
+    if (attackSequence.size() == 1) {
+      throw new IllegalArgumentException(name + "'s attack sequence has one entry");
+    }
+    for (int step = 0; step < attackSequence.size(); step++) {
+      if (attackSequence.get(step) < 0) {
+        throw new IllegalArgumentException(name + "'s attack sequence has a negative entry");
+      }
+      String named = sequenceState(step);
+      State state = named == null ? null : states.get(named);
+      if (state == null || state.isRandom()) {
+        throw new IllegalArgumentException(
+            name + "'s attack sequence step " + step + " names no baked clip state: " + named);
+      }
+      Integer label = state.markers().get("action_frame");
+      if (label == null || label <= 0) {
+        throw new IllegalArgumentException(name + "'s attack sequence state " + state.name() + " has no action_frame");
+      }
+    }
+  }
+
+  /**
+   * The AnimState slot an attack sequence entry picks, by the client's rule (read in client
+   * 16.402.20, so approximated): 5 + the entry for entries 1 to 3, which the remapping takes to
+   * {@code Attack2} to {@code Attack4}, and otherwise the attack's own slot 2.
+   */
+  static int sequenceSlot(int entry) {
+    return entry >= 1 && entry <= 3 ? entry + 5 : 2;
+  }
+
+  /** The ASM state of a step of {@link #attackSequence}, through the remapping; null if it names none. */
+  String sequenceState(int step) {
+    return remap.get(sequenceSlot(attackSequence.get(step)));
   }
 
   static Actor3d parse(String json) {
