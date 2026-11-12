@@ -124,7 +124,7 @@ python3 -I tools/migration/rehearse.py --xapk "$CRFORGE_XAPK" --python "$CRFORGE
   || finding staging-bake-outputs tools/migration/outputs.json "rehearse: a bake refused, or its output moved with its scripts, lock and modules unchanged (see the gate log and $out/rehearse/<bake>.log)"
 rm -rf "$out/rehearse/work"
 
-for gate in renderSlice:traces/archer-duel.json renderBattle:traces/roster-battle.json rosterSweep:traces/sweep renderActor:traces/minion-giant.json renderForms3d:traces/3d-forms.json; do
+for gate in renderSlice:traces/archer-duel.json renderBattle:traces/roster-battle.json rosterSweep:traces/sweep renderActor:traces/minion-giant.json renderForms3d:traces/3d-forms.json renderRandom3d:traces/3d-random.json; do
   task=${gate%%:*} trace=${gate#*:}
   name=$(basename "${trace%.json}")
   run "staging-$name-$task-update" "$trace" "$task: regenerating the scene hash of $trace failed" ":harness:$task" -Pcrforge.renderOut="$out/$task" -Pcrforge.updateGolden

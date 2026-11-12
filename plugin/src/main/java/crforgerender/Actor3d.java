@@ -40,8 +40,14 @@ final class Actor3d {
    */
   record Hide(String part, int from, int to) {}
 
-  /** An ASM state: its clip, whether it loops, its markers' frames, and the parts it hides. */
-  record State(String name, String clip, boolean loop, Map<String, Integer> markers, List<Hide> hides) {
+  /**
+   * An ASM state: its clip, whether it loops, its markers' frames, and the parts it hides. A {@code
+   * Random} state has no clip of its own; it names the clip states it draws one of, by the client's
+   * odds, a repeated one counting each time (docs/findings/3d-more-actors.md, "Random, Selector and
+   * Sequence states").
+   */
+  record State(
+      String name, String clip, boolean loop, Map<String, Integer> markers, List<Hide> hides, List<String> random) {
 
     /** Whether a part shows at a frame of this state's clip. */
     boolean shows(Part part, int frame) {
@@ -51,6 +57,10 @@ final class Actor3d {
         }
       }
       return true;
+    }
+
+    boolean isRandom() {
+      return !random.isEmpty();
     }
   }
 
@@ -215,6 +225,19 @@ final class Actor3d {
       for (JsonValue marker : state.get("markers")) {
         markers.put(marker.name, marker.asInt());
       }
+      JsonValue random = state.get("random");
+      if (random != null) {
+        stateMap.put(
+            state.name,
+            new State(
+                state.name,
+                null,
+                state.getBoolean("loop"),
+                Map.copyOf(markers),
+                List.of(),
+                List.of(random.asStringArray())));
+        continue;
+      }
       String clip = state.getString("clip");
       if (!clips.containsKey(clip)) {
         throw new IllegalArgumentException("state " + state.name + " names a clip not baked: " + clip);
@@ -233,7 +256,17 @@ final class Actor3d {
       }
       stateMap.put(
           state.name,
-          new State(state.name, clip, state.getBoolean("loop"), Map.copyOf(markers), List.copyOf(hides)));
+          new State(state.name, clip, state.getBoolean("loop"), Map.copyOf(markers), List.copyOf(hides), List.of()));
+    }
+    for (State state : stateMap.values()) {
+      if (state.isRandom()) {
+        for (String sub : state.random()) {
+          State drawn = stateMap.get(sub);
+          if (drawn == null || drawn.isRandom()) {
+            throw new IllegalArgumentException("state " + state.name() + " draws " + sub + ", not a baked clip state");
+          }
+        }
+      }
     }
     states = Map.copyOf(stateMap);
     Map<Integer, String> remapMap = new TreeMap<>();

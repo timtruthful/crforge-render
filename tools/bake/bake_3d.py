@@ -56,9 +56,9 @@ from PIL import Image
 from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sha, unpack, write_json
 
 # The actors this bake draws: the first (docs/findings/3d-first-actor.md), then the forms that need
-# nothing more than several meshes on one skin and the rest-pose face rule
-# (docs/findings/3d-more-actors.md). Every other 3D form is refused by a gate here or is left out for
-# a reason that page lists.
+# nothing more than several meshes on one skin and the rest-pose face rule, then the forms whose attack
+# is a Random state (docs/findings/3d-more-actors.md). Every other 3D form is refused by a gate here or
+# is left out for a reason that page lists.
 ACTORS = (
     "MinionGiant",
     "ElectroGiant_EV1",
@@ -66,6 +66,10 @@ ACTORS = (
     "IceWizardHeroFloatingCube",
     "TombstoneHeroSkeleton",
     "ValkyrieHero",
+    "Ronin",
+    "GoblinHero",
+    "GoblinHero_Base",
+    "Goblin_dummy",
 )
 
 GLOBALS = "assets/csv_client/client_globals.csv"
@@ -363,50 +367,76 @@ def prefab_parts(prefab):
 def asm_states(asm, remapping):
     """The ASM's states the battle can reach through the remapping, by name.
 
-    Only `AnimClip` states are baked; a reachable state of any other type is refused, so that no
-    state is shown as another (docs/findings/3d-first-actor.md, "The ASM"). A `HideMesh` event is
-    baked as the geometries it hides and its frames (hide_events); one this bake cannot time is
-    refused, since drawing the geometry would show what the game hides."""
+    `AnimClip` states are baked, and `Random` states over `AnimClip` states, with the sub-states they
+    draw from, in order and with any repeat kept: the client draws one index of the list
+    (docs/findings/3d-more-actors.md, "Random, Selector and Sequence states"). A reachable state of
+    any other type, a `Random` over one, or a `Random` with `Loop` (which the client draws again on
+    each pass, and the plugin does not) is refused, so that no state is shown as another. A
+    `HideMesh` event is baked as the geometries it hides and its frames (hide_events); one this bake
+    cannot time is refused, since drawing the geometry would show what the game hides."""
     reachable = {entry["AsmStateName"] for entry in remapping["AnimationStates"]}
+    by_name = {state["Name"]: state for state in asm["States"]}
     states = {}
+
+    def clip_state(name):
+        state = by_name.get(name)
+        if state is None:
+            raise Refused("ASM state %s is not in the ASM" % name)
+        if state["Type"] != "AnimClip":
+            raise Refused("ASM state %s is a %s" % (name, state["Type"]))
+        return dict(clip=asset_name(state["Animation"]), **state_fields(name, state))
+
     for state in asm["States"]:
         name = state["Name"]
         if name not in reachable and name != asm.get("DefaultState"):
             continue
-        if state["Type"] != "AnimClip":
-            raise Refused("ASM state %s is a %s" % (name, state["Type"]))
-        markers, unbaked, hides = {}, [], []
-        for event in state.get("Events", []):
-            if event["Event"] == "HideMesh":
-                hides.extend(hide_events(name, event))
-            elif event["Event"] == "Marker" and "Frame" in event:
-                markers[event["Name"]] = event["Frame"]
-            elif event["Event"] == "Marker":
-                # MegaMinionHero's Warp has one; what a marker with no frame marks is not read.
-                unbaked.append("Marker with no Frame")
-            else:
-                unbaked.append(event["Event"])
-        states[name] = {
-            "clip": asset_name(state["Animation"]),
-            "loop": bool(state.get("Loop", False)),
-            "transInS": rounded(state.get("TransInTime", 0)),
-            "transOutS": rounded(state.get("TransOutTime", 0)),
-            "baseSpeed": rounded(state.get("BaseSpeed", 1)),
-            "markers": dict(sorted(markers.items())),
-            "hides": sorted(hides, key=lambda h: (h["part"], h["from"], h["to"])),
-            "unbakedEvents": sorted(set(unbaked)),
-        }
+        if state["Type"] == "Random":
+            subs = state.get("SubStates", [])
+            if not subs:
+                raise Refused("ASM state %s is a Random with no sub-states" % name)
+            if state.get("Loop"):
+                raise Refused("ASM state %s is a Random with Loop" % name)
+            for sub in subs:
+                if sub not in states:
+                    states[sub] = clip_state(sub)
+            states[name] = dict(random=list(subs), **state_fields(name, state))
+        elif name not in states:
+            states[name] = clip_state(name)
     if asm.get("DefaultState") not in states:
         raise Refused("the ASM's default state is not baked")
     return states
+
+
+def state_fields(name, state):
+    """What any baked ASM state carries besides its clip or sub-states."""
+    markers, unbaked, hides = {}, [], []
+    for event in state.get("Events", []):
+        if event["Event"] == "HideMesh":
+            hides.extend(hide_events(name, event))
+        elif event["Event"] == "Marker" and "Frame" in event:
+            markers[event["Name"]] = event["Frame"]
+        elif event["Event"] == "Marker":
+            # MegaMinionHero's Warp has one; what a marker with no frame marks is not read.
+            unbaked.append("Marker with no Frame")
+        else:
+            unbaked.append(event["Event"])
+    return {
+        "loop": bool(state.get("Loop", False)),
+        "transInS": rounded(state.get("TransInTime", 0)),
+        "transOutS": rounded(state.get("TransOutTime", 0)),
+        "baseSpeed": rounded(state.get("BaseSpeed", 1)),
+        "markers": dict(sorted(markers.items())),
+        "hides": sorted(hides, key=lambda h: (h["part"], h["from"], h["to"])),
+        "unbakedEvents": sorted(set(unbaked)),
+    }
 
 
 def hide_events(state, event):
     """A `HideMesh` event as one hide a geometry: the part it names, hidden from the clip's frame
     `Frame` up to, not including, `EndFrame` (docs/findings/3d-more-actors.md, "Hidden meshes").
 
-    The event's fields are the game's data; what the client does with them is not read, since the
-    client whose code is read (16.402.20) has no 3D actors. So only an event that says both of its
+    The event's fields are the game's data; what the client does with them is not read yet (its
+    16.402.20 code does read them: issue #87). So only an event that says both of its
     frames is baked: one with no `Frame` or no `EndFrame` (the hero Balloon's skeleton's `Deploy`, the
     Dark Prince's `_NoShield` states) is refused, as is one whose `HideMesh` is not true."""
     if event.get("HideMesh") is not True:
@@ -945,8 +975,8 @@ def bake_actor(context, name, gaps):
     model = materials = new_index = model_names = None
     clips = {}
     for state in sorted(states):
-        clip_path = states[state]["clip"]
-        if clip_path in clips:
+        clip_path = states[state].get("clip")
+        if clip_path is None or clip_path in clips:
             continue
         clip_file = os.path.join(convert_dir, "%s_%d.glb" % (name, len(clips)))
         with open(clip_file, "wb") as out:

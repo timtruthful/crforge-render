@@ -54,6 +54,8 @@ flag:
 ./gradlew --no-daemon --console=plain :harness:renderActor  -Pcrforge.renderOut=<dir>
 ./gradlew --no-daemon --console=plain :harness:renderForms3d -Pcrforge.renderOut=<dir> -Pcrforge.updateGolden
 ./gradlew --no-daemon --console=plain :harness:renderForms3d -Pcrforge.renderOut=<dir>
+./gradlew --no-daemon --console=plain :harness:renderRandom3d -Pcrforge.renderOut=<dir> -Pcrforge.updateGolden
+./gradlew --no-daemon --console=plain :harness:renderRandom3d -Pcrforge.renderOut=<dir>
 ```
 
 then every committed trace's simulation trace, twice, in fresh JVMs; the two files must be equal
@@ -71,7 +73,7 @@ then the sound cue gate, which holds every trace to its committed log (a new tra
 ```
 
 These need what the README's "Build and run" lists: the fork, the raw package, the bake's Python
-and the game tables. `renderActor` and `renderForms3d` also run `:plugin:bake3d`, so the bake's Python needs
+and the game tables. `renderActor`, `renderForms3d` and `renderRandom3d` also run `:plugin:bake3d`, so the bake's Python needs
 `tools/bake/requirements-3d.txt` as well; without it the bake refuses and says what to install.
 Review the regenerated `traces/*.scenes.sha256`, any new `traces/*.cues.txt` and a refreshed
 `tools/migration/outputs.json`, and commit them on `staging`.

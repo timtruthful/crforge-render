@@ -1,6 +1,9 @@
 package crforgerender;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.SplittableRandom;
 import java.util.TreeMap;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
@@ -18,6 +21,15 @@ final class Actors3d {
 
     int stateTick;
 
+    /**
+     * A {@code Random} state's draws since it was entered, in order: one for the state, or, for an
+     * attack, one a hit.
+     */
+    final List<String> draws = new ArrayList<>();
+
+    /** The trace-seeded stream a {@code Random} state draws from (W-13), apart from the battle's. */
+    SplittableRandom random;
+
     /** The last heading the battle told, in the arena: x along the width, y towards side 1. */
     int headingX;
 
@@ -25,6 +37,9 @@ final class Actors3d {
   }
 
   private static final float HIDDEN_ALPHA = 0.5f;
+
+  /** The largest value of the 15 bits the client's generator gives a draw. */
+  static final int RANDOM_15_BITS = 0x7fff;
 
   private final Map<String, Actor3d> actors;
 
@@ -59,6 +74,7 @@ final class Actors3d {
       Track track = tracks.get(entity.id());
       if (track == null) {
         track = new Track();
+        track.random = VisualRandom.of(entity.id(), entity.name(), frame.tick(), entity.x(), entity.y());
         // Before a first heading: facing the other side, as a 2D unit does (docs/parity/README.md,
         // facing).
         track.headingY = entity.side() == 0 ? 1 : -1;
@@ -67,6 +83,7 @@ final class Actors3d {
       if (!state.equals(track.state)) {
         track.state = state;
         track.stateTick = frame.tick();
+        track.draws.clear();
       }
       if (entity.headingX() != 0 || entity.headingY() != 0) {
         track.headingX = entity.headingX();
@@ -94,6 +111,75 @@ final class Actors3d {
         };
     String name = actor.remap.get(slot);
     return name != null && actor.states.containsKey(name) ? name : actor.defaultState;
+  }
+
+  /** A clip state and its frame, as a tick shows an ASM state. */
+  record Shown(Actor3d.State state, int frame) {}
+
+  /**
+   * The clip state and frame an ASM state shows. A {@code Random} state shows one entry of its list,
+   * drawn as the client draws it ({@link #drawIndex}), and draws again where the client enters it
+   * again: the client gives its ASM a state and a frame on each update, and enters a state that does
+   * not loop again when that frame goes back (docs/findings/3d-more-actors.md, "Random, Selector and
+   * Sequence states"). In an attack the frame goes back once a hit, when the clip's follow-through
+   * gives way to the next wind-up, so each hit shows its own draw, through its follow-through.
+   */
+  static Shown shown(Actor3d actor, String state, String token, int ticksInState, List<String> draws, SplittableRandom random) {
+    Actor3d.State asm = actor.states.get(state);
+    if (!asm.isRandom()) {
+      return new Shown(asm, frame(actor, asm, token, ticksInState));
+    }
+    if (token.equals("attack1") && actor.hitSpeedMs > 0 && asm.random().stream().allMatch(e -> label(actor, e) > 0)) {
+      int timer = Scene.Units.attackTimerMs(actor.loadTimeMs, ticksInState);
+      int hits = timer / actor.hitSpeedMs;
+      if (hits >= 1) {
+        // Hit n (from 1) shows draw n - 1.
+        Actor3d.State last = drawn(actor, asm, hits - 1, draws, random);
+        Actor3d.Clip clip = actor.clips.get(last.clip());
+        if (ClipClock.followsThrough(
+            timer, actor.hitSpeedMs, clip.frames() * 1000 / clip.fps(), clip.frames(), label(actor, last.name()))) {
+          return new Shown(last, frame(actor, last, token, ticksInState));
+        }
+      }
+      // The rest before the next hit, or its wind-up: its timer within the cycle, short of the period.
+      Actor3d.State next = drawn(actor, asm, hits, draws, random);
+      Actor3d.Clip clip = actor.clips.get(next.clip());
+      return new Shown(
+          next,
+          ClipClock.attackFrame(
+              timer % actor.hitSpeedMs,
+              actor.hitSpeedMs,
+              clip.frames() * 1000 / clip.fps(),
+              clip.frames(),
+              label(actor, next.name())));
+    }
+    Actor3d.State entry = drawn(actor, asm, 0, draws, random);
+    return new Shown(entry, frame(actor, entry, token, ticksInState));
+  }
+
+  private static int label(Actor3d actor, String state) {
+    Integer label = actor.states.get(state).markers().get("action_frame");
+    return label == null ? 0 : label;
+  }
+
+  /** A {@code Random} state's draw n since it was entered, drawing up to it in order. */
+  private static Actor3d.State drawn(Actor3d actor, Actor3d.State asm, int n, List<String> draws, SplittableRandom random) {
+    List<String> entries = asm.random();
+    while (draws.size() <= n) {
+      draws.add(entries.get(drawIndex(entries.size(), random.nextInt(RANDOM_15_BITS + 1))));
+    }
+    return actor.states.get(draws.get(n));
+  }
+
+  /**
+   * The index the client draws for a list of {@code size} entries from 15 random bits: its integer
+   * range draw from 0 to size - 1, {@code (int) (bits * (size - 1) * 3.051851e-05f + 0.5f)}, read in
+   * client 16.402.20 (so approximated). Rounding makes the first and last entries half as likely as
+   * the others when there are three or more; with two, each is as likely. The bits are the
+   * trace-seeded stream's, not the client's generator's (W-13), so the draws are not the client's.
+   */
+  static int drawIndex(int size, int bits) {
+    return (int) (bits * (float) (size - 1) * 3.051851e-05f + 0.5f);
   }
 
   /**
@@ -127,8 +213,10 @@ final class Actors3d {
       return null;
     }
     Actor3d actor = actors.get(entity.name());
-    Actor3d.State state = actor.states.get(track.state);
-    int frame = frame(actor, state, Scene.Units.action(entity), tick - track.stateTick);
+    Shown shown =
+        shown(actor, track.state, Scene.Units.action(entity), tick - track.stateTick, track.draws, track.random);
+    Actor3d.State state = shown.state();
+    int frame = shown.frame();
     // The view turns the arena half round for side 1 at the bottom.
     float viewX = bottomSide == 0 ? track.headingX : -track.headingX;
     float viewY = bottomSide == 0 ? track.headingY : -track.headingY;

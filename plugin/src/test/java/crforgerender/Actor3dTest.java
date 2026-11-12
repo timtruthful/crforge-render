@@ -305,4 +305,97 @@ class Actor3dTest {
     assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace("\"clip\":\"c/idle\"", "\"clip\":\"c/none\"")))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  /** The attack as a Random state over two clip states, the second listed twice. */
+  private static final String RANDOM_ATTACK =
+      "\"Attack\":{\"random\":[\"Swing\",\"Stab\",\"Swing\"],\"loop\":false,\"markers\":{},\"hides\":[]},"
+          + "\"Swing\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":{\"action_frame\":13},\"hides\":[]},"
+          + "\"Stab\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":{\"action_frame\":12},\"hides\":[]}";
+
+  /** ACTOR's attack state, as its text block reads once its indentation is stripped. */
+  private static final String CLIP_ATTACK =
+      "\"Attack\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":{\"action_frame\":13},\n"
+          + "   \"hides\":[{\"part\":\"eye\",\"from\":13,\"to\":20}]}";
+
+  private static Actor3d randomActor() {
+    assertThat(ACTOR).contains(CLIP_ATTACK);
+    return Actor3d.parse(
+        ACTOR.replace(
+            CLIP_ATTACK, RANDOM_ATTACK));
+  }
+
+  @Test
+  void aRandomStateKeepsItsEntriesInOrderWithRepeatsAndNoClip() {
+    Actor3d.State attack = randomActor().states.get("Attack");
+    assertThat(attack.isRandom()).isTrue();
+    assertThat(attack.clip()).isNull();
+    assertThat(attack.random()).containsExactly("Swing", "Stab", "Swing");
+  }
+
+  @Test
+  void aRandomStateDrawingAnythingButABakedClipStateIsRefused() {
+    String missing = RANDOM_ATTACK.replace("[\"Swing\",\"Stab\",\"Swing\"]", "[\"Swing\",\"Gone\"]");
+    String nested = RANDOM_ATTACK.replace("[\"Swing\",\"Stab\",\"Swing\"]", "[\"Swing\",\"Attack\"]");
+    for (String states : List.of(missing, nested)) {
+      assertThatThrownBy(
+              () ->
+                  Actor3d.parse(
+                      ACTOR.replace(
+                          CLIP_ATTACK,
+                          states)))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
+  @Test
+  void theClientsDrawGivesTwoEntriesEachHalfAndTheEndsOfThreeAQuarter() {
+    int[] two = new int[2];
+    int[] three = new int[3];
+    for (int bits = 0; bits <= Actors3d.RANDOM_15_BITS; bits++) {
+      two[Actors3d.drawIndex(2, bits)]++;
+      three[Actors3d.drawIndex(3, bits)]++;
+    }
+    assertThat(two).containsExactly(16384, 16384);
+    assertThat(three[0] + three[1] + three[2]).isEqualTo(32768);
+    assertThat(three[0]).isCloseTo(8192, within(2));
+    assertThat(three[1]).isCloseTo(16384, within(2));
+    assertThat(three[2]).isCloseTo(8192, within(2));
+    assertThat(Actors3d.drawIndex(1, Actors3d.RANDOM_15_BITS)).isZero();
+  }
+
+  @Test
+  void aRandomAttackShowsADrawnEntryAndDrawsAgainOnlyWhenItsFrameGoesBack() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", randomActor()));
+    String shown = null;
+    int lastFrame = -1;
+    java.util.Set<String> seen = new java.util.TreeSet<>();
+    for (int tick = 10; tick < 500; tick++) {
+      EntityFrame attacking = giantling(7, 0, EntityState.ATTACKING, false, 0, 1);
+      actors.tick(tick(tick, attacking));
+      Scene.Actor actor = actors.scene(attacking, tick, 0, 0, 0);
+      assertThat(actor.state()).isIn("Swing", "Stab");
+      if (shown != null && !actor.state().equals(shown)) {
+        assertThat(actor.frame()).isLessThan(lastFrame);
+      }
+      shown = actor.state();
+      lastFrame = actor.frame();
+      seen.add(shown);
+    }
+    assertThat(seen).containsExactly("Stab", "Swing");
+  }
+
+  @Test
+  void theSameTicksDrawTheSameEntries() {
+    StringBuilder first = new StringBuilder();
+    StringBuilder second = new StringBuilder();
+    for (StringBuilder out : List.of(first, second)) {
+      Actors3d actors = new Actors3d(Map.of("Giantling", randomActor()));
+      for (int tick = 10; tick < 300; tick++) {
+        EntityFrame attacking = giantling(7, 0, EntityState.ATTACKING, false, 0, 1);
+        actors.tick(tick(tick, attacking));
+        out.append(actors.scene(attacking, tick, 0, 0, 0).state()).append(',');
+      }
+    }
+    assertThat(first.toString()).isEqualTo(second.toString());
+  }
 }

@@ -486,10 +486,52 @@ class Scenes(unittest.TestCase):
             with self.assertRaises(Refused):
                 check_hides(states, {"mesh": {"parts": wrong_parts}}, wrong_clips)
 
-    def test_a_reachable_state_that_is_not_a_clip_is_refused(self):
-        asm = {"DefaultState": "Idle", "States": [{"Type": "AnimClip", "Name": "Idle", "Animation": "i"}, {"Type": "Random", "Name": "Attack"}]}
+    def test_a_reachable_selector_or_sequence_is_refused(self):
+        for kind in ("Selector", "Sequence"):
+            asm = {"DefaultState": "Idle", "States": [{"Type": "AnimClip", "Name": "Idle", "Animation": "i"}, {"Type": kind, "Name": "Attack", "SubStates": ["Idle"]}]}
+            with self.assertRaises(Refused):
+                asm_states(asm, REMAPPING)
+
+    def test_a_random_state_keeps_its_sub_states_in_order_with_repeats_and_bakes_each(self):
+        asm = {
+            "DefaultState": "Idle",
+            "States": [
+                {"Type": "AnimClip", "Name": "Idle", "Animation": "i"},
+                {"Type": "AnimClip", "Name": "Attack_02", "Animation": "a2", "Events": [{"Event": "Marker", "Name": "action_frame", "Frame": 10}]},
+                {"Type": "AnimClip", "Name": "Attack_01", "Animation": "a1 | u", "BaseSpeed": 1.3},
+                {"Type": "Random", "Name": "Attack", "SubStates": ["Attack_01", "Attack_02", "Attack_01"]},
+            ],
+        }
+        states = asm_states(asm, REMAPPING)
+        self.assertEqual(sorted(states), ["Attack", "Attack_01", "Attack_02", "Idle"])
+        self.assertEqual(states["Attack"]["random"], ["Attack_01", "Attack_02", "Attack_01"])
+        self.assertNotIn("clip", states["Attack"])
+        self.assertEqual(states["Attack_01"]["clip"], "a1")
+        self.assertEqual(states["Attack_01"]["baseSpeed"], 1.3)
+        self.assertEqual(states["Attack_02"]["markers"], {"action_frame": 10})
+
+    def test_a_random_state_over_anything_but_clips_is_refused(self):
+        asm = {
+            "DefaultState": "Idle",
+            "States": [
+                {"Type": "AnimClip", "Name": "Idle", "Animation": "i"},
+                {"Type": "Sequence", "Name": "Combo", "SubStates": ["Idle"]},
+                {"Type": "Random", "Name": "Attack", "SubStates": ["Idle", "Combo"]},
+            ],
+        }
         with self.assertRaises(Refused):
             asm_states(asm, REMAPPING)
+
+    def test_a_looping_random_state_is_refused(self):
+        asm = {"DefaultState": "Idle", "States": [{"Type": "AnimClip", "Name": "Idle", "Animation": "i"}, {"Type": "Random", "Name": "Attack", "Loop": True, "SubStates": ["Idle"]}]}
+        with self.assertRaises(Refused):
+            asm_states(asm, REMAPPING)
+
+    def test_a_random_state_with_no_sub_states_or_a_missing_one_is_refused(self):
+        for subs in ([], ["Gone"]):
+            asm = {"DefaultState": "Idle", "States": [{"Type": "AnimClip", "Name": "Idle", "Animation": "i"}, {"Type": "Random", "Name": "Attack", "SubStates": subs}]}
+            with self.assertRaises(Refused):
+                asm_states(asm, REMAPPING)
 
     def test_the_entry_with_no_anim_state_is_slot_0(self):
         self.assertEqual(remap_table(REMAPPING), {"0": "Walk", "1": "Idle", "2": "Attack"})
