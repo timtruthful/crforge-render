@@ -127,14 +127,24 @@ final class SceneRenderer implements AutoCloseable {
     };
     Gdx.gl.glEnable(GL20.GL_BLEND);
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-    shadows.paint(scene, batch, projection, (shape, bottomSide) -> silhouette(shape, scene));
     boolean drawing = false;
+    boolean shaded = false;
     int time = scene.tick() * ClipClock.TICK_MS;
     // Pixels a game unit across the arena covers, for the 3D actors' offscreen size.
     float pixelsPerGameUnit = viewWidth / (2 * camera.halfWidth());
     drawn.clear();
     for (Scene.Item item : scene.items()) {
       if (item.silhouette() != null) {
+        // The silhouettes go through the shadow pass together, where the first falls in the order:
+        // over the location's ground, under what stands on it.
+        if (!shaded) {
+          if (drawing) {
+            batch.flush();
+            drawing = false;
+          }
+          shadows.paint(scene, batch, projection, (shape, bottomSide) -> silhouette(shape, scene));
+          shaded = true;
+        }
         continue;
       }
       if (scene.isOwnArt(item)) {

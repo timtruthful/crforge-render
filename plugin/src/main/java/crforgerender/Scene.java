@@ -23,16 +23,22 @@ import org.crforge.presentation.TickFrame;
  */
 final class Scene {
 
-  /** Paint groups, lowest first. Effects' layers are W-16's table, in the same order. */
-  private static final int SHADOW = 0;
+  /**
+   * Paint groups, lowest first. Effects' layers are W-16's table, in the same order. The location's
+   * ground and ruins lie under the characters' silhouettes, which the client's layers put under
+   * `Ground` (docs/findings/character-shadow.md, "The layer").
+   */
+  private static final int UNDER = 0;
 
-  private static final int GROUND = 1;
+  private static final int SHADOW = 1;
 
-  private static final int OBJECT = 2;
+  private static final int GROUND = 2;
 
-  private static final int ABOVE = 3;
+  private static final int OBJECT = 3;
 
-  private static final int BARS = 4;
+  private static final int ABOVE = 4;
+
+  private static final int BARS = 5;
 
   /**
    * A clip's frame at a point: a unit's body, a building, a projectile or an effect's part.
@@ -808,6 +814,8 @@ final class Scene {
 
     private static int group(String layer) {
       return switch (layer) {
+        // The client's layers under `Shadow` (docs/findings/effects-composition.md, "Layers").
+        case "Background1", "Background2", "Background3", "Base" -> UNDER;
         case "Object" -> OBJECT;
         case "Above", "HealthBars", "Overlay" -> ABOVE;
         default -> GROUND;
@@ -868,7 +876,13 @@ final class Scene {
   /** Collects an entity's sprites by paint group. */
   private static final class Paint {
     final List<List<Item>> groups =
-        List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        List.of(
+            new ArrayList<>(),
+            new ArrayList<>(),
+            new ArrayList<>(),
+            new ArrayList<>(),
+            new ArrayList<>(),
+            new ArrayList<>());
 
     /** Items that are a character's own art, by identity: see {@link Scene#isOwnArt}. */
     final Set<Item> ownArt = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -972,7 +986,7 @@ final class Scene {
     Map<Integer, Stage.KingPose> poses = new TreeMap<>();
     List<Sprite> decos = List.of();
     if (stage != null) {
-      stage.under(bottomSide, latest.tick()).forEach(sprite -> paint.add(GROUND, sprite));
+      stage.under(bottomSide, latest.tick()).forEach(sprite -> paint.add(UNDER, sprite));
       decos = stage.decos(bottomSide, latest.tick());
     }
     int nextDeco = 0;
