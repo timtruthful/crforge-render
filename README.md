@@ -2,7 +2,7 @@
 
 A private, tick-perfect audiovisual renderer for the [crforge](https://github.com/voonhous/crforge) Clash Royale battle simulator. It presents exactly what the simulation computes — frame- and tick-accurate — using real game art, animation, and sound. crforge itself receives a generic rendering/animation/sound **plugin system** (its current visualizer becomes the built-in default); this repo is the asset-backed plugin that implements it.
 
-See [`vision.md`](vision.md) for the contract every change answers to.
+See [`vision.md`](vision.md) for the contract every change answers to, and [`docs/map.md`](docs/map.md) for the phases on the way there, what done means for each, and how work is tracked (the parity list, one GitHub milestone per phase, and a generated status).
 
 ## This repo is the system of record
 
@@ -35,6 +35,7 @@ The **raw** upstream game package is **not** committed — it is the source, not
 
 ```
 vision.md            the contract
+docs/map.md          the phases, what done means for each, and how work is tracked
 docs/findings/       findings per area (Known/Believed/Unknown + evidence)
 docs/provenance/     source -> decision ledger, versioned
 docs/parity/         the living list of what is and is not matched
@@ -50,6 +51,7 @@ tools/bake/          bakes the 2D roster's art, the HUD, the effects and the 3D 
 tools/audio/         bakes the battle's sound from the raw package, against a lock
 tools/migration/     re-runs every bake against a per-file baseline, holds the committed assets to it, and joins a version diff to the ledger (docs/migration.md)
 tools/render/        makes the viewable artifacts from harness runs
+tools/status/        prints where the renderer stands: parity rows by state, open issues by milestone, the link checks
 run.sh               one command to watch the build in a window (Linux, WSL)
 run.bat, run.ps1     the same on Windows
 assets-src/          local-only, git-ignored game assets
@@ -112,6 +114,8 @@ python3 -I tools/bake/test_bake_effects.py                  # the effects bake's
 python3 -I tools/bake/test_bake_3d.py                       # the 3D bake's readers and rules; no Gradle task runs it
 python3 -I tools/migration/test_migration.py               # the migration tools' rules; no game data needed
 python3 -I tools/migration/committed.py check              # the committed baked assets against outputs.json
+python3 -I tools/status/status.py                          # where the renderer stands (docs/map.md); reads the issues through gh
+python3 -I tools/status/test_status.py                     # the status summary's rules; no game data or network needed
 python3 -I tools/audio/test_viewer_without_bake.py          # the viewer never waits on the sound bake; needs the fork and a JDK
 ```
 
@@ -121,7 +125,7 @@ The harness tasks read the committed art, sound and tables (`git lfs pull` first
 
 - **crforge's built tables,** the committed `tables/<dataVersion>/` by default (16.635.3, named in [`version.properties`](version.properties)), or `-Pcrforge.gameTables=<dir>`.
 - **An OpenGL context** for the harness. It uses a hidden window and asks for software GL.
-- **Python 3, optionally,** for the version checks `:harness:test` and every harness task run first (`checkPins`, `checkCommitted`, `migrationTests`: `python3` or `python` on `PATH`, or `-Pcrforge.python=<python>`). Without one they are skipped, each saying so, and `checkTables` still holds the tables to `version.properties`.
+- **Python 3, optionally,** for the version checks `:harness:test` and every harness task run first (`checkPins`, `checkCommitted`, `migrationTests`, `statusTests`: `python3` or `python` on `PATH`, or `-Pcrforge.python=<python>`). Without one they are skipped, each saying so, and `checkTables` still holds the tables to `version.properties`.
 
 ### The bake
 

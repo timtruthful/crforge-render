@@ -8,7 +8,7 @@
 # --refresh, which rewrites the entries of bakes whose scripts or lock changed, for review), and the
 # committed baked assets held to that same baseline (committed.py check); then each scene gate regenerates its hash, then runs again in a fresh JVM without
 # -Pcrforge.updateGolden to confirm it; then the simulation traces twice, held equal; then the sound
-# cue gate. A failure is
+# cue gate; last, the status summary (tools/status/status.py), which is not a gate. A failure is
 # written as a finding naming the trace to $NO_MISTAKES_FINDINGS_FILE when that is set.
 set -u
 
@@ -146,8 +146,18 @@ if [ -f "$out/sim-1.txt" ] && [ -f "$out/sim-2.txt" ] && ! cmp -s "$out/sim-1.tx
 fi
 run staging-cues-audioReplay traces "audioReplay: the sound cues no longer match traces/*.cues.*" :harness:audioReplay
 
+# Where the renderer stands (docs/map.md): the parity rows by state, the open issues by milestone and
+# label, the open issues a commit here closes, and the link checks. Not a gate: the pull request
+# from staging into main carries it in its body (docs/staging.md).
+echo "staging validation: tools/status/status.py, to $out/status.md"
+if python3 -I tools/status/status.py > "$out/status.md"; then
+  cat "$out/status.md"
+else
+  echo "staging validation: tools/status/status.py failed; run it again before the pull request into main" >&2
+fi
+
 if [ -n "${NO_MISTAKES_FINDINGS_FILE:-}" ] && [ ${#findings[@]} -gt 0 ]; then
   printf '%s\n' "${findings[@]}" | python3 -I -c 'import json,sys; json.dump({"findings":[json.loads(l) for l in sys.stdin]}, open(sys.argv[1],"w"), indent=2)' "$NO_MISTAKES_FINDINGS_FILE"
 fi
-[ ${#findings[@]} -eq 0 ] && echo "staging validation: green; commit any changed traces/*.scenes.sha256, new traces/*.cues.txt and a refreshed tools/migration/outputs.json on staging"
+[ ${#findings[@]} -eq 0 ] && echo "staging validation: green; commit any changed traces/*.scenes.sha256, new traces/*.cues.txt and a refreshed tools/migration/outputs.json on staging, and put $out/status.md in the pull request into main"
 [ ${#findings[@]} -eq 0 ]
