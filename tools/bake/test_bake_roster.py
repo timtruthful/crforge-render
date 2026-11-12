@@ -170,6 +170,61 @@ class CharacterHiding(unittest.TestCase):
             bake_roster.character_hiding({"HidesWhenNotAttacking": True, "HideTimeMs": "soon"})
 
 
+class CharacterAttack(unittest.TestCase):
+    """The columns that pick a row's attack clip (docs/findings/attack-clips.md)."""
+
+    def attack(self, row, name="Row"):
+        gaps = []
+        return bake_roster.character_attack(row, name, gaps), gaps
+
+    def test_an_order_column_keeps_its_mode_and_none_named_is_static_loop(self):
+        self.assertEqual(
+            self.attack({"AttackSequence": [0, 1], "AttackSequenceMode": "None"})[0],
+            {"sequence": [0, 1], "sequenceMode": 0},
+        )
+        # The Monk names no mode: the loader takes 1, StaticLoop.
+        self.assertEqual(
+            self.attack({"AttackSequence": [0, 1, 2]})[0], {"sequence": [0, 1, 2], "sequenceMode": 1}
+        )
+
+    def test_variable_damage_times_make_a_hittime_order(self):
+        # The Mighty Miner: two times, three steps, and its entries' visual hit speed.
+        row = {"VariableDamageTime1": 2000, "VariableDamageTime2": 2000, "VisualHitSpeed": 450, "VisualHitSpeed2": 300}
+        self.assertEqual(
+            self.attack(row)[0], {"sequence": [0, 1, 2], "sequenceMode": 3, "visualHitSpeedMs": 450}
+        )
+        self.assertEqual(self.attack({"VariableDamageTime1": 2000})[0], {"sequence": [0, 1], "sequenceMode": 3})
+
+    def test_a_list_without_an_order_is_one_step(self):
+        self.assertIsNone(self.attack({"AttackSequenceList": [{"Damage": 1}, {"Damage": 2}], "VariableDamageTime1": 9})[0])
+
+    def test_one_step_or_none_carries_nothing(self):
+        self.assertIsNone(self.attack({"HitSpeed": 900})[0])
+        self.assertIsNone(self.attack({"AttackSequence": [0], "AttackSequenceMode": "None"})[0])
+
+    def test_a_list_entrys_visual_hit_speed_is_the_first_steps(self):
+        row = {"AttackSequence": [1, 0], "AttackSequenceList": [{"VisualHitSpeed": 300}, {}]}
+        self.assertEqual(self.attack(row)[0], {"sequence": [1, 0], "sequenceMode": 1})
+        row["AttackSequence"] = [0, 1]
+        self.assertEqual(self.attack(row)[0]["visualHitSpeedMs"], 300)
+
+    def test_attack_state_count_and_reset_are_carried(self):
+        self.assertEqual(
+            self.attack({"AttackStateCount": 2, "AttackFinishTime": 500})[0], {"stateCount": 2, "finishTimeMs": 500}
+        )
+        self.assertIsNone(self.attack({"AttackStateCount": 1, "AttackFinishTime": 500})[0])
+        self.assertEqual(
+            self.attack({"AttackSequence": [0, 1, 2], "AttackSequenceMode": "None", "ResetHitTimerWhenNoTarget": True})[0],
+            {"sequence": [0, 1, 2], "sequenceMode": 0, "resetHitTimerWhenNoTarget": True},
+        )
+
+    def test_a_step_without_frame_matching_is_a_gap_not_a_sequence(self):
+        row = {"AttackSequence": [0, 1], "AttackSequenceList": [{}, {"DisableAttackAnimationFrameMatching": True}]}
+        attack, gaps = self.attack(row, "Hero")
+        self.assertIsNone(attack)
+        self.assertEqual(gaps, [{"row": "Hero", "why": "an attack sequence step disables attack animation frame matching"}])
+
+
 class Location(unittest.TestCase):
     TEXT = """"FileName",,,
 ,"SC","ExportName",

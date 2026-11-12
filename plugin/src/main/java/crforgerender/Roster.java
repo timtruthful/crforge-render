@@ -43,6 +43,30 @@ final class Roster {
    */
   record Hide(int hideTimeMs, int upTimeMs) {}
 
+  /**
+   * The columns that pick a row's attack clip, as client 16.402.20's loader builds them
+   * (docs/findings/attack-clips.md; {@link AttackClips}).
+   *
+   * @param sequence the attack sequence's order, each step an entry; empty for a row of one step
+   * @param sequenceMode its {@code AttackSequenceMode}: 0 {@code None}, 1 {@code StaticLoop}, 3
+   *     {@code Hittime}
+   * @param stateCount its {@code AttackStateCount}, 0 where it is under 2
+   * @param finishTimeMs its {@code AttackFinishTime}
+   * @param resetHitTimerWhenNoTarget its {@code ResetHitTimerWhenNoTarget}
+   * @param visualHitSpeedMs the first step's {@code VisualHitSpeed}, 0 for none
+   */
+  record Attack(
+      List<Integer> sequence,
+      int sequenceMode,
+      int stateCount,
+      int finishTimeMs,
+      boolean resetHitTimerWhenNoTarget,
+      int visualHitSpeedMs) {
+
+    /** A row of one step, which always shows {@code attack1} by these columns. */
+    static final Attack NONE = new Attack(List.of(), 0, 0, 0, false, 0);
+  }
+
   /** A location's shadow columns, and the global for how far their edge spreads. */
   record ShadowLook(int r, int g, int b, int a, int offsetX, int offsetY, int blurDistance) {}
 
@@ -75,6 +99,7 @@ final class Roster {
       String redShadow,
       Shadow shadow,
       Hide hiding,
+      Attack attack,
       List<EffectParts> effects) {
 
     boolean hasOwnArt() {
@@ -150,12 +175,33 @@ final class Roster {
         value.getString("redShadow", null),
         shadow(value.get("shadow")),
         hiding(value.get("hiding")),
+        attack(value.get("attack")),
         List.copyOf(effects));
   }
 
   /** Null for a row that does not hide. */
   private static Hide hiding(JsonValue value) {
     return value == null ? null : new Hide(value.getInt("hideTimeMs"), value.getInt("upTimeMs"));
+  }
+
+  private static Attack attack(JsonValue value) {
+    if (value == null) {
+      return Attack.NONE;
+    }
+    JsonValue order = value.get("sequence");
+    List<Integer> sequence = new ArrayList<>();
+    if (order != null) {
+      for (int step : order.asIntArray()) {
+        sequence.add(step);
+      }
+    }
+    return new Attack(
+        List.copyOf(sequence),
+        value.getInt("sequenceMode", 0),
+        value.getInt("stateCount", 0),
+        value.getInt("finishTimeMs", 0),
+        value.getBoolean("resetHitTimerWhenNoTarget", false),
+        value.getInt("visualHitSpeedMs", 0));
   }
 
   private static Shadow shadow(JsonValue value) {

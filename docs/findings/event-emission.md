@@ -77,7 +77,7 @@ u = max(1, W * L / N)              time from clip start to the label
 - A unit whose first attack starts late joins the clip part-way. One with time to spare holds frame 0.
 - `t` is interpolated between the previous and current tick values with the render alpha. So this rule has a defined value for every tick, and between ticks only if W-13 allows it.
 - A row with no `action_frame` falls back to `action_frame1` in some cases, and the clip then has no scheduled hit if neither exists.
-- With several attack states (`AttackStateCount`, attack sequences), the same rule runs with a per-sequence `P`, which is `VisualHitSpeed` when set.
+- With several attack states (`AttackStateCount`, attack sequences), the same rule runs. `P` is `HitSpeed`. Where the first sequence step has a `VisualHitSpeed`, `P` is a step's `VisualHitSpeed`, and in an `AttackSequenceMode` other than `None` the rule changes. Read in full for #105: [`attack-clips.md`](attack-clips.md), `attack-clips-006`.
 - **Believed:** the clip query used for the duration really is its length in milliseconds, and `t` corresponds to the sim's attack timer. Neither name is in the binary. The first is supported by the arithmetic below.
 
 **Applied to W-02's eight units (this build's data):**
@@ -101,7 +101,7 @@ The holds and skips equal W-02's "label − hit" column, with Archer's +83 being
 
 `TryToFinishAttackAnimationBeforeNextAttack` keeps the attack clip going after the logic state leaves attacking, using a client time accumulator scaled by attack speed (Known code for the branch; Believed for the column name). `AttackFinishTime` shifts the attack-state count calculation for multi-state attacks. `TryToFinishAttackAnimation` is read outside this update, in code not studied. `AttackShakeTime` adds a random offset near the end of the cycle using libc `rand()`, so it is a [randomness](#presentation-randomness) case.
 
-`DisableAttackAnimationFrameMatching` was found only as a load in a sub-table. How it changes this rule is **Unknown**. Columns exist on this build: `VisualHitSpeed` 8 cells, `AttackFinishTime` 10, `TryToFinishAttackAnimation` 9, `TryToFinishAttackAnimationBeforeNextAttack` 2, `DisableAttackAnimationFrameMatching` 2, `AttackShakeTime` 2, `AttackStateCount` 5 (Known data, `csv_logic/*.toml` assignment lines).
+`DisableAttackAnimationFrameMatching` was found only as a load in a sub-table. It has since been read (#105, [`attack-clips.md`](attack-clips.md), `attack-clips-006`): it is an `AttackSequenceList` entry's column, and a step that sets it plays its clip at its own rate from when its slot was entered, off this schedule. Columns exist on this build: `VisualHitSpeed` 8 cells, `AttackFinishTime` 10, `TryToFinishAttackAnimation` 9, `TryToFinishAttackAnimationBeforeNextAttack` 2, `DisableAttackAnimationFrameMatching` 2, `AttackShakeTime` 2, `AttackStateCount` 5 (Known data, `csv_logic/*.toml` assignment lines).
 
 ## Direction selection
 

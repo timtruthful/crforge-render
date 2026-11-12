@@ -168,6 +168,7 @@ Findings: [`../findings/3d-more-actors.md`](../findings/3d-more-actors.md). Buil
     - code: `FUN_0094a9cc` adds a start-delay term (`param_8`) to the timer it is given; the plugin's attack frames do not (`attack-timer`)
 - method: as `actor3d-118`.
 - confidence: Known (code) for the 2D rule, approximated for 16.635; for 3D, as `actor3d-118`. The timer is the battle's, told on the frame (`w22-attack-timer`); between ticks the client interpolates, and the plugin draws ticks.
+- notes: **corrected by `attack-clips-003` and `attack-clips-004` (#105).** The step is not kept across states: any update outside an attack sets it to -1, and the client then reads the step list outside its bounds. The plugin now lets go of it outside an attack and draws the battle's step while none is held.
 
 ### actor3d-120: the attack-sequence forms' bake
 - decision: bake `Giant_EV1`, `BerserkerHero`, `BerserkerHero_BearForm` and `BowlerHero`, writing the row's `AttackSequence` as `row.attackSequence` only for a row the rule of `actor3d-118` applies to. Every step's state must be a baked `AnimClip` state with an `action_frame`, or the actor is refused.
