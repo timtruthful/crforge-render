@@ -901,6 +901,46 @@ class SceneTest {
   }
 
   @Test
+  @DisplayName("a pick lands on a character's own art, body and top and stand-in, not its bar or a shot's art")
+  void ownArtIsWhatAPickTakes() {
+    String roster =
+        ROSTER.replace(
+            "\"scalePercent\":87,", "\"scalePercent\":87,\"flyingHeight\":3000,\"blueTop\":\"b\",");
+    Scene.Units units = new Scene.Units(Roster.parse(roster), LIBRARY);
+    EntityFrame flyer =
+        new EntityFrame(
+            7, EntityKind.TROOP, 0, "Archer", 4000, 9000, 500, 50, 100, 0, 0, true, false,
+            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0);
+    EntityFrame unknown =
+        new EntityFrame(
+            8, EntityKind.BUILDING, 1, "Unknown", 6000, 9000, 500, 50, 100, 0, 0, false, false,
+            EntityState.NONE, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+    TickFrame frame = tick(0, flyer, unknown, projectile("Dart", 0, 4000, 8000, 4000, 9000, 1000));
+    units.tick(frame, 0);
+    Scene scene = Scene.of(null, frame, 1f, units, 0);
+    List<Integer> own = new ArrayList<>();
+    for (Scene.Item item : scene.items()) {
+      boolean isOwn = scene.isOwnArt(item);
+      if (item.bar() != null || item.silhouette() != null) {
+        assertThat(isOwn).as("a bar or a shadow: %s", item).isFalse();
+      } else if (item.sprite() != null) {
+        assertThat(isOwn).as("%s", item.sprite()).isEqualTo(item.sprite().id() == 7);
+        if (isOwn) {
+          own.add(item.sprite().id());
+          assertThat(item.sprite().lift()).isEqualTo(1500);
+        }
+      } else if (item.placeholder() != null) {
+        assertThat(isOwn).as("%s", item.placeholder()).isEqualTo(item.placeholder().id() == 8);
+        if (isOwn) {
+          own.add(item.placeholder().id());
+        }
+      }
+    }
+    // The flyer's body and the top its row draws over it, and the building's stand-in.
+    assertThat(own).containsExactlyInAnyOrder(7, 7, 8);
+  }
+
+  @Test
   @DisplayName("a shot at a flyer lands where the flyer is drawn: both lift by the same projection")
   void shotMeetsAFlyer() {
     String roster = ROSTER.replace("\"scalePercent\":87,", "\"scalePercent\":87,\"flyingHeight\":3000,");

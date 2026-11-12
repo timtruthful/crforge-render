@@ -210,6 +210,30 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     return drawnArena;
   }
 
+  /**
+   * The character whose art the last painted refresh drew at a pixel, or {@link DrawnArt#NO_ENTITY}:
+   * so that a hover or click on a flyer's lifted body or a tall sprite's head picks it, and the art
+   * on top wins (docs/parity/README.md, host-input). The pixel is in the rectangle {@link #present}
+   * was given, its row counted from the bottom, as {@link #arenaProjection} maps it. On no art the
+   * answer is none, and the host picks on the ground point under the pixel.
+   *
+   * @param pixelX the pixel column, from the rectangle's left edge
+   * @param pixelY the pixel row, from the rectangle's bottom edge
+   * @return the character's id, or {@link DrawnArt#NO_ENTITY} for none
+   */
+  @Override
+  public int entityAt(float pixelX, float pixelY) {
+    return entityAt(drawnArena, renderer == null ? null : renderer.drawn(), pixelX, pixelY);
+  }
+
+  /** A pixel back through the projection a paint drew with, onto the art that paint drew. */
+  static int entityAt(ArenaProjection projection, DrawnArt drawn, float pixelX, float pixelY) {
+    if (projection == null || drawn == null) {
+      return DrawnArt.NO_ENTITY;
+    }
+    return drawn.at(projection.x(pixelX), projection.y(pixelY));
+  }
+
   @Override
   public void close() {
     audio.close();

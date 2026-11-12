@@ -3,8 +3,11 @@ package crforgerender;
 import crforgerender.effects.Look;
 import crforgerender.effects.Reach;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
@@ -238,12 +241,37 @@ final class Scene {
   /** The King towers' poses, by entity id. */
   private final Map<Integer, Stage.KingPose> poses;
 
+  /**
+   * The items that are a character's own art: its body and what the row draws over it, a tower's
+   * sprites, a 3D actor, a stand-in. Not its shadow, its effects or its bar. What the host's pick
+   * answers on (docs/parity/README.md, host-input); not part of the scene's text.
+   */
+  private final Set<Item> ownArt;
+
   Scene(int tick, int bottomSide, List<Item> items, String location, Map<Integer, Stage.KingPose> poses) {
+    this(tick, bottomSide, items, location, poses, Set.of());
+  }
+
+  Scene(
+      int tick,
+      int bottomSide,
+      List<Item> items,
+      String location,
+      Map<Integer, Stage.KingPose> poses,
+      Set<Item> ownArt) {
     this.tick = tick;
     this.bottomSide = bottomSide;
     this.items = List.copyOf(items);
     this.location = location;
     this.poses = Map.copyOf(poses);
+    Set<Item> own = Collections.newSetFromMap(new IdentityHashMap<>());
+    own.addAll(ownArt);
+    this.ownArt = Collections.unmodifiableSet(own);
+  }
+
+  /** Whether an item of this scene is a character's own art, which a pick lands on. */
+  boolean isOwnArt(Item item) {
+    return ownArt.contains(item);
   }
 
   String location() {
@@ -527,7 +555,12 @@ final class Scene {
           body = body.withLook(look);
         }
         if (body != null) {
-          paint.add(row.kind().equals("AEO") ? GROUND : OBJECT, body);
+          int group = row.kind().equals("AEO") ? GROUND : OBJECT;
+          if (isCharacter(entity)) {
+            paint.addOwn(group, body);
+          } else {
+            paint.add(group, body);
+          }
           Sprite shadow = projectileShadow(row, entity, unit, tick, body);
           if (shadow != null) {
             paint.add(GROUND, shadow);
@@ -538,7 +571,11 @@ final class Scene {
           }
           Sprite top = top(row, entity, body);
           if (top != null) {
-            paint.add(OBJECT, top);
+            if (isCharacter(entity)) {
+              paint.addOwn(OBJECT, top);
+            } else {
+              paint.add(OBJECT, top);
+            }
           }
         }
       }
@@ -833,8 +870,21 @@ final class Scene {
     final List<List<Item>> groups =
         List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
 
+    /** Items that are a character's own art, by identity: see {@link Scene#isOwnArt}. */
+    final Set<Item> ownArt = Collections.newSetFromMap(new IdentityHashMap<>());
+
     void add(int group, Sprite sprite) {
       groups.get(group).add(new Item(sprite, null, null, null));
+    }
+
+    /** Adds a character's own art. */
+    void addOwn(int group, Item item) {
+      groups.get(group).add(item);
+      ownArt.add(item);
+    }
+
+    void addOwn(int group, Sprite sprite) {
+      addOwn(group, new Item(sprite, null, null, null));
     }
   }
 
@@ -945,14 +995,18 @@ final class Scene {
         Look towerLook = overlay == null ? null : overlay.look(entity.id(), bottomSide);
         stage
             .tower(entity, latest.tick(), x, y, bottomSide)
-            .forEach(sprite -> paint.add(OBJECT, towerLook == null ? sprite : sprite.withLook(towerLook)));
+            .forEach(sprite -> paint.addOwn(OBJECT, towerLook == null ? sprite : sprite.withLook(towerLook)));
         Stage.KingPose pose = stage.pose(entity, bottomSide);
         if (pose != null) {
           poses.put(entity.id(), pose);
         }
         paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, stage.barAnchor(entity, bottomSide), entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
       } else if (shown != null) {
-        paint.groups.get(OBJECT).add(new Item(null, null, null, null, shown));
+        if (isCharacter(entity)) {
+          paint.addOwn(OBJECT, new Item(null, null, null, null, shown));
+        } else {
+          paint.groups.get(OBJECT).add(new Item(null, null, null, null, shown));
+        }
         if (hp >= 0) {
           paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, actors.lift(entity), Float.NaN, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
         }
@@ -970,9 +1024,7 @@ final class Scene {
         if (overlay != null && overlay.drawsArea(entity)) {
           continue;
         }
-        paint.groups
-            .get(entity.kind() == EntityKind.AREA_EFFECT ? GROUND : OBJECT)
-            .add(
+        Item standIn =
                 new Item(
                     null,
                     new Placeholder(
@@ -989,7 +1041,13 @@ final class Scene {
                         entity.radius(),
                         hp),
                     null,
-                    null));
+                    null);
+        int group = entity.kind() == EntityKind.AREA_EFFECT ? GROUND : OBJECT;
+        if (isCharacter(entity)) {
+          paint.addOwn(group, standIn);
+        } else {
+          paint.groups.get(group).add(standIn);
+        }
       }
     }
     while (nextDeco < decos.size()) {
@@ -1000,7 +1058,14 @@ final class Scene {
     }
     List<Item> items = new ArrayList<>();
     paint.groups.forEach(items::addAll);
-    return new Scene(latest.tick(), bottomSide, items, stage == null ? null : stage.location(), poses);
+    return new Scene(
+        latest.tick(), bottomSide, items, stage == null ? null : stage.location(), poses, paint.ownArt);
+  }
+
+  /** A troop, a building or a tower: what the host's pick takes, as its own pick does. */
+  static boolean isCharacter(EntityFrame entity) {
+    EntityKind kind = entity.kind();
+    return kind == EntityKind.TROOP || kind == EntityKind.BUILDING || kind == EntityKind.TOWER;
   }
 
   /** Whether a point on the arena's length is as far from the viewer as another, or further. */

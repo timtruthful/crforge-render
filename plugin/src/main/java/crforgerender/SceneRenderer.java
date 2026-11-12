@@ -81,6 +81,9 @@ final class SceneRenderer implements AutoCloseable {
 
   private final float[] quad = new float[4 * 6];
 
+  /** Where the last paint drew each character's own art, for the host's pick. */
+  private final DrawnArt drawn = new DrawnArt();
+
   SceneRenderer(ArtLibrary library, HudData hud, Roster.ShadowLook shadowLook) {
     this(library, hud, shadowLook, Map.of());
   }
@@ -129,9 +132,15 @@ final class SceneRenderer implements AutoCloseable {
     int time = scene.tick() * ClipClock.TICK_MS;
     // Pixels a game unit across the arena covers, for the 3D actors' offscreen size.
     float pixelsPerGameUnit = viewWidth / (2 * camera.halfWidth());
+    drawn.clear();
     for (Scene.Item item : scene.items()) {
       if (item.silhouette() != null) {
         continue;
+      }
+      if (scene.isOwnArt(item)) {
+        drawn.open(itemId(item));
+      } else {
+        drawn.close();
       }
       if (item.actor() != null) {
         if (drawing) {
@@ -160,6 +169,7 @@ final class SceneRenderer implements AutoCloseable {
         placeholder(item.placeholder(), scene.bottomSide());
       }
     }
+    drawn.close();
     if (drawing) {
       batch.flush();
     }
@@ -168,6 +178,21 @@ final class SceneRenderer implements AutoCloseable {
     }
     Gdx.gl.glDisable(GL20.GL_BLEND);
     release();
+  }
+
+  /** Where the last paint drew each character's own art. */
+  DrawnArt drawn() {
+    return drawn;
+  }
+
+  private static int itemId(Scene.Item item) {
+    if (item.sprite() != null) {
+      return item.sprite().id();
+    }
+    if (item.actor() != null) {
+      return item.actor().id();
+    }
+    return item.placeholder().id();
   }
 
   /**
@@ -194,6 +219,9 @@ final class SceneRenderer implements AutoCloseable {
       quad[6 * i + 3] = add;
       quad[6 * i + 4] = corners[i][2];
       quad[6 * i + 5] = corners[i][3];
+      if (shown.alpha() > 0) {
+        drawn.extend(quad[6 * i], quad[6 * i + 1]);
+      }
     }
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     batch.begin(projection);
@@ -412,6 +440,9 @@ final class SceneRenderer implements AutoCloseable {
       this.strip[6 * i + 3] = add;
       this.strip[6 * i + 4] = p[4 * i + 2];
       this.strip[6 * i + 5] = p[4 * i + 3];
+      if (color[3] > 0) {
+        drawn.extend(this.strip[6 * i], this.strip[6 * i + 1]);
+      }
     }
     batch.strip(texture, blend, this.strip, count);
   }
@@ -455,6 +486,8 @@ final class SceneRenderer implements AutoCloseable {
       shapes.circle(x, y, Math.max(placeholder.radius(), 300), 24);
     } else {
       float half = Math.max(placeholder.radius(), 400);
+      drawn.extend(x - half, y - half);
+      drawn.extend(x + half, y + half);
       shapes.setColor(color);
       shapes.rect(x - half, y - half, 2 * half, 2 * half);
     }
