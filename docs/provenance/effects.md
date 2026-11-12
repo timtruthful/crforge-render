@@ -81,6 +81,26 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - method: decompile read; `EffectsTest`. The routine's guard and callers were not recovered.
 - confidence: Known for the routine and, from the sim, for the moment; the rule stays 16.402.20's.
 
+### effects-landing: a jump's `LandingEffect`
+- decision: a unit told in `JUMPING` and then in any other state fires its row's `LandingEffect` on that tick, at the unit as told, at no angle.
+- source:
+    - libg: the object's state setter [`FUN_0107f2c8`]: a stored state of 5 with the row's `LandingEffect` (`+0x100` [`FUN_00ee066c`]) set hands that effect to the object's graphics (`+0x58`, vtable `+0x80`) as the new state is stored, as read for the sound (`audio-026` in [`audio.md`](audio.md))
+    - table: `LandingEffect` on 12 reached rows that the bake keeps with a drawn effect; the river jumpers have `JumpHeight` 4000
+    - crforge: presentation-api `EntityFrame.state`, `EntityState.JUMPING` (the fork's `GridEntityState.JUMPING` is 5)
+- version: 16.402.20; data 16.635.3
+- method: the sound's read, reused; `ColourTest`, `test_bake_effects`.
+- confidence: Known (code) for the moment; the tick is the first told out of the jump. The graphics-side spawn's place and angle were not read.
+
+### effects-limit: `DestroyAtLimitEffect`
+- decision: a unit whose row the bake keeps `DestroyAtLimitEffect` for, gone with no death told, fires it at where it was last told, at no angle. The bake keeps it only on rows with `DestroyAtLimit`.
+- source:
+    - libg: the object's spawn routine [`FUN_010800bc`], when the row's `SpawnLimit` (`+0x480`) is positive, its spawns left are used up and `DestroyAtLimit` (`+0x3de`) is set, marks the object to go and, if the row's `DestroyAtLimitEffect` (`+0x1d8`) is set, spawns it at the object's position through the world's effect listener, as `effects-spawner`; read for the sound (`audio-025` in [`audio.md`](audio.md))
+    - table: `CHARACTER.PhoenixEgg`: `DestroyAtLimit`, `SpawnLimit` 1, `DestroyAtLimitEffect` `egg_phoenix_die`, the one row
+    - crforge: presentation-api `TickFrame.deaths`; the API tells a leave at the limit as no death
+- version: 16.402.20; data 16.635.3
+- method: the sound's read, reused; `ColourTest`, `test_bake_effects`.
+- confidence: Known (code) for the rule; that a leave with no death told is the limit is Derived from the API's contract.
+
 ### effects-buffs: a buff's effects
 - decision: from the buffs the API tells each tick, play a buff's `Effect` once as it appears, `PreContinuousEffect` then `ContinuousEffect` and `TopEffect` attached, with their scale columns, and stop the lasting ones as it goes.
 - source:

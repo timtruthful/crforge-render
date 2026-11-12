@@ -15,7 +15,7 @@ Assets and tables: client 16.635.7, data 16.635.3. **Code rules: client 16.402.2
 - **Kamikaze.** A unit whose kamikaze attack fired plays its row's `KamikazeEffect` and **no** death effect, a buff's override included.
 - **Beams.** A clip component with a `FlashWidth` and a target is turned to the target and stretched along its x by the distance over that width. Tesla, Electro Wizard and Zappies beams (`TargetedHitEffect`) play on each strike told; the Inferno Tower's, Inferno Dragon's and Mighty Miner's (`TargettedDamageEffect1` to `3`) last while the attack holds, by stage.
 
-**Not established, so still tracked gaps:** buffs' `MarkEffect` (their `HitEffect` and `RemoveEffect` are now drawn: "A buff's moments" in [`effects.md`](effects.md)); `DestroyAtLimitEffect`; the inferno's `FlameEffect` and `DamageLevelTransitionEffect` columns; the deploy, `LoopingFilter` and `DashFilter` filters; `TargetEffectY` and pivot offsets for beams. Each is listed below with what is known.
+**Not established, so still tracked gaps:** buffs' `MarkEffect` (their `HitEffect` and `RemoveEffect` are now drawn: "A buff's moments" in [`effects.md`](effects.md), and `DestroyAtLimitEffect` now plays: `limit` in [`../parity/effects.md`](../parity/effects.md)); the inferno's `FlameEffect` and `DamageLevelTransitionEffect` columns; the deploy, `LoopingFilter` and `DashFilter` filters; `TargetEffectY` and pivot offsets for beams. Each is listed below with what is known.
 
 Nothing here was rendered on this branch or compared with the real game: the light run of [`../staging.md`](../staging.md) carries unit tests only, and staging renders.
 

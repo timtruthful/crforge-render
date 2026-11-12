@@ -196,6 +196,16 @@ class RowTest(unittest.TestCase):
         self.assertEqual(value["numbers"], {"LoadTime": 1200, "VariableDamageTime1": 2000, "VariableDamageTime2": 2000})
         self.assertIn("effects:filter_damage_right", state.filters)
 
+    def test_a_unit_keeps_its_landing_and_its_limit_effect_only_with_destroy_at_limit(self):
+        rows = {
+            ("CHARACTER", "Egg"): {"DestroyAtLimit": True, "DestroyAtLimitEffect": "boom", "LandingEffect": "boom"},
+            ("CHARACTER", "Other"): {"DestroyAtLimitEffect": "boom"},
+        }
+        table, state = self.state(rows)
+        value = bake_effects.row_value(table, state, "Egg")["CHARACTER"]
+        self.assertEqual(value["columns"], {"LandingEffect": "boom", "DestroyAtLimitEffect": "boom"})
+        self.assertIsNone(bake_effects.row_value(table, state, "Other"))
+
     def test_a_buff_keeps_its_hit_clock_damage_and_remove_scale(self):
         rows = {
             ("BUFF", "Snare"): {

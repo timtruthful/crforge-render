@@ -56,6 +56,9 @@ public final class Effects {
   /** A beam lasting from an attacker to its victim, by attacker id: the inferno's. */
   private final Map<Integer, Beam> beams = new TreeMap<>();
 
+  /** The entities a death was told for: their leaving is not a limit's (docs/parity/effects.md, limit). */
+  private final Set<Integer> deathTold = new HashSet<>();
+
   /** The tick each unit was first told attacking, in its current attack. */
   private final Map<Integer, Integer> attackingSince = new HashMap<>();
 
@@ -162,12 +165,18 @@ public final class Effects {
       cloneLook(entity);
     }
     for (EntityFrame entity : frame.entities()) {
-      if (!known.containsKey(entity.id())) {
+      EntityFrame before = known.get(entity.id());
+      if (before == null) {
         appeared(entity, now);
+      } else {
+        landed(before, entity);
       }
       lastingStart(entity);
     }
     for (DeathFrame death : frame.deaths()) {
+      if (now.containsKey(death.id()) || known.containsKey(death.id())) {
+        deathTold.add(death.id());
+      }
       died(death, now);
     }
     for (StrikeFrame strike : frame.strikes()) {
@@ -311,8 +320,42 @@ public final class Effects {
     }
   }
 
+  /**
+   * A jump's landing: the 16.402.20 state setter, as a unit leaves logic state 5 (JUMPING) for another,
+   * hands its row's LandingEffect to the unit's graphics (audio-026). The API tells states each tick, so
+   * it fires on the first tick told out of JUMPING, at the unit as then told (docs/parity/effects.md,
+   * landing).
+   */
+  private void landed(EntityFrame before, EntityFrame entity) {
+    if (before.state() == EntityState.JUMPING && entity.state() != EntityState.JUMPING) {
+      fire("LandingEffect", entity);
+    }
+  }
+
+  /**
+   * A spawner leaving at its limit: the 16.402.20 spawn routine, once a DestroyAtLimit row has used its
+   * SpawnLimit, marks it to go and spawns its DestroyAtLimitEffect at its place through the world's
+   * effect listener (audio-025). The API tells that leave as no death, so a row the bake keeps the
+   * column for, gone with no death told, is taken as it, at where it was last told
+   * (docs/parity/effects.md, limit).
+   */
+  private void limit(EntityFrame last) {
+    if (deathTold.contains(last.id())) {
+      return;
+    }
+    Row row = entityRow(last);
+    String effect = row == null ? null : row.columns().get("DestroyAtLimitEffect");
+    if (effect != null) {
+      start(effect, last, last, last.x(), last.y(), 0, 0, Options.NONE);
+    }
+  }
+
   /** An entity left: what it held stops, and what its leaving shows fires. */
   private void left(EntityFrame last) {
+    if (last.kind() == EntityKind.TROOP || last.kind() == EntityKind.BUILDING) {
+      limit(last);
+    }
+    deathTold.remove(last.id());
     List<EffectRun> held = lasting.remove(last.id());
     if (held != null) {
       held.forEach(EffectRun::stop);

@@ -28,12 +28,16 @@ class ColourTest {
         "Rage":{"BUFF":{"filter":"effects:warm"}},
         "Balloon":{"CHARACTER":{"columns":{"DeathEffect":"die","KamikazeEffect":"boom"},"kamikaze":true}},
         "Spirit":{"CHARACTER":{"columns":{"DeathEffect":"die"},"kamikaze":true}},
+        "Hog":{"CHARACTER":{"columns":{"LandingEffect":"land"}}},
+        "Egg":{"CHARACTER":{"columns":{"DeathEffect":"die","DestroyAtLimitEffect":"limit"}}},
         "Inferno":{"BUILDING":{"columns":{"TargettedDamageEffect1":"b1","TargettedDamageEffect2":"b2","TargettedDamageEffect3":"b3"},
           "numbers":{"LoadTime":1200,"VariableDamageTime1":2000,"VariableDamageTime2":2000}}},
         "Tesla":{"BUILDING":{"columns":{"AttackStartEffect":"beam"}}},
         "Zapper":{"CHARACTER":{"columns":{"DamageEffect":"flash"}}}},
        "effects":{
         "die":{"parts":[{"sc":"fx","export":"die","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "land":{"parts":[{"sc":"fx","export":"land","timeMs":0,"layer":"Base","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "limit":{"parts":[{"sc":"fx","export":"limit","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "boom":{"parts":[{"sc":"fx","export":"boom","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "beam":{"parts":[{"sc":"fx","export":"beam","timeMs":0,"layer":"Above","scale":70,"flashWidth":80}],"scale":200,"loop":false,"forcedMs":0,"follow":false},
         "b1":{"parts":[{"sc":"fx","export":"b1","timeMs":0,"layer":"Above","scale":100,"flashWidth":170}],"scale":100,"loop":true,"forcedMs":0,"follow":false},
@@ -185,6 +189,36 @@ class ColourTest {
             List.of()),
         0);
     assertThat(clips(effects)).containsExactly("boom", "die");
+  }
+
+  @Test
+  void a_jump_lands_on_the_first_tick_told_out_of_jumping() {
+    Effects effects = effects();
+    EntityFrame running = troop(1, 0, "Hog", 1000, 1000);
+    EntityFrame jumping = unit(1, EntityKind.TROOP, 0, "Hog", 1000, 1000, EntityState.JUMPING, List.of(), false, false, 0, 0);
+    effects.tick(tick(0, running), 0);
+    effects.tick(tick(1, jumping), 0);
+    effects.tick(tick(2, jumping), 0);
+    assertThat(clips(effects)).isEmpty();
+    effects.tick(tick(3, troop(1, 0, "Hog", 1000, 2000)), 0);
+    List<Part> parts = effects.parts(0, 0);
+    assertThat(parts).extracting(Part::clip).containsExactly("land");
+    assertThat(parts.get(0).y()).isEqualTo(2000f);
+  }
+
+  @Test
+  void a_limit_row_gone_with_no_death_told_plays_its_limit_effect_where_it_was() {
+    Effects effects = effects();
+    effects.tick(tick(0, troop(1, 0, "Egg", 1000, 1000), troop(2, 0, "Egg", 3000, 3000)), 0);
+    effects.tick(tick(1, troop(1, 0, "Egg", 1000, 1000), troop(2, 0, "Egg", 3000, 3000)), 0);
+    // Egg 2 is told dead, then leaves: its death effect, not its limit's. Egg 1 leaves with none told.
+    effects.tick(
+        events(2, List.of(new DeathFrame(2, "Egg", 0, 3000, 3000, DeathCause.KILLED)), List.of(), troop(1, 0, "Egg", 1000, 1000)),
+        0);
+    effects.tick(tick(3), 0);
+    List<Part> parts = effects.parts(0, 0);
+    assertThat(parts).extracting(Part::clip).containsExactly("die", "limit");
+    assertThat(parts.get(1).x()).isEqualTo(1000f);
   }
 
   @Test

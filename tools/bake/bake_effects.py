@@ -56,13 +56,18 @@ COLUMNS = {
     "CHARACTER": (
         "SpawnEffect", "DeathEffect", "AttackStartEffect", "ProjectileEffect", "DamageEffect", "DamageEffectSpecial",
         "MoveEffect", "ContinuousEffect", "KamikazeEffect", "TargetedHitEffect", "TargetedHitEffectSpecial",
-        "TargettedDamageEffect1", "TargettedDamageEffect2", "TargettedDamageEffect3",
+        "TargettedDamageEffect1", "TargettedDamageEffect2", "TargettedDamageEffect3", "LandingEffect",
+        "DestroyAtLimitEffect",
     ),
     "PROJECTILE": ("HitEffect", "TrailEffect", "DeathEffect"),
     "AEO": ("ScaledEffect", "LoopingEffect", "OneShotEffect"),
     "BUFF": ("ContinuousEffect", "PreContinuousEffect", "MarkEffect", "Effect", "HitEffect", "TopEffect", "RemoveEffect", "DeathEffectOverride"),
 }
 COLUMNS["BUILDING"] = COLUMNS["CHARACTER"]
+# A column kept only on a row whose flag is set: `DestroyAtLimitEffect` plays only as a `DestroyAtLimit`
+# row leaves at its spawn limit (16.402.20's spawn routine; docs/parity/effects.md, limit), as the
+# audio bake keeps it.
+FLAGGED = {"DestroyAtLimitEffect": "DestroyAtLimit"}
 # A buff's numbers its effects read (docs/findings/effects.md, "Status effects"): the hit clock and
 # its damage gate for HitEffect, and RemoveEffect's scale.
 BUFF_NUMBERS = (
@@ -294,6 +299,8 @@ def row_value(rows, bake_state, name):
         row = rows.merged((section, key))
         found = {}
         for column in columns:
+            if column in FLAGGED and not row.get(FLAGGED[column]):
+                continue
             effect = row.get(column)
             if isinstance(effect, str) and effect and bake_state.effect(effect):
                 found[column] = effect

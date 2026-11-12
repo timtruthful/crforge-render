@@ -264,7 +264,7 @@ All effects pass through one scene spawner, which also picks a level variant fro
 |---|---|---|---|
 | `SpawnEffect` | Logic spawn routine | At creation, if a row value is positive and no special spawn parameter is set (**Believed** deploy time) | Known (code) for the path |
 | `SpawnEffect` | Character graphics update | Two more paths: non-deploying state without a row flag, and when deploy progress passes a stored frame with alpha above a stored level | Known (code); state meanings **Believed** |
-| `LandingEffect` | Logic state change | Entering logic state 5 | Known (code) for the path; state meaning **Believed** |
+| `LandingEffect` | Logic state change | Leaving logic state 5 (`JUMPING`): a second read found the setter plays it on the branch for a stored state of 5, as the new state is stored ([`audio-026`](../provenance/audio.md)) | Known (code) for the path and the moment |
 | `TakeDamageEffect` | Logic routine | With a damage-related update, scale 1 | Known (code) for the call; **Believed** it is the damage routine |
 | `ChargeEffect` | Character graphics update | While a clip is running, not in state 3 | Known (code); latch not traced |
 | `DashEffect` | Graphics paths | Two sites | Known (code) that they exist; moment not traced |
