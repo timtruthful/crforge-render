@@ -74,7 +74,7 @@ A quality test picks the route: a settings pair equal to 2 and non-zero. If it f
 - `Scene.Silhouette` holds the values, and they are part of the scene text, so the determinism hash covers them.
 - `ShadowPass` draws them through a half-size target and composites, with the package shader's formula. `Scene` paints them before everything else, so under ground art.
 
-The renderer's clip-unit scale of 40 game units is still `placement-scale`'s by-eye value. Offsets and the lean use it too, so a change there moves them with the body.
+The scene counts 40 game units a clip unit, and on a location's camera that is one art unit a clip unit, the client's scale (`placement-scale`, [`unit-art-scale.md`](unit-art-scale.md)). Offsets and the lean are in the same clip units, so they move with the body.
 
 ## Data, this build (**Known**)
 

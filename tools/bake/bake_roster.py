@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Bakes the art of the 2D card roster from the raw game package into what the plugin loads.
 
-Reads split_3.apk out of the XAPK into a work file (it is deflated inside the XAPK, so seeking in it
-there would inflate it again for every read) and never runs anything from it. From it:
+Reads the asset split (`innerApk` in version.properties) out of the XAPK into a work file (it is
+deflated inside the XAPK, so seeking in it there would inflate it again for every read) and never runs anything from it. From it:
 
   assets/csv_logic/**              the card, character, building, projectile and area effect rows
   assets/legacy_vfx/effects.json   the components of the effects an area effect row names
@@ -48,9 +48,27 @@ import texture2ddecoder
 import zstandard
 from PIL import Image
 
-# The game package this bake reads: a version migration changes these two, and the lock, alone.
-INNER_APK = "split_3.apk"
-DATA_VERSION = "16.635.3"
+# The game version under work, named once at the repository root (docs/migration.md).
+VERSION_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "version.properties")
+
+
+def read_version(path=VERSION_FILE):
+    """version.properties as {key: value}: `key=value` lines, `#` comments."""
+    values = {}
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip()
+    return values
+
+
+# The game package this bake reads. A version move changes version.properties, the locks, and the
+# other places docs/migration.md lists.
+VERSION = read_version()
+INNER_APK = VERSION["innerApk"]
+DATA_VERSION = VERSION["dataVersion"]
 
 # The location whose shadow colour the renderer uses (docs/parity/README.md, shadow-look).
 SHADOW_LOCATION = "PvP_goblin"
@@ -80,7 +98,9 @@ IDENTITY_COLOR = (255, 255, 255, 255, 0, 0, 0)
 # The apk's row tables, as coverage-inventory.md walks them.
 OBJECT_SECTIONS = ("CHARACTER", "BUILDING", "PROJECTILE", "AEO", "BUFF", "ACTION", "ABILITY", "CLIENT_ACTION", "EXT")
 ENTITY_SECTIONS = ("CHARACTER", "BUILDING", "PROJECTILE", "AEO")
-CROWN_TOWERS = ("KingTower", "PrincessTower")
+# The table of the tower selections. A battle stands the towers of each side's selection: the rows its
+# spawn group places (docs/parity/README.md, tower-troops).
+SUPPORT_CARDS = "assets/csv_logic/support_cards.toml"
 TOP_LEVEL_TABLES = {
     "characters_base.toml": "CHARACTER",
     "buildings.toml": "BUILDING",
@@ -991,11 +1011,44 @@ def arena_art(rows, apk, load_sc, gaps):
     }
 
 
-def tower_art(rows, apk, load_sc, gaps):
-    """The towers' value in arena.json: each default tower's clips, its troop, ruler and ruin."""
+def tower_rows(rows, apk):
+    """The building rows a tower selection can stand: each in-use support card's spawn group's objects."""
+    cards = parse_toml(rows.read(apk, SUPPORT_CARDS).decode("utf-8", "replace"))
+    names = set()
+    for key, card in cards.items():
+        if not isinstance(card, dict) or truthy(card.get("NotInUse")):
+            continue
+        group = rows.rows.get(("ABILITY", card.get("SpawnGroup")))
+        if group is None or not group.get("Objects"):
+            raise Refused("support card %s: spawn group %s places nothing" % (key, card.get("SpawnGroup")))
+        for placed in group["Objects"]:
+            if ("BUILDING", placed["Data"]) not in rows.rows:
+                raise Refused("support card %s places %s, which is no building" % (key, placed["Data"]))
+            names.add(placed["Data"])
+    return sorted(names)
+
+
+def tower_projectiles(rows, towers):
+    """What the towers fire, by tower: every projectile row a walk from the tower's row reaches.
+
+    That is its `Projectile`, its troop's, and any its actions fire, such as the Royal Chef's
+    pancakes. No card reaches them, as a tower is no card.
+    """
+    fired = {}
+    for tower in towers:
+        reached = {"rows": set(), "effects": set(), "prefab": False}
+        rows._walk_row(tower, reached)
+        for name in reached["rows"]:
+            if any(section == "PROJECTILE" for section, _ in rows.by_name.get(name, ())):
+                fired.setdefault(name, set()).add(tower)
+    return fired
+
+
+def tower_art(rows, apk, load_sc, gaps, names):
+    """The towers' value in arena.json: each tower's clips, its troop, ruler and ruin, by row."""
     emitters = json.loads(rows.read(apk, "assets/legacy_vfx/emitters.json"))
     towers = {}
-    for name in CROWN_TOWERS:
+    for name in names:
         row = rows.merged(("BUILDING", name))
         sc_file = load_sc(row["FileName"])
         entry = {
@@ -1028,6 +1081,13 @@ def tower_art(rows, apk, load_sc, gaps):
                 "blueClips": clip_set(troop_file, character["BlueExportName"], troop, gaps),
                 "redClips": clip_set(troop_file, character["RedExportName"], troop, gaps),
             }
+            # A part the troop's row draws over it, as a unit's (Roster's top).
+            for side, column in (("blueTop", "BlueTopExportName"), ("redTop", "RedTopExportName")):
+                if character.get(column):
+                    why = troop_file.add_export(character[column])
+                    if why:
+                        raise Refused("%s: %s: %s" % (troop, character[column], why))
+                    entry["troop"][side] = character[column]
         if bool(row.get("IsSummoner")):
             ruler_file = load_sc(RULER_SC)
             for export in RULER_EXPORTS.values():
@@ -1092,9 +1152,10 @@ def run_bake(args, apk):
             reached_rows[form["row"]] = sorted(reached["rows"])
             for row in reached["rows"]:
                 reached_by.setdefault(row, set()).add(form["row"])
-    # A crown tower is no card, so no form reaches what it fires.
-    for tower in CROWN_TOWERS:
-        reached_by.setdefault(rows.merged(("BUILDING", tower))["Projectile"], set()).add(tower)
+    # A tower is no card, so no form reaches what it fires.
+    towers = tower_rows(rows, apk)
+    for projectile, firing in tower_projectiles(rows, towers).items():
+        reached_by.setdefault(projectile, set()).update(firing)
 
     sources, sc_files, gaps = {}, {}, []
 
@@ -1125,7 +1186,7 @@ def run_bake(args, apk):
 
     look = shadow_look(rows, apk)
     stage = arena_art(rows, apk, load_sc, gaps)
-    stage["towers"] = tower_art(rows, apk, load_sc, gaps)
+    stage["towers"] = tower_art(rows, apk, load_sc, gaps, towers)
 
     sources.update(rows.read_files)
     # Every source is hashed and held to the lock before anything is written, so that a refused

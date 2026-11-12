@@ -261,7 +261,10 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | Cannon_EV1_barrage_visualizer_JULIO | AEO | effects_evolution | yes | crosshair |
 | Cannon_EV1_barrage_visualizer_fast | AEO | effects_evolution | yes | crosshair |
 | Cannon_EV1_barrage_visualizer_slow | AEO | effects_evolution | yes | crosshair |
+| CannoneerProjectile | PROJECTILE | chr_cannoneer_troop | yes | not reached |
 | ChampionGuard | CHARACTER | chr_little_prince_guard_dl | yes | attack1, dash1, deploy1, run1 |
+| ChefTower_pancake_projectile | PROJECTILE | chr_royal_chef | yes | not reached |
+| ChefTower_spatula_projectile | PROJECTILE | chr_royal_chef | yes | not reached |
 | Clone | AEO | effects only | yes | blue, ground, red |
 | DarkPrince | CHARACTER | chr_black_knight | yes | attack1, idle1, run1 |
 | DarkWitch | CHARACTER | chr_dark_witch | yes | attack1, idle1, run1 |
@@ -473,6 +476,7 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | Tombstone | BUILDING | building_tombstone | yes | blue, red |
 | Tornado | AEO | effects only | yes | blue, red |
 | TowerCannonball | PROJECTILE | effects | yes | large, shadow |
+| TowerKnifeThrowerProjectile | PROJECTILE | chr_knives_thrower_troop | yes | not reached |
 | TowerPrincessProjectile | PROJECTILE | effects | yes | enemy, shadow |
 | Valkyrie | CHARACTER | chr_valkyrie | yes | attack1, idle1, run1 |
 | Valkyrie_EV1 | CHARACTER | chr_valkyrie_evolution | yes | attack1, idle1, run1 |

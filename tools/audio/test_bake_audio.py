@@ -126,24 +126,68 @@ class Tables(unittest.TestCase):
         table = bake.read_globals("SOUND_START_TIMES,,,,,180,,\n,,,,,60,,\nOTHER,x,,,,,,\n")
         self.assertEqual(table["SOUND_START_TIMES"], ["180", "60"])
 
+    def test_indented_keys_and_headers_are_read(self):
+        rows = {}
+        bake.read_rows(
+            '  [CHARACTER.A]\n    DeathEffect = "boom"\n    HitSpeed = 900\n    LoopMoveEffect = true\n    Air = false\n'
+            '[[ACTION.A.Sub]]\n    Effect = "no"\n',
+            rows,
+        )
+        self.assertEqual(rows[("CHARACTER", "A")], {"DeathEffect": "boom", "HitSpeed": 900, "LoopMoveEffect": 1, "Air": 0})
+
     def test_effects_flatten_with_nested_times(self):
         effects = {
             "A": {"RenderableComponents": [{"Sound": "soundbanks/b/s1", "Time": 50}, {"Effect": "B", "Time": 100}]},
             "B": {"RenderableComponents": [{"Sound": "soundbanks/b/s2", "Time": 25}, {"Effect": "A"}]},
         }
         found = []
-        bake.flatten_effect(effects, "A", 0, found, frozenset())
-        self.assertEqual(sorted(found), [(50, "soundbanks/b/s1"), (125, "soundbanks/b/s2")])
+        self.assertTrue(bake.flatten_effect(effects, "A", 0, found, frozenset()))
+        self.assertEqual(sorted(found), [(50, "soundbanks/b/s1", 0), (125, "soundbanks/b/s2", 0)])
 
     def test_a_negative_time_starts_at_once(self):
         found = []
         bake.flatten_effect({"A": {"RenderableComponents": [{"Sound": "soundbanks/b/s", "Time": -40}]}}, "A", 0, found, frozenset())
-        self.assertEqual(found, [(0, "soundbanks/b/s")])
+        self.assertEqual(found, [(0, "soundbanks/b/s", 0)])
 
-    def test_a_loop_is_seen_through_nesting(self):
-        effects = {"A": {"RenderableComponents": [{"Effect": "B"}]}, "B": {"Loop": True}}
-        self.assertTrue(bake.effect_loops(effects, "A"))
-        self.assertFalse(bake.effect_loops({"C": {}}, "C"))
+    def test_a_loop_without_a_forced_length_starts_each_sound_once(self):
+        found = []
+        effects = {"L": {"Loop": True, "RenderableComponents": [{"Sound": "soundbanks/b/s", "Time": 30}]}}
+        bake.flatten_effect(effects, "L", 0, found, frozenset())
+        self.assertEqual(found, [(30, "soundbanks/b/s", 0)])
+
+    def test_a_loop_with_a_forced_length_repeats_and_what_is_past_it_never_starts(self):
+        effects = {
+            "L": {
+                "Loop": True,
+                "ForcedLength": 400,
+                "RenderableComponents": [
+                    {"Sound": "soundbanks/b/s", "Time": 100},
+                    {"Sound": "soundbanks/b/late", "Time": 400},
+                    {"Effect": "N", "Time": 300},
+                ],
+            },
+            "N": {"RenderableComponents": [{"Sound": "soundbanks/b/n1"}, {"Sound": "soundbanks/b/n2", "Time": 150}]},
+        }
+        found = []
+        self.assertTrue(bake.flatten_effect(effects, "L", 0, found, frozenset()))
+        self.assertEqual(sorted(found), [(100, "soundbanks/b/s", 400), (300, "soundbanks/b/n1", 400)])
+
+    def test_a_forced_length_without_a_loop_ends_it_once(self):
+        effects = {"F": {"ForcedLength": 200, "RenderableComponents": [{"Sound": "soundbanks/b/a"}, {"Sound": "soundbanks/b/b", "Time": 200}]}}
+        found = []
+        bake.flatten_effect(effects, "F", 0, found, frozenset())
+        self.assertEqual(found, [(0, "soundbanks/b/a", 0)])
+
+    def test_a_buff_loop_flag_loops_its_effect_and_a_repeat_inside_a_repeat_is_refused(self):
+        effects = {
+            "C": {"ForcedLength": 500, "RenderableComponents": [{"Sound": "soundbanks/b/c"}]},
+            "O": {"Loop": True, "ForcedLength": 900, "RenderableComponents": [{"Effect": "I"}]},
+            "I": {"Loop": True, "ForcedLength": 300, "RenderableComponents": [{"Sound": "soundbanks/b/i"}]},
+        }
+        found = []
+        bake.flatten_effect(effects, "C", 0, found, frozenset(), force_loop=True)
+        self.assertEqual(found, [(0, "soundbanks/b/c", 500)])
+        self.assertFalse(bake.flatten_effect(effects, "O", 0, [], frozenset()))
 
     def test_a_flying_body_impacts_with_its_death_effect_and_others_with_their_hit(self):
         rows = {}
@@ -159,16 +203,104 @@ class Tables(unittest.TestCase):
         self.assertEqual(bake.impact_effect(rows, "Bomb"), ("HitEffect", "hit"))
         self.assertIsNone(bake.impact_effect(rows, "Plain"))
 
-    def test_a_moment_takes_the_enemy_version_and_a_loop_is_a_gap(self):
-        effects = {"A": {"EnemyVersion": "A_enemy"}, "A_enemy": {}, "L": {"Loop": True}}
+    def test_a_moment_takes_the_enemy_version(self):
+        effects = {"A": {"EnemyVersion": "A_enemy"}, "A_enemy": {}}
         gaps = []
         self.assertEqual(
             bake.moment_effects(effects, "Row", "DeathEffect", "A", gaps),
             [("DeathEffect", 0, "A"), ("DeathEffect", 1, "A_enemy")],
         )
-        self.assertEqual(bake.moment_effects(effects, "Row", "ProjectileImpact", "L", gaps, "HitEffect"), [])
         self.assertEqual(bake.moment_effects(effects, "Row", "DeathEffect", "absent", gaps), [])
-        self.assertEqual([g[1] for g in gaps], ["Row HitEffect", "Row DeathEffect"])
+        self.assertEqual([g[1] for g in gaps], ["Row DeathEffect"])
+
+    def test_a_repeating_sound_plays_only_on_a_lasting_moment(self):
+        effects = {"R": {"Loop": True, "ForcedLength": 400, "RenderableComponents": [{"Sound": "soundbanks/b/r"}]}}
+        found = [("MoveEffect", 0, "R")]
+        keys, moments, gaps = set(), [], []
+        bake.add_moments(effects, "Row", found, keys, moments, gaps)
+        self.assertEqual(moments, [])
+        self.assertEqual([g[1] for g in gaps], ["Row MoveEffect"])
+        bake.add_moments(effects, "Row", [("ContinuousEffect", 0, "R")], keys, moments, gaps, lasting=True)
+        self.assertEqual(moments, ["moment\tRow\tContinuousEffect\t0\t0\tb/r\t400"])
+
+    def test_a_kamikaze_row_is_listed_even_when_its_effect_is_silent(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Balloon]\nKamikaze = true\nKamikazeEffect = "boom"\n'
+            '[CHARACTER.Spirit]\n  Kamikaze = true\n  DeathEffect = "silent"\n'
+            '[CHARACTER.Knight]\nKamikaze = false\nKamikazeEffect = "boom"\n',
+            rows,
+        )
+        effects = {"boom": {"RenderableComponents": [{"Sound": "soundbanks/b/boom"}]}, "silent": {}}
+        with mock.patch.object(bake, "clips_of", return_value=("-", "-")):
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        side0 = [m for m in moments if m.startswith("kamikaze") or m.split("\t")[3] == "0"]
+        self.assertEqual(
+            side0,
+            [
+                "kamikaze\tBalloon",
+                "moment\tBalloon\tKamikazeEffect\t0\t0\tb/boom\t0",
+                "moment\tKnight\tKamikazeEffect\t0\t0\tb/boom\t0",
+                "kamikaze\tSpirit",
+            ],
+        )
+
+    def test_a_limit_effect_needs_destroy_at_limit_and_landing_is_kept(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Egg]\nDestroyAtLimit = true\nDestroyAtLimitEffect = "crack"\n'
+            '[CHARACTER.Hut]\nDestroyAtLimitEffect = "crack"\n'
+            '[CHARACTER.Hog]\nLandingEffect = "land"\n',
+            rows,
+        )
+        effects = {
+            "crack": {"RenderableComponents": [{"Sound": "soundbanks/b/crack"}]},
+            "land": {"RenderableComponents": [{"Sound": "soundbanks/b/land"}]},
+        }
+        with mock.patch.object(bake, "clips_of", return_value=("-", "-")):
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        self.assertEqual(
+            [m for m in moments if m.split("\t")[3] == "0"],
+            [
+                "moment\tEgg\tDestroyAtLimitEffect\t0\t0\tb/crack\t0",
+                "moment\tHog\tLandingEffect\t0\t0\tb/land\t0",
+            ],
+        )
+        self.assertEqual([r.split("\t")[1] for r in row_lines], ["Egg", "Hog"])
+
+    def test_area_buff_and_unit_rows_give_their_moments(self):
+        rows = {}
+        bake.read_rows(
+            '[AEO.Quake]\nLoopingEffect = "loop"\nOneShotEffect = "pulse"\nHitEffect = "hit"\n'
+            '[BUFF.Curse]\nDeathEffectOverride = "silent"\nContinuousEffect = "aura"\nLoopContinuousEffect = true\n'
+            '[BUFF.Pre]\nPreContinuousEffect = "pre"\nContinuousEffect = "aura"\n'
+            '[CHARACTER.Hut]\nContinuousEffect = "aura"\n',
+            rows,
+        )
+        effects = {
+            "loop": {"Loop": True, "ForcedLength": 3800, "RenderableComponents": [{"Sound": "soundbanks/q/deploy"}]},
+            "pulse": {"RenderableComponents": [{"Sound": "soundbanks/q/pulse", "Time": 1000}]},
+            "hit": {"RenderableComponents": [{"Sound": "soundbanks/q/hit"}]},
+            "silent": {"RenderableComponents": [{"SWF": "x"}]},
+            "aura": {"RenderableComponents": [{"Sound": "soundbanks/a/aura", "Time": 500}]},
+            "pre": {"RenderableComponents": [{"SWF": "y"}]},
+        }
+        with mock.patch.object(bake, "clips_of", return_value=("-", "-")):
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        side0 = [m for m in moments if m.startswith("override") or m.split("\t")[3] == "0"]
+        self.assertEqual(
+            side0,
+            [
+                "moment\tQuake\tAEO.LoopingEffect\t0\t0\tq/deploy\t3800",
+                "moment\tQuake\tAEO.OneShotEffect\t0\t1000\tq/pulse\t0",
+                "moment\tCurse\tBUFF.ContinuousEffect\t0\t500\ta/aura\t0",
+                "override\tCurse",
+                "moment\tHut\tContinuousEffect\t0\t500\ta/aura\t0",
+            ],
+        )
+        self.assertEqual([r.split("\t")[1] for r in row_lines], ["Hut"])
+        self.assertIn(("moment", "Pre ContinuousEffect", "it follows a PreContinuousEffect, whose end is its art's"), gaps)
+        self.assertNotIn("q/hit", keys)
 
     def test_event_keys(self):
         self.assertEqual(bake.event_key("soundbanks/card/card_x"), "card/card_x")

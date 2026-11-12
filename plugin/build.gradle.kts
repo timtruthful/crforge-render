@@ -5,6 +5,11 @@ plugins {
 // Matches the fork's gradle/libs.versions.toml: at run time the host's libGDX is the one used.
 val gdxVersion = "1.14.2"
 
+// The game version under work (version.properties at the root, read by the root build).
+val gameVersion = rootProject.extra["gameVersion"] as java.util.Properties
+val dataVersion: String = gameVersion.getProperty("dataVersion")
+val defaultXapk: String = rootProject.file("assets-src/" + gameVersion.getProperty("package")).path
+
 dependencies {
     implementation(project(":audio"))
 
@@ -19,29 +24,34 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-// The roster's art, baked from the raw game package (tools/bake). Not in the repository: the jar
-// carries it once `bake` has run, and without it the plugin refuses to start. About 700 MB, of PNGs
-// that are already compressed, so the jar stores them.
-val bakedRoot = layout.buildDirectory.dir("baked")
-val bakedArt = bakedRoot.map { it.dir("crforge-render/16.635.3") }
+// The baked art the plugin loads, committed under plugin/baked/ via git-lfs (vision principle 10:
+// a clone is usable as it is). Each bake owns one folder, a classpath root holding
+// crforge-render/<dataVersion>/: the roster's (about 700 MB, of PNGs that are already compressed, so
+// the jar stores them), the HUD's, the 2D effects' and the 3D actors'. The bakes below regenerate
+// them in place from the raw game package (tools/bake), and tools/migration/committed.py holds each
+// committed file to the bake's baseline, tools/migration/outputs.json. Without the roster's, HUD's and
+// effects' art the plugin refuses to start; without the 3D actors' it draws the 3D forms as stand-ins.
+val bakedRoot = layout.projectDirectory.dir("baked/roster")
+val bakedArt = bakedRoot.dir("crforge-render/$dataVersion")
 val bakeWork = layout.buildDirectory.dir("bake-work")
-// The effects' art and table, baked apart so that neither bake touches the other's output.
-val bakedEffectsRoot = layout.buildDirectory.dir("baked-effects")
-val bakedEffects = bakedEffectsRoot.map { it.dir("crforge-render/16.635.3") }
+val bakedEffectsRoot = layout.projectDirectory.dir("baked/effects")
+val bakedEffects = bakedEffectsRoot.dir("crforge-render/$dataVersion")
+val bakedHudRoot = layout.projectDirectory.dir("baked/hud")
+val bakedHud = bakedHudRoot.dir("crforge-render/$dataVersion")
+val baked3dRoot = layout.projectDirectory.dir("baked/3d")
+val baked3d = baked3dRoot.dir("crforge-render/$dataVersion")
 
-// The HUD's art, baked apart: the roster's bake owns its own output folder.
-val bakedHudRoot = layout.buildDirectory.dir("baked-hud")
-val bakedHud = bakedHudRoot.map { it.dir("crforge-render/16.635.3") }
-
-sourceSets.main {
-    resources.srcDir(bakedRoot)
-    resources.srcDir(bakedHudRoot)
-    resources.srcDir(bakedEffectsRoot)
-}
-
+// The jar carries the committed art; the unit tests' classpath does not, so they run as they would
+// on a clone that skipped the LFS download.
 tasks.jar {
     entryCompression = ZipEntryCompression.STORED
     isZip64 = true
+    from(bakedRoot, baked3dRoot, bakedHudRoot, bakedEffectsRoot)
+}
+
+// A bake writes its whole folder anew, so a file the new bake does not write is not left behind.
+fun Exec.clearsBeforeBaking(folder: Directory) {
+    doFirst { delete(folder) }
 }
 
 val bakeEffects = tasks.register<Exec>("bakeEffects") {
@@ -49,15 +59,17 @@ val bakeEffects = tasks.register<Exec>("bakeEffects") {
     description = "Bakes the 2D effects from the raw game package (-Pcrforge.xapk, -Pcrforge.python)."
     val xapk =
         (findProperty("crforge.xapk") as String?)
-            ?: rootProject.file("assets-src/Clash Royale_160635007.xapk").path
+            ?: defaultXapk
     val python = (findProperty("crforge.python") as String?) ?: "python3"
     inputs.files(
         rootProject.file("tools/bake/bake_effects.py"),
         rootProject.file("tools/bake/bake_roster.py"),
         rootProject.file("tools/bake/effects.lock.json"),
+        rootProject.file("version.properties"),
     )
     inputs.property("xapk", xapk)
     outputs.dir(bakedEffects)
+    clearsBeforeBaking(bakedEffects)
     commandLine(
         python,
         "-I",
@@ -69,7 +81,7 @@ val bakeEffects = tasks.register<Exec>("bakeEffects") {
         "--work",
         bakeWork.get().asFile.path,
         "--out",
-        bakedEffects.get().asFile.path,
+        bakedEffects.asFile.path,
     )
 }
 
@@ -79,11 +91,16 @@ tasks.register<Exec>("bake") {
     description = "Bakes the 2D roster from the raw game package (-Pcrforge.xapk, -Pcrforge.python)."
     val xapk =
         (findProperty("crforge.xapk") as String?)
-            ?: rootProject.file("assets-src/Clash Royale_160635007.xapk").path
+            ?: defaultXapk
     val python = (findProperty("crforge.python") as String?) ?: "python3"
-    inputs.files(rootProject.file("tools/bake/bake_roster.py"), rootProject.file("tools/bake/roster.lock.json"))
+    inputs.files(
+        rootProject.file("tools/bake/bake_roster.py"),
+        rootProject.file("tools/bake/roster.lock.json"),
+        rootProject.file("version.properties"),
+    )
     inputs.property("xapk", xapk)
     outputs.dir(bakedArt)
+    clearsBeforeBaking(bakedArt)
     commandLine(
         python,
         "-I",
@@ -95,7 +112,7 @@ tasks.register<Exec>("bake") {
         "--work",
         bakeWork.get().asFile.path,
         "--out",
-        bakedArt.get().asFile.path,
+        bakedArt.asFile.path,
     )
 }
 
@@ -104,15 +121,17 @@ tasks.register<Exec>("bakeHud") {
     description = "Bakes the HUD from the raw game package (-Pcrforge.xapk, -Pcrforge.python)."
     val xapk =
         (findProperty("crforge.xapk") as String?)
-            ?: rootProject.file("assets-src/Clash Royale_160635007.xapk").path
+            ?: defaultXapk
     val python = (findProperty("crforge.python") as String?) ?: "python3"
     inputs.files(
         rootProject.file("tools/bake/bake_hud.py"),
         rootProject.file("tools/bake/bake_roster.py"),
         rootProject.file("tools/bake/hud.lock.json"),
+        rootProject.file("version.properties"),
     )
     inputs.property("xapk", xapk)
     outputs.dir(bakedHud)
+    clearsBeforeBaking(bakedHud)
     commandLine(
         python,
         "-I",
@@ -124,7 +143,7 @@ tasks.register<Exec>("bakeHud") {
         "--work",
         bakeWork.get().asFile.path,
         "--out",
-        bakedHud.get().asFile.path,
+        bakedHud.asFile.path,
     )
 }
 
@@ -132,7 +151,52 @@ tasks.named("bake") {
     dependsOn("bakeHud")
 }
 
-// A build without the bake takes what is there; one that asks for it packs the fresh output.
-tasks.processResources {
-    mustRunAfter("bake", "bakeHud", bakeEffects)
+tasks.register<Exec>("bake3d") {
+    group = "build"
+    description =
+        "Bakes the 3D actors from the raw game package (-Pcrforge.xapk, -Pcrforge.python with " +
+            "tools/bake/requirements.txt and requirements-3d.txt). Fetches the pinned converter once."
+    val xapk =
+        (findProperty("crforge.xapk") as String?)
+            ?: defaultXapk
+    val python = (findProperty("crforge.python") as String?) ?: "python3"
+    inputs.files(
+        rootProject.file("tools/bake/bake_3d.py"),
+        rootProject.file("tools/bake/bake_roster.py"),
+        rootProject.file("tools/bake/3d.lock.json"),
+        rootProject.file("version.properties"),
+    )
+    inputs.property("xapk", xapk)
+    outputs.dir(baked3d)
+    clearsBeforeBaking(baked3d)
+    doFirst {
+        val probe = ProcessBuilder(python, "-I", "-c", "import flatbuffers, numpy, orjson").redirectErrorStream(true).start()
+        probe.inputStream.readBytes()
+        if (probe.waitFor() != 0) {
+            throw GradleException(
+                "$python cannot import the converter's modules: install tools/bake/requirements-3d.txt, " +
+                    "or name another Python with -Pcrforge.python",
+            )
+        }
+    }
+    commandLine(
+        python,
+        "-I",
+        rootProject.file("tools/bake/bake_3d.py").path,
+        "--xapk",
+        xapk,
+        "--lock",
+        rootProject.file("tools/bake/3d.lock.json").path,
+        "--work",
+        bakeWork.get().asFile.path,
+        "--out",
+        baked3d.asFile.path,
+        "--python",
+        python,
+    )
+}
+
+// A build without the bake packs what is committed; one that asks for it packs the fresh output.
+tasks.jar {
+    mustRunAfter("bake", "bakeHud", "bake3d", bakeEffects)
 }

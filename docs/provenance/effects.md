@@ -15,7 +15,7 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - version: 16.635.3
 - method: run on the package; `tools/bake/test_bake_effects.py`; a second bake gave all 91 outputs identical, and a changed lock was refused with nothing written.
 - confidence: Known.
-- notes: 338 rows, 637 effects, 882 emitters, 265 MB, no reference left unresolved. The manifest's `notDrawn` sizes each gap. Not committed, as the roster's bake is not: `committed-assets` covers it.
+- notes: 338 rows, 637 effects, 882 emitters, 265 MB, no reference left unresolved. The manifest's `notDrawn` sizes each gap. Committed under `plugin/baked/effects/` via git-lfs (`committed-assets`).
 
 ### effects-spawner: the logic-side spawn
 - decision: logic-fired effects are those reaching the world's effect listener.
@@ -90,6 +90,20 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - method: `python3 -I` scan of the loader's names and stores, decompile read; `EffectsTest`.
 - confidence: Known for start and switch; Believed that they stop with the buff, since the destructor was not read; Believed for the top lift's scale. `MarkEffect`'s only getter caller is the preload, so its moment is open.
 
+### effects-buff-moments: a buff's `HitEffect` and `RemoveEffect`
+- decision: play a buff row's `HitEffect` at the carrier on each hit of its damage over time, derived from the instance's time told, and its `RemoveEffect` at the carrier by `RemoveEffectScale` as an instance stops being told, unless the carrier's death is told that tick. `MarkEffect` and the default hit effect are not drawn.
+- source:
+    - libg, the list: the character constructor makes the buff list at character `+0x248` [`FUN_0109c460`, `FUN_01099648`]; its update visits instances from the last, calling the instance tick then removing a spent one [`FUN_010c0748`, `FUN_01086c1c`, `FUN_010c0558`]
+    - libg, the hit: the instance tick steps the time at instance `+0x8` by 50, counts at `+0x10` while the frequency getter [`FUN_00edaaec`] is above 0 or the raw `HitFrequency` (row `+0xe8`) is negative, hits as the count reaches the frequency over 50 (once, with period 1000, on the first count for a negative one), computes the damage for the period, and with damage above 0 and a hit-points object passes row `+0x248`, or the default when it is 0, into the damage packet [`FUN_01086668`, `FUN_010ca4d8` storing packet `+0x18`]; applying the packet plays packet `+0x18` through the carrier's graphics hook at `+0x58`, slot `+0xc0`, scale 1.0 [`FUN_010cb29c`]. `HitTickFromSource` (row `+0x1a4`) resets the count from the source's age in the same tick [`FUN_01086668`]
+    - libg, the removal: the list's removal calls the removal handler [`FUN_010c0558` calling `FUN_010c1884`], which, when row `+0x180` is set, calls the carrier's hook slot `+0xb8` with it and row `+0x270` and scale 1.0 when `+0x270` is set, else slot `+0xc0` with scale 1.0 [disassembly `0x010c1c58` to `0x010c1c7c`, `0x010c1de4`]. The `RemoveEffectScale` stat lookup returns row `+0x270` [`0x00edc3c4` to `0x00edc3d4`]. Both hook slots spawn through the graphics-side spawn with the character as owner [`FUN_0094eda0`, `FUN_0094ef20`, character graphics vtable `0x0198cd18` slots 23 and 24, `FUN_0092dcb0`]. The list's clear [`FUN_010c06b4`] and the death-spawn removal [`FUN_010c259c`] delete instances without the handler
+    - libg, the default: [`FUN_00f19dc0`] returns the tables' root `+0xec0`; also used by the attack's fire routine when a row has no `DamageEffect` and row `+0x138` is set [`FUN_010c619c`, `FUN_010c7080`]. Where `+0xec0` is set was not found
+    - libg, the mark: `MarkEffect` is stored at row `+0x98` [loader `0x00edb164` to `0x00edb19c`]; its getter [`0x00edae54`] has one caller, the preload [`FUN_00f6d00c`]
+    - crforge: fork `7239fbc2`, presentation-api `StatusFrame` (`remainingMs`, `totalMs`), `TickFrame.deaths`; core `BuffComponent.visit` and `BuffInstance.step`, `refresh`, `countHit` for the sim's visit, which the derivation matches
+    - table: `character_buffs`: `HitEffect` on 24 rows, `RemoveEffect` on 21, `MarkEffect` on 29, counting columns taken from a base row
+- version: 16.402.20; data 16.635.3; fork `7239fbc2`
+- method: Ghidra 12.1.4 headless decompile and disassembly of the pre-analysed project, a ranged instruction scan for the offsets and the listener calls; `EffectsTest`, and the bake's `test_bake_effects`.
+- confidence: Known on 16.402.20 for both rules. **Believed**: that the API tells one status per instance and that a status gone from a carrier still told was removed by the handler (a death-spawn row's removal plays nothing in the client but would play here; no row has both); that the clear is the death path; that the default is not empty; that a hit's damage is above 0 whenever the row's base damage is (level and percent scaling are not applied). The hook's placement within the carrier is the graphics-side spawn's, whose angle argument was not traced (`spawn-angle`).
+
 ### effects-particles: particle motion, size, opacity and frame
 - decision: the rules in the findings' table. A particle's direction is its own angle draw plus the emitter's base angle, always, and plus its owner's facing only when the row sets `ParticleAngleRelativeToParent`: a projectile owner's own angle, else the unit's facing. The base angle is the spawn call's angle argument: 0 for a unit's death, the hit's direction for `DamageEffect`, the flight's delta for a projectile's `HitEffect` or `DeathEffect`, the attacker's heading for `ProjectileEffect`. Graphics-side spawns take 0 (`spawn-angle`).
 - source:
@@ -97,12 +111,13 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
     - libg, the direction: the emitter constructor keeps its spawn's angle argument as the base angle at emitter `+0xd8` [`FUN_00930b90`]; the particle spawn adds the owner's facing only `if (owner != 0 && FUN_00f56d5c(row))` [`FUN_009311e8`], `FUN_00f56d5c` being the `ParticleAngleRelativeToParent` accessor; the listener's angle argument is 0 in the death routine [`FUN_0108d5c4`] and the attacker's heading at the launch [`FUN_01085244`]. Graphics-side spawns go through [`FUN_0092dcb0`], whose angle argument was not traced
     - libg, the live cap: the emitter constructor keeps `ParticleCount` [`FUN_00f56ccc`] at emitter `+0x38`, takes a quarter of it, at least 1, when the device object's `+0x198` is 0 and `NoLowEndOptimization` [`FUN_00f57038`] is unset, then caps it at 100 [`FUN_00930b90`]; the spawn returns nothing once the live count at `+0x84` equals it, and spreads even angles by `index × range / cap` [`FUN_009311e8`]. `+0x198` is **Believed** a device tier, 0 lowest: it is compared with 0 and 2 elsewhere [`FUN_0087076c`, `FUN_00877a6c`], and where it is set was not read
     - libg, the spawn order: the emitter's update steps every particle, calls the spawn routine only while its age at `+0xa0` is under its life at `+0x8`, then adds the step's time to its age [`FUN_009319e8`]. The spawn routine counts the wait at `+0x74` down by the step's time when it is 1 or more, and otherwise spawns, passing the time over, and adds `+0x60` plus a draw of `+0x64 − +0x60` (`ParticleMinInterval`, `ParticleMaxInterval` [`FUN_00f56cfc`, `FUN_00f56d0c`]) until the wait is above 0 or the cap is reached; with no room it sets the wait to 0 [`FUN_00931b90`]. The spawn steps the new particle by that time with no emitter [`FUN_009311e8` calling `FUN_0093094c(particle, time, 0)`], and the step calls the landing only with an emitter [`FUN_009306a4`]
+    - libg, the floor: the particle constructor zeroes the floor at particle `+0x1e0` with the 8 bytes at `+0x1dc`, then sets it to `0xc9742400` (−1,000,000.0) when its `param_16` is 0 [`FUN_0092f2c0`]; the spawn passes `FUN_00f56fd0(row) & 1` there [`FUN_009311e8`], and `FUN_00f56fd0` returns `(NoBounce ^ 0xffffffff) & 1`, the flag negated [`FUN_00f56fd0`, the only reference to the string `NoBounce`]. The step clamps the height to that floor and calls the landing when it reaches it from above [`FUN_009306a4`]
     - libg, the bounce: the step passes direction x, direction y, height velocity and speed by pointer [`FUN_009306a4`]; the landing multiplies only the first three by 0.65, or zeroes them with `StopOnBounce`, and restarts the height clock [`FUN_00931d08`]
     - table: `legacy_vfx/emitters.json`
 - version: 16.402.20; data 16.635.3
-- method: decompile read; `EffectsTest` holds the motion to hand-worked numbers, and `ParticleRulesTest` the live cap, the spawn order and the bounce.
+- method: decompile read; `EffectsTest` holds the motion to hand-worked numbers, and `ParticleRulesTest` the live cap, the spawn order, the floor and the bounce.
 - confidence: Known on 16.402.20.
-- notes: `NoBounce` is taken as read: only those rows have a floor. Two constants [`DAT_0043cdc0`, `DAT_0043cdc4`] are 15 and 12 in the file; the area offset and the buff top lift use the same two through globals whose value is only at run time, read as equal (**Believed**).
+- notes: the floor was first read the wrong way round (only `NoBounce` rows landing), as the negation in its accessor was missed; corrected for issue #28. Two constants [`DAT_0043cdc0`, `DAT_0043cdc4`] are 15 and 12 in the file; the area offset and the buff top lift use the same two through globals whose value is only at run time, read as equal (**Believed**).
 
 ### effects-random: the stream
 - decision: each run has a `SplittableRandom` seeded from the effect's name, owner, tick, place and how many fired that tick. Nothing draws from the battle's source.
@@ -119,3 +134,92 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - version: not version-bound.
 - method: `Scene`'s paint groups take one call; other increments' files are untouched.
 - confidence: Known.
+
+## Colour channel: tints, hits, kamikaze and beams
+
+Findings: [`../findings/effects-colour.md`](../findings/effects-colour.md). Same code source and capture as above, read through a private copy of `~/tools/cr-ghidra-proj` and `python3 -I` scans with capstone of the same `libg.decrypted.so`.
+
+### colour-channel: the colour on a sprite
+- decision: `Scene.Sprite` carries a `Look`, a colour transform and a clip-space matrix; the painter passes the colour as the clip's parent colour and composes the matrix before the placement. A sprite with none prints as before.
+- source:
+    - libg: the filter update combines into each render part of the owner, multiplies multiplied over 255 and adds summed and held to 255 [`FUN_0092ebdc`, filter vtable `PTR_FUN_0198c318` slot 3]
+    - findings: the art's own colour composition in `SceneRenderer.compose`, unchanged
+- version: 16.402.20
+- method: decompile read; `ColourTest`, `SceneTest`.
+- confidence: Known for the combination; the alpha skip on the owner's virtual `+0x170` is not applied (Believed off).
+
+### colour-filter: the filter object
+- decision: a filter's frame is its clock's share of its length over its frames; one that does not loop ends as its clock reaches its length, a looping one wraps; its first child's colour, and matrix where asked, is what it applies. The bake writes each filter clip's first child per frame, keeping the last placed on a frame that does not place it.
+- source:
+    - libg: constructor [`FUN_0092ea34`]: owner, clip by file and export, loop, transform flag, length (`-1` is frame time × frames × 1000); update [`FUN_0092ebdc`]
+    - asset: `sc/effects.sc` filter exports, e.g. `filter_cold` (60 fps, 29 frames, add (0, 53→8, 163), alpha 253)
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `tools/bake/test_bake_effects.py`, `ColourTest`.
+- confidence: Known; Believed for keeping an unplaced child's last transform.
+
+### colour-buff-filter: status tints
+- decision: a buff row's `FilterFile` and `FilterExportName` loop on the unit while the API tells the buff.
+- source:
+    - libg: the buff graphics object's constructor makes a filter from the row's two accessors [`FUN_009348c8`, `FUN_00edae3c`, `FUN_00edae44`], looping unless a byte at row `+0x139` is set, the transform flag from `+0x138`
+    - table: `character_buffs*.toml`: 32 reached rows with a filter, e.g. Freeze, ZapFreeze and IceWizardSlowDown `filter_cold`, Poison `filter_poison`, Rage `filter_rage`, Invisibility `filter_invisible`, HealSpiritBuff `filter_heal`
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `ColourTest`.
+- confidence: Known for the filter; Believed that the two flags are unset on 16.635 rows (their columns were not named); Believed that it ends with the buff (the destructor was not read).
+
+### colour-clone: the clone look
+- decision: an entity the API tells as a clone loops `filter_hologram_character`, or its row's `CustomCloneFilter`, from `sc/effects.sc`.
+- source:
+    - libg: the character graphics update builds the name, replaces it with the row's string at `+0x758` if set, and makes a looping filter when the object's virtual `+0x140` holds [function at `0x0093a750`]; the projectile graphics update does the same [`FUN_009554b0`]
+    - asset: `filter_hologram_character`: alpha 218, add (0, 100, 100 to 150)
+    - table: `CustomCloneFilter` on 1 reached row, `SkeletonKingSkeleton`
+    - crforge: presentation-api `EntityFrame.isClone`
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `ColourTest`.
+- confidence: Known for the filter; Believed that `+0x140` is the clone test (it is the test the API's `isClone` answers) and that the file is `sc/effects.sc` (a run-time global names it).
+
+### colour-hit-nudge: a hit moves its victim
+- decision: on each strike told, the victim row's `DamageExportName` clip for the push on screen from the attacker to the victim (`_down`, `_left`, `_up`, `_right` by quarters) plays from its start; only its first child's matrix is applied.
+- source:
+    - libg: the character graphics constructor appends `_down`, `_left`, `_up`, `_right` to the row's string at `+0x800` [`FUN_00936e58`, accessor `FUN_00ee0560`]; the hit routine picks by `((angle + 315 or 135) mod 360) / 90` and resets the clock [`0x0093e3d8`, graphics vtable `0x0198cd18` slot 32]; the update advances the clock and drops the clip past its frames [function at `0x00939dec`]; the matrix is composed and identity colour written [`FUN_0093d2e0`]; the angle routine [`FUN_013946d4`]
+    - asset: `filter_damage_*`, `filter_damage_wobble_*` in `sc/effects.sc`
+    - table: `DamageExportName` on 255 rows
+- version: 16.402.20; data 16.635.3
+- method: decompile read, capstone disassembly of the hit routine; `ColourTest`.
+- confidence: Known for the clips, the choice by quarters, the clock and that no colour is applied; Believed for the vector (the routine's caller is virtual and was not found): taken as away from the attacker.
+
+### colour-effect-filter: an effect's Filter component
+- decision: a `Filter` component recolours the entity its effect is placed at, looping with a looping effect, and ends as its effect stops.
+- source:
+    - libg: the component starter's type 1 makes a filter on the effect's owner with the effect's loop flag [`FUN_0092c58c`]; the component loader names the types [`FUN_00f65a8c`]
+    - table: `legacy_vfx/effects.json`: 16 reached components
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `ColourTest`.
+- confidence: Known for the start; Believed for the owner being the entity it is placed at, and for its end with its effect.
+
+### colour-kamikaze: a kamikaze's end
+- decision: on a death told with cause `KAMIKAZE` of a row with `Kamikaze`, play its `KamikazeEffect`, if any, and no death effect.
+- source:
+    - libg: the kamikaze path of the attack's fire routine sets the object's flag `+0x171` and hands `KamikazeEffect` (character `+0x518`) to the graphics [`FUN_01083018`, called from `FUN_010c619c`]; the death effect getter returns nothing once `+0x171` is set, before a buff's override [`FUN_01082898`]
+    - table: `KamikazeEffect` on 3 reached rows; `Kamikaze` on 13
+    - crforge: presentation-api `DeathFrame.cause`
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `ColourTest`.
+- confidence: Known for the rule; the moment is the death told, not the fire.
+
+### colour-beams: a beam's turn and stretch
+- decision: a clip component with a `FlashWidth` and a target replaces its matrix by a turn to the target and a stretch along x of the screen distance over the width (a turn only for a negative width).
+- source:
+    - libg: the loader keeps `FlashWidth` at component `+0xb8` [`FUN_00f65a8c`], the starter passes it [`FUN_00f22064`, `FUN_0092a360`], the clip component's update builds the matrix [`FUN_0092a994`]
+    - table: 10 reached clip components with a width, e.g. `Tesla_beam` 80, `inferno_beam_lvl1` 170
+- version: 16.402.20; data 16.635.3
+- method: decompile read; `ColourTest`.
+- confidence: Known for the matrix; the pivot offset, height correction and the plugin's straight-down screen are not the client's.
+
+### colour-beam-moments: when a beam has a target
+- decision: `TargetedHitEffect` (or `TargetedHitEffectSpecial` for a special hit) at the attacker on each strike, aimed at the victim; `AttackStartEffect` aimed at what the unit targets; `TargettedDamageEffect1` to `3` lasting from the first strike on a victim while the attack holds, its stage by the battle's window walk on the derived attack timer.
+- source:
+    - libg: the loader's stores, `TargetedHitEffect` `+0x220`, `TargetedHitEffectSpecial` `+0x228`, `TargettedDamageEffect` per stage at `+0xb0` of each stage's entry [`0xee2148`, `0xedefb0`]; their readers were not traced
+    - crforge: `core/.../battle/unit/AttackSequence.java` `windowAt`; presentation-api `StrikeFrame`, `EntityFrame.hasTarget`, `targetX`, `targetY`
+- version: 16.402.20; data 16.635.3
+- method: loader scan; `ColourTest`.
+- confidence: Believed for the moments, from the columns' names and the beams' source and target.

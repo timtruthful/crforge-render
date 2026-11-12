@@ -2,7 +2,7 @@
 
 **Question:** W-18 picked the FMOD Studio runtime, subject to an experiment that needs the captain's download. What can the renderer play now, deterministically, and from what?
 
-**Answer:** real samples, chosen and placed by reading the banks' own event graph, on W-18's fallback route. Every event a sound-effect path names exists by name, and 994 of the 1,068 walk down to samples. The sound is tick-driven and its cue log holds across fresh JVMs. It is **not** the FMOD mix: no bus, modulator, snapshot or effect DSP runs, and the sounds whose moment no read has established, such as a spell's cast, stay silent ([`../parity/audio.md`](../parity/audio.md)).
+**Answer:** real samples, chosen and placed by reading the banks' own event graph, on W-18's fallback route. Every event a sound-effect path names exists by name, and 994 of the 1,068 walk down to samples. The sound is tick-driven and its cue log holds across fresh JVMs. It is **not** the FMOD mix: no bus, modulator, snapshot or effect DSP runs, and the sounds whose moment no read has established, such as a spell's cast or a dash's start, stay silent ([`../parity/audio.md`](../parity/audio.md)).
 
 Provenance: [`../provenance/audio.md`](../provenance/audio.md).
 
@@ -70,11 +70,45 @@ This build's own bounded read could not find who reads `ProjectileEffect`, `Dama
 | `ProjectileEffect` | A projectile's first tick, from the nearest entity of its side whose row fires it, attackers first | Known (code, 16.402.20) for the moment. The source row is derived, as the API does not tell it |
 | `HitEffect`, or a flying body's `DeathEffect` | A projectile leaves | Known (code, 16.402.20) for the routine. Leaving as the impact is **Believed** |
 | `DamageEffect`, `DamageEffectSpecial` | Each strike the API tells, the attacker's row | Known (sim) for the moment |
-| `DeathEffect` | Each death the API tells | Known (sim) for the moment. Override chain and `KamikazeEffect` not taken |
+| `DeathEffect` | Each death the API tells | Known (sim) for the moment. A buff's override and a kamikaze's end replace it (below) |
 
 A tower has only these columns, so a tower's shot, a King tower's hit and a tower's fall now sound. On `archer-duel` the Archers' arrows sound at ticks 330 and 348, which `alignment.txt` has as the arrows' first ticks.
 
-**Still open:** a spell's `CastSound` (one evolved spell row) and its area effect's `OneShotEffect` and `HitEffect`: when the client fires them was not read (W-06 question 11). They are silent and tracked.
+## Area effects, held effects and buffs (issue #41)
+
+The effects plugin already plays these from the API's area entities, units and statuses, on 16.402.20 rules. The sound now takes the same moments:
+
+| Moment | Rule | Tag |
+|---|---|---|
+| Area `ScaledEffect`, `LoopingEffect`, `OneShotEffect` | An area effect's first tick, each sound at its `Time`, while the area stays | Derived, as the effects plugin's; leaving as the stop is **Believed** |
+| Unit `ContinuousEffect` | Its first tick out of deploying, while it stays | Known (code, 16.402.20) for the spawn; **Believed** (W-05) for start and lifetime |
+| Buff `Effect`; `PreContinuousEffect`, `ContinuousEffect`, `TopEffect` | As the buff shows; the last three while it stays | Known (code, 16.402.20) for the start; **Believed** for the stop |
+| Buff `DeathEffectOverride` | In place of the holder's `DeathEffect`, even when silent | Known (code, 16.402.20) for the order |
+
+A sound held by an owner plays only on a tick its owner, or its buff, is told. What is already there on the first tick told sounds nothing, as with deploys.
+
+**Looping effects are no longer silent.** All 53 sounds the bake left out as looping sit in a `Loop` effect without `ForcedLength`, at `Time` 0. On W-16's clock such an effect never restarts, so each sound starts once (**Known, code, 16.402.20**). A `Loop` effect with `ForcedLength` restarts, so its sounds repeat while their owner keeps it; Earthquake's is the one reached. No reached sound's own event loops.
+
+**The bake read half the row files as empty (Known).** Its reader wanted keys at a line's start, and 155 of the 302 row files indent theirs; it also did not read `true` or `false`. 130 moment and projectile values were lost, so Berserker, Boss Bandit, Chef, Goblin Demolisher and the reworked Furnace made no sound, and `LoopMoveEffect` was never seen. With the fix, a walk of the banks that decodes nothing counts 637 reached events, 596 of them walking to samples, and 102 gap lines where there were 134. The staging bake's figures replace these.
+
+**Still open** after issue #41 (`audio-023`): `KamikazeEffect`, `DestroyAtLimitEffect`, `DashEffect`, `DashStartEffect`, `ChargeEffect`, `LandingEffect`, `TakeDamageEffect`, a spell's `CastSound`, and an area's `HitEffect` and `SpawnEffect`.
+
+## Kamikaze, limit, landing, dash and charge (issue #48)
+
+The character loader names its columns from a table, so `FIND` reaches no reader. The effects read's loader walk gives each column's offset, and each offset has a one-instruction accessor beside the others; their callers are the readers. All read on **client 16.402.20**:
+
+| Column | Rule read | Sound | Tag |
+|---|---|---|---|
+| `KamikazeEffect` | The kamikaze fire hands it to the graphics and marks the object; the death effect getter then returns nothing | On a `KAMIKAZE` death of a `Kamikaze` row, in place of any death effect | Known (code) |
+| `DestroyAtLimitEffect` | The spawn routine, once a `DestroyAtLimit` row has used its `SpawnLimit`, marks the object to go and spawns it at the object | As such a row leaves with no death told (Phoenix Egg) | Known (code); the leave as the limit is Derived from the API's contract |
+| `LandingEffect`, from a jump | The state setter, as a unit leaves state 5 (`JUMPING`) | The first tick told out of `JUMPING` | Known (code) |
+| `LandingEffect`, from a dash | The dashing update, as the dash ends, with the landing's area damage | Silent: leaving `DASHING` is not that moment for rows with a landing time | Known (code); API moment missing |
+| `DashStartEffect` | The targeting update, as the dash wind-up timer starts | Silent: the API tells no wind-up | Known (code); API moment missing |
+| `ChargeEffect` | The graphics update, as a charge starts | Silent: the API tells no charge | Known (code); API moment missing |
+| `DashEffect` | Only the preload reads its accessor | Silent | Not established |
+| `TakeDamageEffect` | An accessor with one caller, not followed | Nothing to sound: no row sets it | Known (data) |
+
+**Still open:** a spell's `CastSound` (the API tells no card play), an area's `HitEffect` (stored at `+0xd8`, reader not found) and `SpawnEffect`, a buff's `MarkEffect`, `HitEffect` and `RemoveEffect` (issue #58), and the dash, wind-up and charge moments above. They are silent and tracked in [`../parity/audio.md`](../parity/audio.md).
 
 ## Licence
 
@@ -86,4 +120,4 @@ A tower has only these columns, so a tower's shot, a King tower's hit and a towe
 
 - Nothing was compared with the real client, or heard by the worker that wrote it. `:harness:audioDeviceCheck` passed then because it did not ask which device opened: on that WSL, without `libpulse.so.0` or `libasound.so.2`, OpenAL opened none, so nothing played. It now names the device and fails when there is none (`docs/parity/audio.md`, `audio-live-output`).
 - Volume and pitch field meanings are unproven. So relative loudness is **Believed**, and the mix's absolute loudness and its bus balance are not established.
-- The bake reads `CHARACTER` and `BUILDING` rows. `EXT` overlays, which carry evolutions and heroes, are not read, and `Base` is followed only inside a kind.
+- The bake reads `CHARACTER`, `BUILDING`, `PROJECTILE`, `AEO` and `BUFF` rows. `EXT` overlays, which carry evolutions and heroes, are not read, and `Base` is followed only inside a kind.

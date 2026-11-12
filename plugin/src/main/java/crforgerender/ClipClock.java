@@ -46,6 +46,17 @@ final class ClipClock {
   }
 
   /**
+   * Whether {@link #attackFrame} shows the follow-through of the hit the timer last reached, after
+   * its label, rather than the wind-up to the next hit or the rest frame before it: from the first
+   * hit on, while the cycle is short of the clip's window less its lead.
+   */
+  static boolean followsThrough(int timerMs, int periodMs, int durationMs, int frames, int label) {
+    int window = Math.min(periodMs, durationMs);
+    int lead = Math.max(1, window * label / frames);
+    return timerMs >= periodMs && timerMs % periodMs < window - lead;
+  }
+
+  /**
    * The frame of a looping clip played at its own rate from the tick a state began: one tick is 1.2
    * frames of a 24 fps clip, rounded down.
    *

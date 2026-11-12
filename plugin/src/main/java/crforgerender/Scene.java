@@ -1,8 +1,13 @@
 package crforgerender;
 
+import crforgerender.effects.Look;
+import crforgerender.effects.Reach;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
@@ -48,6 +53,10 @@ final class Scene {
    * @param alpha how opaque it is, 0 to 1
    * @param syncChildren whether children as long as the clip and on for all of it show its frame,
    *     not their own clock
+   * @param look how it is recoloured and nudged, or null for not at all: a unit's filters and hit
+   *     (docs/findings/effects-colour.md)
+   * @param reach a beam's way to its target, or null for none: the painter turns the clip along it and
+   *     stretches it to cover it, replacing its scale and angle
    */
   record Sprite(
       int id,
@@ -64,7 +73,55 @@ final class Scene {
       float angle,
       int timeMs,
       float alpha,
-      boolean syncChildren) {}
+      boolean syncChildren,
+      Look look,
+      Reach reach) {
+
+    /** A sprite with no look. */
+    Sprite(
+        int id,
+        int side,
+        String row,
+        String sc,
+        String clip,
+        int frame,
+        boolean mirrored,
+        float x,
+        float y,
+        int lift,
+        float scale,
+        float angle,
+        int timeMs,
+        float alpha,
+        boolean syncChildren) {
+      this(id, side, row, sc, clip, frame, mirrored, x, y, lift, scale, angle, timeMs, alpha, syncChildren, null, null);
+    }
+
+    /** The same sprite with a look. */
+    Sprite withLook(Look with) {
+      return new Sprite(
+          id, side, row, sc, clip, frame, mirrored, x, y, lift, scale, angle, timeMs, alpha, syncChildren, with, reach);
+    }
+
+    /**
+     * As a record prints itself, without the look or the reach when there is none: a scene with nothing recoloured
+     * reads as it did before the colour channel, so its hash holds.
+     */
+    @Override
+    public String toString() {
+      String text =
+          "Sprite[id=" + id + ", side=" + side + ", row=" + row + ", sc=" + sc + ", clip=" + clip + ", frame=" + frame
+              + ", mirrored=" + mirrored + ", x=" + x + ", y=" + y + ", lift=" + lift + ", scale=" + scale + ", angle="
+              + angle + ", timeMs=" + timeMs + ", alpha=" + alpha + ", syncChildren=" + syncChildren;
+      if (look != null) {
+        text += ", look=" + look;
+      }
+      if (reach != null) {
+        text += ", reach=" + reach;
+      }
+      return text + "]";
+    }
+  }
 
   /**
    * A visible stand-in for something with no art yet (docs/parity/README.md), in game units.
@@ -77,8 +134,38 @@ final class Scene {
       int id, EntityKind kind, String name, int side, float x, float y, int lift, int radius, float hp) {}
 
   /**
+   * A 3D actor at a frame of an ASM state's clip (docs/findings/3d-first-actor.md), in game units.
+   * What the pose is follows from these values and the bake, so a scene's text holds the pose.
+   *
+   * @param state the ASM state shown
+   * @param clip the state's clip
+   * @param frame the clip's frame
+   * @param yaw the actor's turn about the vertical, in degrees, counter-clockwise seen from above, in
+   *     the camera's space
+   * @param lift how far above the ground it shows, in game units
+   * @param alpha how opaque it is, 0 to 1
+   */
+  record Actor(
+      int id,
+      int side,
+      String name,
+      String state,
+      String clip,
+      int frame,
+      float yaw,
+      float x,
+      float y,
+      int lift,
+      float alpha) {}
+
+  /**
    * An entity's health bar, in game units.
    *
+   * @param lift how far above the entity a unit's bar shows, in game units, before the renderer's
+   *     own height and the row's offset
+   * @param anchor for a tower, the point of its art the client puts the bar at before the row's
+   *     offsets, in clip units down the screen: the top of its art's bounds, rounded up. NaN for
+   *     anything else
    * @param level the entity's level, counted from 1 as the match counts a card's level, or {@link
    *     EntityFrame#NO_LEVEL} for a frame that tells none
    */
@@ -90,6 +177,7 @@ final class Scene {
       float x,
       float y,
       int lift,
+      float anchor,
       int hitPoints,
       int maxHitPoints,
       int level) {}
@@ -127,10 +215,19 @@ final class Scene {
 
     /** Whether it draws an entity that has no art of its own, so that it needs no stand-in. */
     boolean drawsArea(EntityFrame entity);
+
+    /** How an entity's own art is recoloured and nudged at this tick, or null for not at all. */
+    default Look look(int id, int bottomSide) {
+      return null;
+    }
   }
 
   /** One item to paint: exactly one of the fields is set. */
-  record Item(Sprite sprite, Placeholder placeholder, Bar bar, Silhouette silhouette) {}
+  record Item(Sprite sprite, Placeholder placeholder, Bar bar, Silhouette silhouette, Actor actor) {
+    Item(Sprite sprite, Placeholder placeholder, Bar bar, Silhouette silhouette) {
+      this(sprite, placeholder, bar, silhouette, null);
+    }
+  }
 
   private final int tick;
 
@@ -144,12 +241,37 @@ final class Scene {
   /** The King towers' poses, by entity id. */
   private final Map<Integer, Stage.KingPose> poses;
 
+  /**
+   * The items that are a character's own art: its body and what the row draws over it, a tower's
+   * sprites, a 3D actor, a stand-in. Not its shadow, its effects or its bar. What the host's pick
+   * answers on (docs/parity/README.md, host-input); not part of the scene's text.
+   */
+  private final Set<Item> ownArt;
+
   Scene(int tick, int bottomSide, List<Item> items, String location, Map<Integer, Stage.KingPose> poses) {
+    this(tick, bottomSide, items, location, poses, Set.of());
+  }
+
+  Scene(
+      int tick,
+      int bottomSide,
+      List<Item> items,
+      String location,
+      Map<Integer, Stage.KingPose> poses,
+      Set<Item> ownArt) {
     this.tick = tick;
     this.bottomSide = bottomSide;
     this.items = List.copyOf(items);
     this.location = location;
     this.poses = Map.copyOf(poses);
+    Set<Item> own = Collections.newSetFromMap(new IdentityHashMap<>());
+    own.addAll(ownArt);
+    this.ownArt = Collections.unmodifiableSet(own);
+  }
+
+  /** Whether an item of this scene is a character's own art, which a pick lands on. */
+  boolean isOwnArt(Item item) {
+    return ownArt.contains(item);
   }
 
   String location() {
@@ -191,7 +313,9 @@ final class Scene {
                 ? item.sprite
                 : item.placeholder != null
                     ? item.placeholder
-                    : item.bar != null ? item.bar : item.silhouette);
+                    : item.bar != null
+                        ? item.bar
+                        : item.silhouette != null ? item.silhouette : item.actor);
       }
       out.append('\n');
     }
@@ -417,12 +541,26 @@ final class Scene {
     /** An entity's sprites at a tick, at a point, each with its paint group. */
     void sprites(
         EntityFrame entity, int tick, float x, float y, EntityFrame previous, float alpha, Paint paint) {
+      sprites(entity, tick, x, y, previous, alpha, paint, null);
+    }
+
+    /** As the other, with how its own art is recoloured and nudged: its body and what it draws over it. */
+    void sprites(
+        EntityFrame entity, int tick, float x, float y, EntityFrame previous, float alpha, Paint paint, Look look) {
       Roster.Row row = row(entity);
       Unit unit = units.get(entity.id());
       if (row.hasOwnArt()) {
         Sprite body = body(row, unit, entity, tick, x, y, previous, alpha);
+        if (body != null && look != null) {
+          body = body.withLook(look);
+        }
         if (body != null) {
-          paint.add(row.kind().equals("AEO") ? GROUND : OBJECT, body);
+          int group = row.kind().equals("AEO") ? GROUND : OBJECT;
+          if (isCharacter(entity)) {
+            paint.addOwn(group, body);
+          } else {
+            paint.add(group, body);
+          }
           Sprite shadow = projectileShadow(row, entity, unit, tick, body);
           if (shadow != null) {
             paint.add(GROUND, shadow);
@@ -433,7 +571,11 @@ final class Scene {
           }
           Sprite top = top(row, entity, body);
           if (top != null) {
-            paint.add(OBJECT, top);
+            if (isCharacter(entity)) {
+              paint.addOwn(OBJECT, top);
+            } else {
+              paint.add(OBJECT, top);
+            }
           }
         }
       }
@@ -493,7 +635,7 @@ final class Scene {
       }
       return new Sprite(
           entity.id(), entity.side(), row.name(), row.sc(), export, 0, body.mirrored(), body.x(), body.y(),
-          body.lift(), body.scale(), 0, body.timeMs(), body.alpha(), false);
+          body.lift(), body.scale(), 0, body.timeMs(), body.alpha(), false, body.look(), null);
     }
 
     private Sprite body(
@@ -728,8 +870,21 @@ final class Scene {
     final List<List<Item>> groups =
         List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
 
+    /** Items that are a character's own art, by identity: see {@link Scene#isOwnArt}. */
+    final Set<Item> ownArt = Collections.newSetFromMap(new IdentityHashMap<>());
+
     void add(int group, Sprite sprite) {
       groups.get(group).add(new Item(sprite, null, null, null));
+    }
+
+    /** Adds a character's own art. */
+    void addOwn(int group, Item item) {
+      groups.get(group).add(item);
+      ownArt.add(item);
+    }
+
+    void addOwn(int group, Sprite sprite) {
+      addOwn(group, new Item(sprite, null, null, null));
     }
   }
 
@@ -778,6 +933,23 @@ final class Scene {
       Stage stage,
       int bottomSide,
       Overlay overlay) {
+    return of(previous, latest, alpha, units, stage, Actors3d.none(), bottomSide, overlay);
+  }
+
+  /**
+   * As the other, with the 3D actors: an entity one draws is drawn by it, not by the 2D roster.
+   *
+   * @param actors the 3D actors' states
+   */
+  static Scene of(
+      TickFrame previous,
+      TickFrame latest,
+      float alpha,
+      Units units,
+      Stage stage,
+      Actors3d actors,
+      int bottomSide,
+      Overlay overlay) {
     Map<Integer, EntityFrame> before = new TreeMap<>();
     if (previous != null) {
       for (EntityFrame entity : previous.entities()) {
@@ -817,29 +989,42 @@ final class Scene {
       float x = lerp(from == null ? entity.x() : from.x(), entity.x(), alpha);
       float y = lerp(from == null ? entity.y() : from.y(), entity.y(), alpha);
       float hp = entity.maxHitPoints() > 0 ? (float) entity.hitPoints() / entity.maxHitPoints() : -1;
+      Actor shown = actors.scene(entity, latest.tick(), x, y, bottomSide);
       if (stage != null && stage.shows(entity)) {
-        stage.tower(entity, latest.tick(), x, y, bottomSide).forEach(sprite -> paint.add(OBJECT, sprite));
+        // A tower takes its looks as a unit does, a Freeze's tint among them (docs/parity/effects.md).
+        Look towerLook = overlay == null ? null : overlay.look(entity.id(), bottomSide);
+        stage
+            .tower(entity, latest.tick(), x, y, bottomSide)
+            .forEach(sprite -> paint.addOwn(OBJECT, towerLook == null ? sprite : sprite.withLook(towerLook)));
         Stage.KingPose pose = stage.pose(entity, bottomSide);
         if (pose != null) {
           poses.put(entity.id(), pose);
         }
-        paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, stage.barLift(), entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+        paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, stage.barAnchor(entity, bottomSide), entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+      } else if (shown != null) {
+        if (isCharacter(entity)) {
+          paint.addOwn(OBJECT, new Item(null, null, null, null, shown));
+        } else {
+          paint.groups.get(OBJECT).add(new Item(null, null, null, null, shown));
+        }
+        if (hp >= 0) {
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, actors.lift(entity), Float.NaN, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+        }
       } else if (units.hasArt(entity)) {
-        units.sprites(entity, latest.tick(), x, y, from, alpha, paint);
+        Look look = overlay == null ? null : overlay.look(entity.id(), bottomSide);
+        units.sprites(entity, latest.tick(), x, y, from, alpha, paint, look);
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {
           int lift = units.lift(entity);
-          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, Float.NaN, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
         }
       } else {
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE && entity.kind() != EntityKind.AREA_EFFECT) {
-          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+          paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, Float.NaN, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
         }
         if (overlay != null && overlay.drawsArea(entity)) {
           continue;
         }
-        paint.groups
-            .get(entity.kind() == EntityKind.AREA_EFFECT ? GROUND : OBJECT)
-            .add(
+        Item standIn =
                 new Item(
                     null,
                     new Placeholder(
@@ -856,7 +1041,13 @@ final class Scene {
                         entity.radius(),
                         hp),
                     null,
-                    null));
+                    null);
+        int group = entity.kind() == EntityKind.AREA_EFFECT ? GROUND : OBJECT;
+        if (isCharacter(entity)) {
+          paint.addOwn(group, standIn);
+        } else {
+          paint.groups.get(group).add(standIn);
+        }
       }
     }
     while (nextDeco < decos.size()) {
@@ -867,7 +1058,14 @@ final class Scene {
     }
     List<Item> items = new ArrayList<>();
     paint.groups.forEach(items::addAll);
-    return new Scene(latest.tick(), bottomSide, items, stage == null ? null : stage.location(), poses);
+    return new Scene(
+        latest.tick(), bottomSide, items, stage == null ? null : stage.location(), poses, paint.ownArt);
+  }
+
+  /** A troop, a building or a tower: what the host's pick takes, as its own pick does. */
+  static boolean isCharacter(EntityFrame entity) {
+    EntityKind kind = entity.kind();
+    return kind == EntityKind.TROOP || kind == EntityKind.BUILDING || kind == EntityKind.TOWER;
   }
 
   /** Whether a point on the arena's length is as far from the viewer as another, or further. */

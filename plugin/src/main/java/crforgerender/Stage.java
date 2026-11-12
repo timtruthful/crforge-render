@@ -30,7 +30,6 @@ final class Stage {
 
   private static final String ATTACK = "attack1";
 
-  private static final int BAR_LIFT = 2200;
 
   /**
    * Ticks from when a frame shows the King's condition to its first visit: crforge's TowerEntity
@@ -264,7 +263,16 @@ final class Stage {
                 0, SCALE, 0, kingTimeMs(entity, tick), 1f, true)
             : still(entity.id(), entity.side(), entity.name(), row.sc(), export, x, y, tick));
     if (row.troop() != null) {
-      sprites.add(troopSprite(entity, row, tick, x, y, blue));
+      Scene.Sprite troop = troopSprite(entity, row, tick, x, y, blue);
+      sprites.add(troop);
+      String troopTop = blue ? row.troop().blueTop() : row.troop().redTop();
+      if (troopTop != null) {
+        // As a unit's top: its first frame at the troop's place, held, over the troop.
+        sprites.add(
+            new Scene.Sprite(
+                entity.id(), entity.side(), troop.row(), troop.sc(), troopTop, 0, troop.mirrored(), x, y,
+                troop.lift(), SCALE, 0, troop.timeMs(), 1f, false));
+      }
     }
     String top = blue ? row.blueTop() : row.redTop();
     if (top != null) {
@@ -351,8 +359,20 @@ final class Stage {
     return new KingPose(frame, mirrored, row.ruler().sc(), blue ? row.ruler().blue() : row.ruler().red());
   }
 
-  /** How far above its tower's place a tower's bar shows, as the art's lift does for a unit: chosen. */
-  int barLift() {
-    return BAR_LIFT;
+  /**
+   * The point of a tower's art its bar is put at, before the row's offsets, in clip units down the
+   * screen from the tower's place: the top of the bounds of the clip its side shows (the row's
+   * BlueExportName for the viewer's side, RedExportName for the other), rounded up, as the client
+   * reads it when it makes the bar (docs/findings/hud.md, tower bars). The client fills that clip
+   * only for a building whose row has an AttachedCharacter; for one with none, such as KingTower,
+   * it reads no clip and the anchor is the tower's place, 0. 0 too for art with no bounds.
+   */
+  float barAnchor(EntityFrame entity, int view) {
+    Arena.Tower row = row(entity);
+    if (row == null || row.troop() == null) {
+      return 0;
+    }
+    float top = library.art(row.sc()).top(entity.side() == view ? row.blue() : row.red());
+    return Float.isNaN(top) ? 0 : (float) Math.ceil(top);
   }
 }

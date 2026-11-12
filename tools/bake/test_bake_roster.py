@@ -239,5 +239,138 @@ class Decos(unittest.TestCase):
         )
 
 
+class TowerRows(unittest.TestCase):
+    """Which towers the bake draws: those an in-use tower selection's spawn group places."""
+
+    CARDS = b"""
+[King_PrincessTowers]
+SpawnGroup = "King_PrincessTowers"
+NotInUse = false
+
+[King_ChefTowers]
+SpawnGroup = "King_ChefTowers"
+
+[GoblinQueen_SpawnAbility]
+SpawnGroup = "GoblinQueen_SpawnAbility"
+NotInUse = true
+"""
+
+    class Package:
+        def __init__(self, cards):
+            self.cards = cards
+
+        def read(self, apk, name):
+            assert name == bake_roster.SUPPORT_CARDS
+            return self.cards
+
+    def rows(self, groups, buildings=("KingTower", "PrincessTower", "ChefTowerKing", "ChefTower")):
+        table = {("ABILITY", name): {"Objects": [{"Data": data} for data in placed]} for name, placed in groups.items()}
+        table.update({("BUILDING", name): {} for name in buildings})
+        package = self.Package(self.CARDS)
+        package.rows = table
+        return package
+
+    def test_each_in_use_selection_places_its_towers_once(self):
+        rows = self.rows(
+            {
+                "King_PrincessTowers": ("KingTower", "PrincessTower", "PrincessTower"),
+                "King_ChefTowers": ("ChefTowerKing", "ChefTower", "ChefTower"),
+                "GoblinQueen_SpawnAbility": ("GoblinQueenSecondaryTower",),
+            }
+        )
+        self.assertEqual(
+            bake_roster.tower_rows(rows, None), ["ChefTower", "ChefTowerKing", "KingTower", "PrincessTower"]
+        )
+
+    def test_a_selection_whose_group_is_missing_is_refused(self):
+        with self.assertRaises(Refused):
+            bake_roster.tower_rows(self.rows({"King_PrincessTowers": ("KingTower",)}), None)
+
+    def test_a_selection_placing_no_building_is_refused(self):
+        rows = self.rows(
+            {"King_PrincessTowers": ("KingTower",), "King_ChefTowers": ("ChefTower",)}, buildings=("KingTower",)
+        )
+        with self.assertRaises(Refused):
+            bake_roster.tower_rows(rows, None)
+
+
+class TowerProjectiles(unittest.TestCase):
+    def test_what_a_tower_or_its_actions_fire_is_reached_by_that_tower(self):
+        table = {
+            ("BUILDING", "ChefTowerKing"): {"Projectile": "KingProjectile", "OnStartingAction": "Cooking"},
+            ("BUILDING", "KingTower"): {"Projectile": "KingProjectile"},
+            ("BUILDING", "ChefTower"): {"Projectile": "Spatula", "AttachedCharacter": "Chef"},
+            ("CHARACTER", "Chef"): {"Projectile": "Spatula"},
+            ("ACTION", "Cooking"): {"BuffProjectile": "Pancake"},
+            ("PROJECTILE", "KingProjectile"): {},
+            ("PROJECTILE", "Spatula"): {},
+            ("PROJECTILE", "Pancake"): {},
+        }
+        rows = rows_of(table)
+        for key in table:
+            rows.by_name.setdefault(key[1], []).append(key)
+        rows.effects, rows.spells = {}, {}
+        fired = bake_roster.tower_projectiles(rows, ["ChefTower", "ChefTowerKing", "KingTower"])
+        self.assertEqual(
+            fired,
+            {
+                "KingProjectile": {"ChefTowerKing", "KingTower"},
+                "Pancake": {"ChefTowerKing"},
+                "Spatula": {"ChefTower"},
+            },
+        )
+
+
+class TowerTroop(unittest.TestCase):
+    """A tower's troop carries the part its own row draws over it, as a unit's top."""
+
+    class Sc:
+        def __init__(self):
+            self.sc = {"exports": {}}
+            self.added = []
+
+        def add_export(self, export):
+            self.added.append(export)
+            return None
+
+    class Package:
+        def read(self, apk, name):
+            return b"{}"
+
+    def art(self, troop_columns):
+        rows = rows_of(
+            {
+                ("BUILDING", "Cannoneer"): {
+                    "FileName": "sc/building_tower.sc",
+                    "BlueExportName": "base_blue",
+                    "RedExportName": "base_red",
+                    "AttachedCharacter": "TowerCannoneer",
+                    "AttachedCharacterHeight": 2200,
+                    "DeathEffect": "TowerExplode",
+                },
+                ("CHARACTER", "TowerCannoneer"): dict(
+                    {"FileName": "sc/chr_cannoneer_troop.sc", "BlueExportName": "top_blue", "RedExportName": "top"},
+                    **troop_columns,
+                ),
+            }
+        )
+        rows.effects = {"TowerExplode": {}}
+        rows.read = self.Package().read
+        files = {}
+        load_sc = lambda name: files.setdefault(name, self.Sc())
+        towers = bake_roster.tower_art(rows, None, load_sc, [], ["Cannoneer"])
+        return towers["Cannoneer"]["troop"], files["sc/chr_cannoneer_troop.sc"]
+
+    def test_the_troops_top_columns_are_carried_and_baked(self):
+        troop, sc_file = self.art({"BlueTopExportName": "Cannoneer_Bottom", "RedTopExportName": "Cannoneer_Bottom"})
+        self.assertEqual((troop["blueTop"], troop["redTop"]), ("Cannoneer_Bottom", "Cannoneer_Bottom"))
+        self.assertIn("Cannoneer_Bottom", sc_file.added)
+
+    def test_a_troop_with_no_top_carries_none(self):
+        troop, _ = self.art({})
+        self.assertNotIn("blueTop", troop)
+        self.assertNotIn("redTop", troop)
+
+
 if __name__ == "__main__":
     unittest.main()

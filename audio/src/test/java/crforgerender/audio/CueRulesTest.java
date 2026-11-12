@@ -46,6 +46,15 @@ class CueRulesTest {
           "moment\tPekka\tAttackStartEffect\t0\t0\tb/start",
           "moment\tArcher\tMoveEffect\t0\t0\tb/step",
           "moment\tLooper\tMoveEffect\t0\t0\tb/step",
+          "row\tHog\tCHARACTER\t1600\t0\t1000\t-\t-\t0\t-",
+          "moment\tHog\tLandingEffect\t0\t0\tb/land",
+          "row\tEgg\tCHARACTER\t-1\t0\t1000\t-\t-\t0\t-",
+          "moment\tEgg\tDestroyAtLimitEffect\t0\t0\tb/limit",
+          "kamikaze\tBalloon",
+          "moment\tBalloon\tKamikazeEffect\t0\t0\tb/boom",
+          "moment\tBalloon\tDeathEffect\t0\t0\tb/die",
+          "kamikaze\tSpirit",
+          "moment\tSpirit\tDeathEffect\t0\t0\tb/die",
           "global\twarn:60\tb/w60",
           "global\twarn:10\tb/w10",
           "global\tmusic:180\tb/m180",
@@ -77,7 +86,10 @@ class CueRulesTest {
           event("b/hit"),
           event("b/hit_special"),
           event("b/die"),
-          event("b/die_enemy"));
+          event("b/die_enemy"),
+          event("b/boom"),
+          event("b/land"),
+          event("b/limit"));
 
   private static String event(String key) {
     return "event\t" + key + "\t0\tevent:/" + key + "\nchoice\t" + key + "\t0\t0\t100\t100\t-6\t0\ts/" + key + ".wav\t1\t48000\t100";
@@ -341,6 +353,64 @@ class CueRulesTest {
                     new DeathFrame(6, "Pekka", 1, 0, 0, DeathCause.KILLED)),
                 List.of()));
     assertThat(events(cues)).containsExactly("b/die", "b/die_enemy");
+  }
+
+  @Test
+  void aKamikazesEndSoundsItsKamikazeEffectAndNoDeathEffect() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(told(0, List.of(), List.of()));
+    List<Cue> cues =
+        rules.tick(
+            told(
+                1,
+                List.of(
+                    new DeathFrame(4, "Balloon", 0, 0, 0, DeathCause.KAMIKAZE),
+                    new DeathFrame(5, "Spirit", 0, 0, 0, DeathCause.KAMIKAZE),
+                    new DeathFrame(6, "Balloon", 0, 0, 0, DeathCause.KILLED),
+                    new DeathFrame(7, "Archer", 0, 0, 0, DeathCause.KAMIKAZE)),
+                List.of()));
+    assertThat(events(cues)).containsExactly("b/boom", "b/die", "b/die");
+    assertThat(cues.get(0).source()).isEqualTo("KamikazeEffect:Balloon");
+    assertThat(cues.get(1).entity()).isEqualTo(6);
+  }
+
+  @Test
+  void aUnitLandsAsItLeavesJumping() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(told(0, List.of(), List.of()));
+    rules.tick(told(1, List.of(), List.of(), unit(2, 0, "Hog", EntityState.MOVING)));
+    assertThat(rules.tick(told(2, List.of(), List.of(), unit(2, 0, "Hog", EntityState.JUMPING)))).isEmpty();
+    assertThat(rules.tick(told(3, List.of(), List.of(), unit(2, 0, "Hog", EntityState.JUMPING)))).isEmpty();
+    List<Cue> cues = rules.tick(told(4, List.of(), List.of(), unit(2, 0, "Hog", EntityState.MOVING)));
+    assertThat(events(cues)).containsExactly("b/land");
+    assertThat(cues.get(0).source()).isEqualTo("LandingEffect:Hog");
+    assertThat(rules.tick(told(5, List.of(), List.of(), unit(2, 0, "Hog", EntityState.MOVING)))).isEmpty();
+  }
+
+  @Test
+  void aUnitAlreadyJumpingWhenFirstToldStillLandsButADashDoesNot() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(told(0, List.of(), List.of(), unit(2, 0, "Hog", EntityState.JUMPING), unit(3, 0, "Hog", EntityState.DASHING)));
+    List<Cue> cues =
+        rules.tick(
+            told(1, List.of(), List.of(), unit(2, 0, "Hog", EntityState.MOVING), unit(3, 0, "Hog", EntityState.MOVING)));
+    assertThat(events(cues)).containsExactly("b/land");
+    assertThat(cues.get(0).entity()).isEqualTo(2);
+  }
+
+  @Test
+  void aLimitRowGoneWithNoDeathToldSoundsItsDestroyAtLimitEffect() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(told(0, List.of(), List.of()));
+    rules.tick(told(1, List.of(), List.of(), unit(3, 0, "Egg", EntityState.STANDING), unit(4, 0, "Egg", EntityState.STANDING)));
+    List<Cue> cues = rules.tick(told(2, List.of(), List.of(), unit(4, 0, "Egg", EntityState.STANDING)));
+    assertThat(events(cues)).containsExactly("b/limit");
+    assertThat(cues.get(0).entity()).isEqualTo(3);
+    assertThat(
+            rules.tick(
+                told(3, List.of(new DeathFrame(4, "Egg", 0, 0, 0, DeathCause.KILLED)), List.of(), unit(4, 0, "Egg", EntityState.STANDING))))
+        .isEmpty();
+    assertThat(rules.tick(told(4, List.of(), List.of()))).isEmpty();
   }
 
   @Test

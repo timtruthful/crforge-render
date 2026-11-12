@@ -2,13 +2,16 @@ package crforgerender;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import crforgerender.effects.EffectTable;
+import crforgerender.effects.Look;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.StringJoiner;
+import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.BattleStart;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
@@ -516,7 +519,8 @@ class SceneTest {
   private static boolean artIsBaked() {
     return CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "roster.json") != null
         && CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "hud.json") != null
-        && CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "effects.json") != null;
+        && CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "effects.json") != null
+        && CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "arena.json") != null;
   }
 
   @Test
@@ -542,6 +546,38 @@ class SceneTest {
       assertThat(scenes).hasSize(2);
       assertThat(scenes.get(0)).contains("clip=archer1_idle1_").contains("angle=45.0");
       assertThat(scenes.get(1)).contains("clip=archer1_enemy_idle1_").contains("angle=225.0");
+    } finally {
+      CrForgeRenderPlugin.offline(null, null);
+    }
+  }
+
+  @Test
+  @DisplayName("the plugin reports the camera each refresh drew with, so a drawn unit maps back to its spot")
+  void reportsItsCamera() {
+    org.junit.jupiter.api.Assumptions.assumeTrue(artIsBaked());
+    CrForgeRenderPlugin.offline(null, scene -> {}, tick -> false);
+    try {
+      CrForgeRenderPlugin plugin = new CrForgeRenderPlugin();
+      plugin.battleStarted(new BattleStart(18000, 32000, 0));
+      PresentContext sideZero = new PresentContext(0, 0, 720, 1280, 0);
+      plugin.present(sideZero);
+      // Nothing is drawn before a tick: the host keeps its own mapping.
+      assertThat(plugin.arenaProjection()).isNull();
+      plugin.tick(tick(0, unit(7, 0, 3000, 5000, EntityState.STANDING)));
+      plugin.present(sideZero);
+      ArenaProjection bottom = plugin.arenaProjection();
+      HudData.ReplayFraming framing = ArtLibrary.Baked.hud().replayFraming();
+      assertThat(bottom).isEqualTo(ArenaCamera.of(framing, 18000, 32000, 720, 1280, 0).projection());
+      // The unit's own pixel maps back to where it stands, not to the whole rectangle's mapping.
+      assertThat(bottom.x(bottom.pixelX(3000))).isCloseTo(3000f, within(1f));
+      assertThat(bottom.y(bottom.pixelY(5000))).isCloseTo(5000f, within(1f));
+      assertThat(bottom.pixelX(3000)).isNotCloseTo(3000 * 720 / 18000f, within(1f));
+      plugin.present(new PresentContext(0, 0, 720, 1280, 1));
+      assertThat(plugin.arenaProjection())
+          .isEqualTo(ArenaCamera.of(framing, 18000, 32000, 720, 1280, 1).projection());
+      // A new battle drops the last one's camera until it has drawn.
+      plugin.battleStarted(new BattleStart(18000, 32000, 0));
+      assertThat(plugin.arenaProjection()).isNull();
     } finally {
       CrForgeRenderPlugin.offline(null, null);
     }
@@ -865,6 +901,46 @@ class SceneTest {
   }
 
   @Test
+  @DisplayName("a pick lands on a character's own art, body and top and stand-in, not its bar or a shot's art")
+  void ownArtIsWhatAPickTakes() {
+    String roster =
+        ROSTER.replace(
+            "\"scalePercent\":87,", "\"scalePercent\":87,\"flyingHeight\":3000,\"blueTop\":\"b\",");
+    Scene.Units units = new Scene.Units(Roster.parse(roster), LIBRARY);
+    EntityFrame flyer =
+        new EntityFrame(
+            7, EntityKind.TROOP, 0, "Archer", 4000, 9000, 500, 50, 100, 0, 0, true, false,
+            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0);
+    EntityFrame unknown =
+        new EntityFrame(
+            8, EntityKind.BUILDING, 1, "Unknown", 6000, 9000, 500, 50, 100, 0, 0, false, false,
+            EntityState.NONE, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+    TickFrame frame = tick(0, flyer, unknown, projectile("Dart", 0, 4000, 8000, 4000, 9000, 1000));
+    units.tick(frame, 0);
+    Scene scene = Scene.of(null, frame, 1f, units, 0);
+    List<Integer> own = new ArrayList<>();
+    for (Scene.Item item : scene.items()) {
+      boolean isOwn = scene.isOwnArt(item);
+      if (item.bar() != null || item.silhouette() != null) {
+        assertThat(isOwn).as("a bar or a shadow: %s", item).isFalse();
+      } else if (item.sprite() != null) {
+        assertThat(isOwn).as("%s", item.sprite()).isEqualTo(item.sprite().id() == 7);
+        if (isOwn) {
+          own.add(item.sprite().id());
+          assertThat(item.sprite().lift()).isEqualTo(1500);
+        }
+      } else if (item.placeholder() != null) {
+        assertThat(isOwn).as("%s", item.placeholder()).isEqualTo(item.placeholder().id() == 8);
+        if (isOwn) {
+          own.add(item.placeholder().id());
+        }
+      }
+    }
+    // The flyer's body and the top its row draws over it, and the building's stand-in.
+    assertThat(own).containsExactlyInAnyOrder(7, 7, 8);
+  }
+
+  @Test
   @DisplayName("a shot at a flyer lands where the flyer is drawn: both lift by the same projection")
   void shotMeetsAFlyer() {
     String roster = ROSTER.replace("\"scalePercent\":87,", "\"scalePercent\":87,\"flyingHeight\":3000,");
@@ -978,5 +1054,42 @@ class SceneTest {
                     .battleStarted(new org.crforge.presentation.BattleStart(18000, 32000, 0)))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("run the bake");
+  }
+
+  @Test
+  void a_sprite_with_no_look_prints_as_a_record_did_so_scene_hashes_hold() {
+    Scene.Sprite plain = new Scene.Sprite(7, 0, "Knight", "chr", "idle", 3, false, 1.5f, 2f, 0, 40f, 0f, 150, 1f, true);
+    assertThat(plain.toString())
+        .isEqualTo(
+            "Sprite[id=7, side=0, row=Knight, sc=chr, clip=idle, frame=3, mirrored=false, x=1.5, y=2.0, lift=0,"
+                + " scale=40.0, angle=0.0, timeMs=150, alpha=1.0, syncChildren=true]");
+    Look cold = new Look(255, 255, 255, 250, 0, 50, 160, 1, 0, 0, 1, 0, 0);
+    assertThat(plain.withLook(cold).toString())
+        .isEqualTo(plain.toString().replace("syncChildren=true]", "syncChildren=true, look=" + cold + "]"));
+  }
+
+  @Test
+  void a_beam_turns_its_clip_s_x_to_its_target_and_stretches_it_to_cover_the_way() {
+    // 6400 game units up the screen at 40 a clip unit is 160 clip units, twice its width of 80.
+    float[] up = SceneRenderer.beam(new crforgerender.effects.Reach(0, -6400, 80), 40, 1, 1, 0, 100, 200);
+    // The clip's x maps to 80 game units up the arena a clip unit; its y keeps its scale, along the arena's x.
+    assertThat(up[0]).isCloseTo(0f, org.assertj.core.data.Offset.offset(1e-3f));
+    assertThat(up[1]).isCloseTo(80f, org.assertj.core.data.Offset.offset(1e-3f));
+    assertThat(up[2]).isCloseTo(40f, org.assertj.core.data.Offset.offset(1e-3f));
+    assertThat(up[3]).isCloseTo(0f, org.assertj.core.data.Offset.offset(1e-3f));
+    assertThat(List.of(up[4], up[5])).containsExactly(100f, 200f);
+    // Under a camera where a clip unit covers less across than along, the turn is taken in clip units:
+    // a way of equal game units across and down is more clip units across, so turned under 45 degrees.
+    float[] slant = SceneRenderer.beam(new crforgerender.effects.Reach(1000, 1000, -1), 40, 0.8f, 1, 0, 0, 0);
+    double clipAngle = StrictMath.atan2(1000 / 40.0, 1000 / (40 * 0.8));
+    assertThat(clipAngle).isLessThan(StrictMath.PI / 4);
+    assertThat((double) slant[0]).isCloseTo(StrictMath.cos(clipAngle) * 40 * 0.8, org.assertj.core.data.Offset.offset(1e-3));
+    assertThat((double) slant[1]).isCloseTo(-StrictMath.sin(clipAngle) * 40, org.assertj.core.data.Offset.offset(1e-3));
+  }
+
+  @Test
+  void a_look_s_colour_is_the_clip_s_parent_colour_with_the_sprite_s_alpha() {
+    Look cold = new Look(255, 200, 255, 250, 0, 50, 160, 1, 0, 0, 1, 0, 0);
+    assertThat(SceneRenderer.lookColor(cold, 0.5f)).containsExactly(255, 200, 255, 125, 0, 50, 160);
   }
 }

@@ -25,8 +25,20 @@ final class Arena {
    */
   record Deco(String sc, String export, int x, int y) {}
 
-  /** A tower's troop, which stands on it. */
-  record Troop(String row, String sc, String blue, String red, Roster.ClipSet blueClips, Roster.ClipSet redClips, int height) {}
+  /**
+   * A tower's troop, which stands on it. {@code blueTop} and {@code redTop} are the part its own row
+   * draws over it, as a unit's top, or null.
+   */
+  record Troop(
+      String row,
+      String sc,
+      String blue,
+      String red,
+      Roster.ClipSet blueClips,
+      Roster.ClipSet redClips,
+      int height,
+      String blueTop,
+      String redTop) {}
 
   /** The art a tower's ruler takes in place of the {@code king_dummy} child. */
   record Ruler(String sc, String blue, String red) {}
@@ -98,7 +110,9 @@ final class Arena {
                 troop.getString("red"),
                 Roster.clips(troop.get("blueClips")),
                 Roster.clips(troop.get("redClips")),
-                troop.getInt("height")),
+                troop.getInt("height"),
+                troop.getString("blueTop", null),
+                troop.getString("redTop", null)),
         ruler == null
             ? null
             : new Ruler(ruler.getString("sc"), ruler.getString("blue"), ruler.getString("red")),

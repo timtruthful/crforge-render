@@ -18,7 +18,7 @@ class StageTest {
       """
       {"exports":{"base":1,"top":1,"ruin":1,"ground":8,"rock":8,
         "king_b":2,"king_r":2,"ruler_b":1,"ruler_r":1,
-        "t_idle1_1":1,"t_idle1_2":1,"t_attack1_1":3,"t_attack1_2":3},
+        "t_idle1_1":1,"t_bottom":1,"t_idle1_2":1,"t_attack1_1":3,"t_attack1_2":3},
        "matrices":[1,0,0,1,0,0],"colors":[255,255,255,255,0,0,0],
        "atlases":{"0":{"file":"a.png","width":8,"height":8}},
        "shapes":{"100":[[0,0,0,0,0,1,0,1,0,0,1,0,1]]},
@@ -49,6 +49,13 @@ class StageTest {
         "PrincessTower":{"sc":"s","blue":"base","red":"base","blueTop":"top","redTop":"top",
           "hitSpeedMs":800,"loadTimeMs":0,
           "troop":{"row":"Troop","sc":"s","blue":"t","red":"t","height":2200,
+            "blueClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}},
+            "redClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}}},
+          "ruin":{"sc":"s","export":"ruin"}},
+        "Cannoneer":{"sc":"s","blue":"base","red":"base","blueTop":"top","redTop":"top",
+          "hitSpeedMs":2200,"loadTimeMs":1400,
+          "troop":{"row":"TowerCannoneer","sc":"s","blue":"t","red":"t","height":2200,
+            "blueTop":"t_bottom","redTop":"t_bottom",
             "blueClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}},
             "redClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}}},
           "ruin":{"sc":"s","export":"ruin"}},
@@ -116,6 +123,26 @@ class StageTest {
   /** The clips of what belongs to an entity, in paint order. */
   private static List<String> clips(Scene scene, int id) {
     return sprites(scene).stream().filter(sprite -> sprite.id() == id).map(Scene.Sprite::clip).toList();
+  }
+
+  @Test
+  @DisplayName("a tower troop's own top goes over it at its place and lift, under the tower's top")
+  void troopTop() {
+    EntityFrame cannoneer =
+        tower(2, "Cannoneer", false, 0, 3500, 6500, 100, EntityState.STANDING, false, 0, 0);
+    Scene scene = scene(frame(0, cannoneer), 0);
+    assertThat(clips(scene, 2)).containsExactly("base", "t_idle1_1", "t_bottom", "top");
+    List<Scene.Sprite> parts = sprites(scene).stream().filter(sprite -> sprite.id() == 2).toList();
+    Scene.Sprite troop = parts.get(1);
+    Scene.Sprite troopTop = parts.get(2);
+    assertThat(troopTop.row()).isEqualTo("TowerCannoneer");
+    assertThat(troopTop.frame()).isZero();
+    assertThat(troopTop.lift()).isEqualTo(troop.lift()).isEqualTo(1100);
+    assertThat(troopTop.mirrored()).isEqualTo(troop.mirrored());
+    assertThat(troopTop.x()).isEqualTo(troop.x());
+    assertThat(troopTop.y()).isEqualTo(troop.y());
+    // The princess's troop has no top of its own.
+    assertThat(clips(scene(frame(1, princess(1, 0)), 0), 1)).containsExactly("base", "t_idle1_1", "top");
   }
 
   @Test
@@ -368,8 +395,8 @@ class StageTest {
   @Test
   @DisplayName("a tower with no art stays a visible stand-in")
   void otherTower() {
-    Scene scene = scene(frame(0, tower(7, "Cannoneer", false, 0, 3500, 6500, 100, EntityState.STANDING, false, 0, 0)), 0);
-    assertThat(scene.items()).anyMatch(item -> item.placeholder() != null && item.placeholder().name().equals("Cannoneer"));
+    Scene scene = scene(frame(0, tower(7, "PrincessTower_chess", false, 0, 3500, 6500, 100, EntityState.STANDING, false, 0, 0)), 0);
+    assertThat(scene.items()).anyMatch(item -> item.placeholder() != null && item.placeholder().name().equals("PrincessTower_chess"));
   }
 
   @Test
@@ -395,5 +422,58 @@ class StageTest {
       assertThat(Scene.of(null, frame, 1f, units, stage, 0).text())
           .isEqualTo(Scene.of(null, frame, 1f, otherUnits, again, 0).text());
     }
+  }
+
+  @Test
+  @DisplayName("a tower with a troop anchors its bar at the top of its side's art, rounded up; one with none at its place")
+  void barAnchorIsTheTopOfTheSidesArt() {
+    // KingTower_blue's and KingTower_red's tops on 16.635.3: -80.75 and -75; StarTower_base_blue's -65.
+    String sc =
+        """
+        {"exports":{"king_b":1,"king_r":2,"base":3},
+         "matrices":[1,0,0,1,0,0],"colors":[],"atlases":{},
+         "shapes":{"100":[[0,0,-80.75,0,0,0,50,0,0]],"101":[[0,0,-75,0,0,0,53,0,0]],"102":[[0,0,-65,0,0,0,40,0,0]]},
+         "clips":{
+          "1":{"fps":30,"labels":{},"children":[100],"blend":[0],"frames":[[0,0,0]]},
+          "2":{"fps":30,"labels":{},"children":[101],"blend":[0],"frames":[[0,0,0]]},
+          "3":{"fps":30,"labels":{},"children":[102],"blend":[0],"frames":[[0,0,0]]}}}
+        """;
+    ScArt art = ScArt.parse(sc);
+    ArtLibrary library =
+        new ArtLibrary() {
+          @Override
+          public ScArt art(String file) {
+            return art;
+          }
+
+          @Override
+          public byte[] atlas(String file) {
+            throw new AssertionError();
+          }
+        };
+    Stage tops = new Stage(Arena.parse(ARENA), library);
+    // A tower whose row has a troop (AttachedCharacter) reads its side's clip.
+    assertThat(tops.barAnchor(princess(3, 0), 0)).isEqualTo(-65f);
+    assertThat(tops.barAnchor(princess(3, 0), 1)).isEqualTo(-65f);
+    // KingTower has none: the client reads no clip, whatever its art's bounds, on either side.
+    EntityFrame own = king(100, false, 0, 0);
+    assertThat(tops.barAnchor(own, 0)).isZero();
+    assertThat(tops.barAnchor(own, 1)).isZero();
+    // Art with no bounds anchors at the tower's place; what is not a tower this stage draws, too.
+    assertThat(stage.barAnchor(princess(3, 0), 0)).isZero();
+    EntityFrame troop =
+        new EntityFrame(
+            5, EntityKind.TROOP, 0, "KingTower", 0, 0, 500, 10, 10, 0, 0, false, false,
+            EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+    assertThat(tops.barAnchor(troop, 0)).isZero();
+  }
+
+  @Test
+  @DisplayName("the stage's towers carry their anchor on their bars, and units none")
+  void towerBarsCarryTheirAnchor() {
+    Scene scene = scene(frame(0, king(100, false, 0, 0)), 0);
+    Scene.Bar bar = scene.items().stream().filter(item -> item.bar() != null).findFirst().orElseThrow().bar();
+    assertThat(bar.anchor()).isEqualTo(stage.barAnchor(king(100, false, 0, 0), 0));
+    assertThat(bar.lift()).isZero();
   }
 }

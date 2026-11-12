@@ -1,0 +1,1116 @@
+#!/usr/bin/env python3
+"""Bakes the 3D actors the renderer draws from the raw game package (ACTORS).
+
+Reads the asset split (`innerApk` in version.properties) out of the XAPK into a work file, as the
+roster's bake does, and never runs anything from it. For each actor it walks the game's own data
+(docs/findings/3d-pipeline.md and docs/findings/3d-first-actor.md):
+
+  csv_logic row            PrefabAsset
+  assets.scdb prefab       the model node's place and scale, its model, its material overrides and
+                           its ASM
+  .rmat (FlatBuffer)       each material override through its parent chain: shader and textures
+                           (docs/findings/3d-more-actors.md, "Material overrides")
+  assets.scdb ASM          the states, their clips, Loop, blend times and event frames
+  sc3d .glb (FLA2 + BIN)   the skinned meshes, skeleton and each clip's keyframes
+  .ktx (KTX2, ASTC)        the diffuse texture each of the model's materials names
+  client_globals           the actor environment (camera and light) and the AnimState remapping
+
+The game's .glb files keep their structure in an `FLA2` FlatBuffer chunk that standard glTF readers
+do not read. gltf-combiner (danila-schelkov, GPL-3.0) turns a model and a clip into a standard glTF
+2.0 file. It is fetched at a pinned commit, checked against the lock's sha256, and run as its own
+Python process in the work folder: this bake never imports it, nothing links it, and neither it nor
+its source is in this repository or in the plugin's jar. Everything after that is read here from the
+standard glTF it writes.
+
+Writes under <out>:
+
+  3d/<actor>.json   mesh and its parts, skeleton, each ASM state's clip as one local pose per frame,
+                    the camera, the light and where each value came from
+  3d/<actor>_<material>_diffuse.png   one per material the model's meshes use
+  3d-manifest.json  versions, every source's hash, every output's hash, and what was not baked
+
+The output is deterministic: the same package gives the same bytes. The source hashes and the
+converter's archive must equal the lock's, or the bake is refused.
+
+Usage: bake_3d.py --xapk <file> --out <dir> --work <dir> --lock <file> [--write-lock]
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+import shutil
+import sqlite3
+import struct
+import subprocess
+import sys
+import tarfile
+import urllib.request
+import zipfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import texture2ddecoder
+from PIL import Image
+
+from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sha, unpack, write_json
+
+# The actors this bake draws: the first (docs/findings/3d-first-actor.md), then the forms that need
+# nothing more than several meshes on one skin and the rest-pose face rule, then the forms whose attack
+# is a Random state (docs/findings/3d-more-actors.md). Every other 3D form is refused by a gate here or
+# is left out for a reason that page lists.
+ACTORS = (
+    "MinionGiant",
+    "ElectroGiant_EV1",
+    "IceWizardHero",
+    "IceWizardHeroFloatingCube",
+    "TombstoneHeroSkeleton",
+    "ValkyrieHero",
+    "Ronin",
+    "GoblinHero",
+    "GoblinHero_Base",
+    "Goblin_dummy",
+)
+
+GLOBALS = "assets/csv_client/client_globals.csv"
+SCDB = "assets/assets.scdb"
+ENV_GLOBAL = "VANILLA_3D_ACTOR_ENV"
+REMAP_GLOBAL = "VANILLA_3D_ACTOR_ANIMATION_REMAPPING"
+
+# Prefab components, by the objectType the census in docs/provenance/3d-pipeline.md read.
+MODEL_COMPONENT = 5001
+ASM_COMPONENT = 5003
+LIGHT_COMPONENT = 5007
+CAMERA_COMPONENT = 5011
+
+# KTX2 (Khronos KTX 2.0 specification, section 3): identifier, then nine uint32 fields, then the
+# index, then one (offset, length, uncompressed length) triple of uint64 per level.
+KTX2_IDENTIFIER = b"\xabKTX 20\xbb\r\n\x1a\n"
+# vkFormat to ASTC block size (Vulkan VkFormat): 157 to 184 run 4x4 to 12x12, UNORM then SRGB.
+ASTC_FORMATS = {
+    157: (4, 4), 158: (4, 4), 159: (5, 4), 160: (5, 4), 161: (5, 5), 162: (5, 5), 163: (6, 5), 164: (6, 5),
+    165: (6, 6), 166: (6, 6), 167: (8, 5), 168: (8, 5), 169: (8, 6), 170: (8, 6), 171: (8, 8), 172: (8, 8),
+}
+
+GLB_MAGIC = b"glTF"
+CHUNK_JSON = b"JSON"
+CHUNK_BIN = b"BIN\x00"
+COMPONENT = {5120: "b", 5121: "B", 5122: "h", 5123: "H", 5125: "I", 5126: "f"}
+WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+# glTF 2.0, "Animations": normalized integers map to [-1, 1] or [0, 1].
+NORMALIZER = {5120: 127.0, 5121: 255.0, 5122: 32767.0, 5123: 65535.0}
+
+DECIMALS = 6
+# A clip's keyframes are on its frames when each time is within this of k / fps.
+FRAME_TOLERANCE = 1e-4
+# A left and right joint pair counts towards the face when it spans at least this on the ground, in
+# model units, and every pair must lie within this many degrees of their mean.
+FACE_MIN_SPAN = 0.01
+FACE_TOLERANCE_DEGREES = 1.0
+CONVERTER_TIMEOUT = 300
+# The one material blendMode drawn, as opaque: every material of the baked actors has it. What the
+# number means is not read (docs/parity/README.md, 3d-shading), so a material with another is refused.
+DRAWN_BLEND_MODE = 4
+
+# A .rmat is a FlatBuffer with no schema in the package; its fields were read from all 1,900 of them
+# (docs/findings/3d-more-actors.md, "Material overrides"). The root table: the parent .rmat's path,
+# the variables, the shader (only the last .rmat of a chain names one), and field 6, believed to be
+# the blend mode: 5 or 6 on 1,691 of the 1,695 vfx materials, and on 9 of the 186 uber_pbr ones,
+# which are glass, bubbles, masks and an "invisible" material; 177 uber_pbr materials leave it unset.
+# Each variable is a table of its name, a type byte and a value table; a texture's value table holds
+# its path, empty where a base material only declares the slot.
+RMAT_PARENT = 1
+RMAT_VARIABLES = 2
+RMAT_SHADER = 5
+RMAT_BLEND = 6
+VARIABLE_NAME = 0
+VARIABLE_TYPE = 1
+VARIABLE_VALUE = 2
+TEXTURE_VARIABLE = 6
+# The one shader drawn: the one the embedded materials of every baked actor name.
+DRAWN_SHADER = "uber_pbr"
+# Longer than any chain in the package (three .rmat files); a longer one is refused as a likely loop.
+RMAT_CHAIN_LIMIT = 8
+
+
+# --- Pure readers: no package, no files ------------------------------------------------------------
+
+
+def read_glb(data):
+    """A binary glTF's JSON and BIN chunks (glTF 2.0, "GLB File Format Specification")."""
+    magic, version, length = struct.unpack_from("<4sII", data, 0)
+    if magic != GLB_MAGIC or version != 2:
+        raise Refused("not a glTF 2.0 binary")
+    at, chunks = 12, {}
+    while at < min(length, len(data)):
+        size, kind = struct.unpack_from("<I4s", data, at)
+        chunks[kind] = data[at + 8 : at + 8 + size]
+        at += 8 + size
+    if CHUNK_JSON not in chunks:
+        raise Refused("a glTF binary with no JSON chunk")
+    return json.loads(chunks[CHUNK_JSON]), chunks.get(CHUNK_BIN, b"")
+
+
+def accessor(gltf, binary, index):
+    """An accessor's elements as tuples of floats, normalized integers mapped as glTF says."""
+    spec = gltf["accessors"][index]
+    view = gltf["bufferViews"][spec["bufferView"]]
+    kind = COMPONENT[spec["componentType"]]
+    width = WIDTH[spec["type"]]
+    size = struct.calcsize("<" + kind)
+    stride = view.get("byteStride") or width * size
+    start = view.get("byteOffset", 0) + spec.get("byteOffset", 0)
+    scale = NORMALIZER.get(spec["componentType"]) if spec.get("normalized") else None
+    out = []
+    for element in range(spec["count"]):
+        values = struct.unpack_from("<%d%s" % (width, kind), binary, start + element * stride)
+        if scale is not None:
+            values = tuple(max(-1.0, v / scale) for v in values)
+        out.append(values)
+    return out
+
+
+def read_rmat(data):
+    """A .rmat's parent, shader, field 6 and texture variables (see RMAT_PARENT). A FlatBuffer that
+    does not read as one is refused."""
+
+    def u32(at):
+        if at < 0:
+            raise Refused("an offset before the start")
+        return struct.unpack_from("<I", data, at)[0]
+
+    def fields(table):
+        vtable = table - struct.unpack_from("<i", data, table)[0]
+        if vtable < 0 or table < 0:
+            raise Refused("a table before the start")
+        size = struct.unpack_from("<H", data, vtable)[0]
+        found = {}
+        for index in range((size - 4) // 2):
+            offset = struct.unpack_from("<H", data, vtable + 4 + 2 * index)[0]
+            if offset:
+                found[index] = table + offset
+        return found
+
+    def string(at):
+        start = at + u32(at)
+        length = u32(start)
+        if start + 4 + length > len(data):
+            raise Refused("a string past the end")
+        return data[start + 4 : start + 4 + length].decode("utf-8")
+
+    def referenced(at):
+        return at + u32(at)
+
+    try:
+        root = fields(u32(0))
+        textures = {}
+        if RMAT_VARIABLES in root:
+            vector = referenced(root[RMAT_VARIABLES])
+            for element in range(u32(vector)):
+                variable = fields(referenced(vector + 4 + 4 * element))
+                if variable.get(VARIABLE_TYPE) is None or data[variable[VARIABLE_TYPE]] != TEXTURE_VARIABLE:
+                    continue
+                name = string(variable[VARIABLE_NAME])
+                value = fields(referenced(variable[VARIABLE_VALUE])) if VARIABLE_VALUE in variable else {}
+                textures[name] = string(value[0]) if 0 in value else ""
+        return {
+            "parent": string(root[RMAT_PARENT]) if RMAT_PARENT in root else None,
+            "shader": string(root[RMAT_SHADER]) if RMAT_SHADER in root else None,
+            "blend": u32(root[RMAT_BLEND]) if RMAT_BLEND in root else None,
+            "textures": dict(sorted(textures.items())),
+        }
+    except (struct.error, IndexError, KeyError, UnicodeDecodeError) as error:
+        raise Refused("a .rmat that does not read as a material: %s" % error) from None
+
+
+def resolve_rmat(path, read):
+    """A material override's .rmat through its parent chain (docs/findings/3d-pipeline.md, P-005):
+    the shader the chain names, each field 6 it states, and each texture slot's path from the
+    nearest .rmat that declares the slot. read takes a package path and gives its bytes."""
+    chain, shader, blends, textures = [], None, [], {}
+    while path is not None:
+        if path in chain or len(chain) == RMAT_CHAIN_LIMIT:
+            raise Refused("the .rmat chain from %s does not end" % chain[0])
+        chain.append(path)
+        material = read_rmat(read(path))
+        if material["shader"] is not None and shader is None:
+            shader = material["shader"]
+        if material["blend"] is not None:
+            blends.append(material["blend"])
+        for slot, texture in material["textures"].items():
+            textures.setdefault(slot, texture)
+        path = "assets/" + material["parent"] if material["parent"] else None
+    return {"chain": chain, "shader": shader, "blends": blends, "textures": dict(sorted(textures.items()))}
+
+
+def check_override(resolved):
+    """Refuses a resolved override that would not be drawn as the game draws it: a shader but
+    uber_pbr, a stated field 6 (believed the blend mode; an opaque hero material never states it), or
+    no diffuse texture. With no diffuse of its own, the drawn texture would depend on whether an
+    override replaces the model's embedded material or is laid over it, which is not read."""
+    source = resolved["chain"][0]
+    if resolved["shader"] != DRAWN_SHADER:
+        raise Refused("the material override %s resolves to shader %s" % (source, resolved["shader"]))
+    if resolved["blends"]:
+        raise Refused("the material override %s states field 6 (believed the blend mode) %s" % (source, resolved["blends"]))
+    if not resolved["textures"].get("diffuseTex"):
+        named = ", ".join(sorted(slot for slot, path in resolved["textures"].items() if path)) or "no texture"
+        raise Refused(
+            "the material override %s sets no diffuse texture of its own (%s): whether an override replaces "
+            "the embedded material or is laid over it is not read" % (source, named)
+        )
+
+
+def rounded(value):
+    value = round(float(value), DECIMALS)
+    return 0.0 if value == 0 else value
+
+
+def normalized(quaternion):
+    """A quaternion at unit length. Scaling one by a positive number leaves its rotation unchanged,
+    so this is exact: the converter writes constant rotation tracks as raw int16 values, 32,767 times
+    too long (docs/findings/3d-first-actor.md, "Clips")."""
+    length = math.sqrt(sum(v * v for v in quaternion))
+    if length == 0:
+        raise Refused("a zero rotation")
+    return tuple(v / length for v in quaternion)
+
+
+def ktx2_level0(data):
+    """A KTX2 texture's vkFormat, size and level 0 bytes; refuses supercompression."""
+    if data[:12] != KTX2_IDENTIFIER:
+        raise Refused("not a KTX2 file")
+    vk_format, _, width, height, depth, layers, faces, levels, scheme = struct.unpack_from("<9I", data, 12)
+    if scheme != 0:
+        raise Refused("KTX2 supercompression %d" % scheme)
+    if depth > 1 or layers > 1 or faces != 1:
+        raise Refused("a KTX2 texture that is not one 2D image")
+    offset, length, _ = struct.unpack_from("<QQQ", data, 80)
+    return vk_format, width, height, data[offset : offset + length]
+
+
+def decode_ktx2(data):
+    """Level 0 of an ASTC KTX2 texture as RGBA, and whether its format is sRGB."""
+    vk_format, width, height, payload = ktx2_level0(data)
+    block = ASTC_FORMATS.get(vk_format)
+    if block is None:
+        raise Refused("vkFormat %d is not ASTC" % vk_format)
+    blocks = -(-width // block[0]) * -(-height // block[1])
+    if len(payload) != blocks * 16:
+        raise Refused("vkFormat %d: %d bytes, %d expected" % (vk_format, len(payload), blocks * 16))
+    raw = texture2ddecoder.decode_astc(payload, width, height, block[0], block[1])
+    image = Image.frombuffer("RGBA", (width, height), raw, "raw", "BGRA", 0, 1).copy()
+    return image, vk_format % 2 == 0
+
+
+def asset_name(reference):
+    """An scdb reference's path, without the " | uuid" after it."""
+    return reference.split("|")[0].strip()
+
+
+def geometry_overrides(model_component):
+    """A model component's `Geometries`: each names a geometry (`Name`, and `GeomIndex`, absent for
+    0) and the `MaterialOverride` .rmat it is drawn with (docs/findings/3d-more-actors.md, "Material
+    overrides"). One override a geometry."""
+    overrides = []
+    for geometry in model_component.get("Geometries", []):
+        if not geometry.get("Name") or not geometry.get("MaterialOverride"):
+            raise Refused("a Geometries entry without a Name and a MaterialOverride")
+        overrides.append(
+            {
+                "geomIndex": int(geometry.get("GeomIndex", 0)),
+                "name": geometry["Name"],
+                "material": asset_name(geometry["MaterialOverride"]),
+            }
+        )
+    if len({o["geomIndex"] for o in overrides}) != len(overrides):
+        raise Refused("two material overrides for one geometry")
+    return sorted(overrides, key=lambda o: o["geomIndex"])
+
+
+def prefab_parts(prefab):
+    """The model node's transform, model, material overrides and ASM, from a battle prefab's node tree."""
+    found = []
+
+    def walk(node):
+        components = {c.get("objectType"): c for c in node.get("components", [])}
+        if MODEL_COMPONENT in components:
+            part = {
+                "node": node.get("name"),
+                "pos": [rounded(v) for v in node.get("pos", [0, 0, 0])],
+                "rot": [rounded(v) for v in node.get("rot", [0, 0, 0])],
+                "scl": [rounded(v) for v in node.get("scl", [1, 1, 1])],
+                "model": asset_name(components[MODEL_COMPONENT]["Model"]),
+                "asm": asset_name(components[ASM_COMPONENT]["AsmAsset"]) if ASM_COMPONENT in components else None,
+            }
+            overrides = geometry_overrides(components[MODEL_COMPONENT])
+            if overrides:
+                part["overrides"] = overrides
+            found.append(part)
+        for child in node.get("children", []):
+            walk(child)
+
+    root = prefab["data"]
+    if any(v != 0 for v in root.get("pos", [0, 0, 0]) + root.get("rot", [0, 0, 0])) or root.get("scl", [1, 1, 1]) != [1, 1, 1]:
+        raise Refused("a prefab root that is not at the origin")
+    walk(root)
+    if len(found) != 1:
+        raise Refused("%d model nodes in a prefab, one expected" % len(found))
+    part = found[0]
+    if part["rot"] != [0.0, 0.0, 0.0]:
+        raise Refused("a turned model node")
+    if part["asm"] is None:
+        raise Refused("a model with no ASM")
+    return part
+
+
+def asm_states(asm, remapping):
+    """The ASM's states the battle can reach through the remapping, by name.
+
+    `AnimClip` states are baked, and `Random` states over `AnimClip` states, with the sub-states they
+    draw from, in order and with any repeat kept: the client draws one index of the list
+    (docs/findings/3d-more-actors.md, "Random, Selector and Sequence states"). A reachable state of
+    any other type, a `Random` over one, or a `Random` with `Loop` (which the client draws again on
+    each pass, and the plugin does not) is refused, so that no state is shown as another. A
+    `HideMesh` event is baked as the geometries it hides and its frames (hide_events); one this bake
+    cannot time is refused, since drawing the geometry would show what the game hides."""
+    reachable = {entry["AsmStateName"] for entry in remapping["AnimationStates"]}
+    by_name = {state["Name"]: state for state in asm["States"]}
+    states = {}
+
+    def clip_state(name):
+        state = by_name.get(name)
+        if state is None:
+            raise Refused("ASM state %s is not in the ASM" % name)
+        if state["Type"] != "AnimClip":
+            raise Refused("ASM state %s is a %s" % (name, state["Type"]))
+        return dict(clip=asset_name(state["Animation"]), **state_fields(name, state))
+
+    for state in asm["States"]:
+        name = state["Name"]
+        if name not in reachable and name != asm.get("DefaultState"):
+            continue
+        if state["Type"] == "Random":
+            subs = state.get("SubStates", [])
+            if not subs:
+                raise Refused("ASM state %s is a Random with no sub-states" % name)
+            if state.get("Loop"):
+                raise Refused("ASM state %s is a Random with Loop" % name)
+            for sub in subs:
+                if sub not in states:
+                    states[sub] = clip_state(sub)
+            states[name] = dict(random=list(subs), **state_fields(name, state))
+        elif name not in states:
+            states[name] = clip_state(name)
+    if asm.get("DefaultState") not in states:
+        raise Refused("the ASM's default state is not baked")
+    return states
+
+
+def state_fields(name, state):
+    """What any baked ASM state carries besides its clip or sub-states."""
+    markers, unbaked, hides = {}, [], []
+    for event in state.get("Events", []):
+        if event["Event"] == "HideMesh":
+            hides.extend(hide_events(name, event))
+        elif event["Event"] == "Marker" and "Frame" in event:
+            markers[event["Name"]] = event["Frame"]
+        elif event["Event"] == "Marker":
+            # MegaMinionHero's Warp has one; what a marker with no frame marks is not read.
+            unbaked.append("Marker with no Frame")
+        else:
+            unbaked.append(event["Event"])
+    return {
+        "loop": bool(state.get("Loop", False)),
+        "transInS": rounded(state.get("TransInTime", 0)),
+        "transOutS": rounded(state.get("TransOutTime", 0)),
+        "baseSpeed": rounded(state.get("BaseSpeed", 1)),
+        "markers": dict(sorted(markers.items())),
+        "hides": sorted(hides, key=lambda h: (h["part"], h["from"], h["to"])),
+        "unbakedEvents": sorted(set(unbaked)),
+    }
+
+
+def hide_events(state, event):
+    """A `HideMesh` event as one hide a geometry: the part it names, hidden from the clip's frame
+    `Frame` up to, not including, `EndFrame` (docs/findings/3d-more-actors.md, "Hidden meshes").
+
+    The event's fields are the game's data; what the client does with them is not read yet (its
+    16.402.20 code does read them: issue #87). So only an event that says both of its
+    frames is baked: one with no `Frame` or no `EndFrame` (the hero Balloon's skeleton's `Deploy`, the
+    Dark Prince's `_NoShield` states) is refused, as is one whose `HideMesh` is not true."""
+    if event.get("HideMesh") is not True:
+        raise Refused("ASM state %s has a HideMesh event that does not hide" % state)
+    if "Frame" not in event or not event.get("HasEndFrame") or "EndFrame" not in event:
+        raise Refused("ASM state %s hides %s with no Frame or EndFrame" % (state, event.get("GeometryNames")))
+    start, end = event["Frame"], event["EndFrame"]
+    if start != int(start) or end != int(end) or not 0 <= start < end:
+        raise Refused("ASM state %s hides %s over frames %s to %s" % (state, event.get("GeometryNames"), start, end))
+    names = event.get("GeometryNames") or []
+    if not names:
+        raise Refused("ASM state %s has a HideMesh event that names no geometry" % state)
+    return [{"part": name, "from": int(start), "to": int(end)} for name in names]
+
+
+def check_hides(states, model, clips):
+    """Each hide names exactly one of the model's parts, and ends within its state's clip."""
+    names = [part["name"] for part in model["mesh"]["parts"]]
+    for name, state in sorted(states.items()):
+        for hide in state["hides"]:
+            if names.count(hide["part"]) != 1:
+                raise Refused("ASM state %s hides %s, which is %d of the model's parts" % (name, hide["part"], names.count(hide["part"])))
+            if hide["to"] > clips[state["clip"]]["frames"]:
+                raise Refused("ASM state %s hides %s until frame %d of a clip of %d" % (name, hide["part"], hide["to"], clips[state["clip"]]["frames"]))
+
+
+def remap_table(remapping):
+    """AnimState slot to ASM state name. The entry with no AnimState is slot 0."""
+    return {str(entry.get("AnimState", 0)): entry["AsmStateName"] for entry in remapping["AnimationStates"]}
+
+
+def euler_matrix(degrees):
+    """Rotation by x, y and z degrees as R = Rx * Ry * Rz, a 3x3 row-major list: z is applied first.
+
+    The engine's order is not read from code. This one is chosen because it is the one under which
+    the actor environment's camera, at its node's place, looks straight at the actor's origin, and
+    its main light points down (docs/findings/3d-first-actor.md, "Camera and light"); the bake
+    refuses an environment for which that no longer holds."""
+    x, y, z = (math.radians(v) for v in degrees)
+    cx, sx, cy, sy, cz, sz = math.cos(x), math.sin(x), math.cos(y), math.sin(y), math.cos(z), math.sin(z)
+    rx = [[1, 0, 0], [0, cx, -sx], [0, sx, cx]]
+    ry = [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]
+    rz = [[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]
+    return mat3(rx, mat3(ry, rz))
+
+
+def apply3(m, v):
+    return [sum(m[i][k] * v[k] for k in range(3)) for i in range(3)]
+
+
+# A camera or light node looks along its +y and has +z up, in the prefab's z-up space (Believed,
+# with euler_matrix's order).
+FORWARD = (0, 1, 0)
+UP = (0, 0, 1)
+# How far from the origin the camera may aim, in model units, and the light's least downward slope.
+AIM_TOLERANCE = 0.01
+
+
+def mat3(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+
+# --- Skeleton math, for the face direction and bounds ----------------------------------------------
+
+
+def trs_matrix(t, r, s):
+    """A column-major 4x4 matrix from translation, unit quaternion (x, y, z, w) and scale."""
+    x, y, z, w = r
+    m = [
+        1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
+        2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
+        2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0,
+        t[0], t[1], t[2], 1,
+    ]
+    for column in range(3):
+        for row in range(3):
+            m[column * 4 + row] *= s[column]
+    return m
+
+
+def mat4(a, b):
+    """a times b, both column-major."""
+    return [sum(a[k * 4 + row] * b[column * 4 + k] for k in range(4)) for column in range(4) for row in range(4)]
+
+
+def apply4(m, p):
+    return [m[row] * p[0] + m[4 + row] * p[1] + m[8 + row] * p[2] + m[12 + row] for row in range(3)]
+
+
+def world_matrices(nodes, local):
+    """Each node's matrix in the model's space; parents come before children."""
+    world = []
+    for index, node in enumerate(nodes):
+        matrix = trs_matrix(*local[index])
+        world.append(matrix if node["parent"] < 0 else mat4(world[node["parent"]], matrix))
+    return world
+
+
+# --- The model and its clips, from the converter's standard glTF ----------------------------------
+
+
+def ordered_nodes(gltf):
+    """The nodes in an order with each parent before its children, and the old index of each."""
+    parent = {}
+    for index, node in enumerate(gltf["nodes"]):
+        for child in node.get("children", []):
+            parent[child] = index
+    order, seen = [], set()
+
+    def visit(index):
+        if index in seen:
+            return
+        if index in parent:
+            visit(parent[index])
+        seen.add(index)
+        order.append(index)
+
+    for index in range(len(gltf["nodes"])):
+        visit(index)
+    return order, parent
+
+
+def rest_pose(node):
+    return (
+        tuple(node.get("translation", (0.0, 0.0, 0.0))),
+        normalized(node.get("rotation", (0.0, 0.0, 0.0, 1.0))),
+        tuple(node.get("scale", (1.0, 1.0, 1.0))),
+    )
+
+
+def read_model(gltf, binary, overrides=()):
+    """The skinned meshes, nodes and skin of a converted model, and each part's material.
+
+    The game's models put each mesh of a character (body, eyes, a weapon) on one skin over one vertex
+    set, each with its own material (docs/findings/3d-more-actors.md, "Several meshes"). So the
+    vertices are read once, and each mesh's triangles are one part, drawn with its material. A model
+    whose meshes do not share one vertex set and one skin is refused.
+
+    overrides are the prefab's material overrides (geometry_overrides), each with its resolved .rmat
+    as "resolved". An override's GeomIndex is a mesh index, and its Name must be that mesh's node's,
+    or it is refused. Its mesh's part is drawn with the override instead of the embedded material."""
+    mesh_nodes = sorted((node["mesh"], node) for node in gltf["nodes"] if "mesh" in node)
+    if len(gltf.get("skins", [])) != 1 or not mesh_nodes:
+        raise Refused("one skin and at least one mesh are expected")
+    if [index for index, _ in mesh_nodes] != list(range(len(gltf.get("meshes", [])))):
+        raise Refused("each mesh is expected on exactly one node")
+    if any(node.get("skin") != 0 for _, node in mesh_nodes):
+        raise Refused("a mesh that is not on the skin")
+    by_mesh = {}
+    for override in overrides:
+        index = override["geomIndex"]
+        if index >= len(mesh_nodes) or mesh_nodes[index][1].get("name") != override["name"]:
+            raise Refused("the override for geometry %d names %s, which is not that mesh's node" % (index, override["name"]))
+        if len(gltf["meshes"][index]["primitives"]) != 1:
+            raise Refused("a material override on a mesh of several primitives")
+        by_mesh[index] = override
+    primitives = []
+    for index, node in mesh_nodes:
+        for primitive in gltf["meshes"][index]["primitives"]:
+            if primitive.get("mode", 4) != 4:
+                raise Refused("a mesh that is not a triangle list")
+            primitives.append((node.get("name", ""), primitive, by_mesh.get(index)))
+    attributes = primitives[0][1]["attributes"]
+    for needed in ("POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0"):
+        if needed not in attributes:
+            raise Refused("the mesh has no %s" % needed)
+    shared = {key: attributes[key] for key in ("POSITION", "NORMAL", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0")}
+    if any({key: p["attributes"].get(key) for key in shared} != shared for _, p, _ in primitives):
+        raise Refused("meshes that do not share one vertex set")
+    order, parent = ordered_nodes(gltf)
+    new_index = {old: new for new, old in enumerate(order)}
+    nodes = []
+    for old in order:
+        node = gltf["nodes"][old]
+        t, r, s = rest_pose(node)
+        nodes.append(
+            {
+                "name": node.get("name", ""),
+                "parent": new_index[parent[old]] if old in parent else -1,
+                "t": [rounded(v) for v in t],
+                "r": [rounded(v) for v in r],
+                "s": [rounded(v) for v in s],
+            }
+        )
+    skin = gltf["skins"][0]
+    joints = [new_index[j] for j in skin["joints"]]
+    inverse = [rounded(v) for m in accessor(gltf, binary, skin["inverseBindMatrices"]) for v in m]
+    weights = accessor(gltf, binary, attributes["WEIGHTS_0"])
+    indices, parts, used, materials = [], [], [], []
+    for name, primitive, override in primitives:
+        if override is None:
+            key = ("embedded", primitive.get("material", 0))
+        else:
+            key = ("override", override["material"])
+        if key not in used:
+            used.append(key)
+            if override is None:
+                materials.append(gltf.get("materials", [{}] * (key[1] + 1))[key[1]])
+            else:
+                materials.append({"name": override["material"].rsplit("/", 1)[-1], "override": override})
+        part = [int(i[0]) for i in accessor(gltf, binary, primitive["indices"])]
+        parts.append({"name": name, "first": len(indices), "count": len(part), "material": used.index(key)})
+        indices.extend(part)
+    mesh = {
+        "positions": [rounded(v) for p in accessor(gltf, binary, attributes["POSITION"]) for v in p],
+        "normals": [rounded(v) for p in accessor(gltf, binary, attributes["NORMAL"]) for v in p],
+        "uvs": [rounded(v) for p in accessor(gltf, binary, attributes["TEXCOORD_0"]) for v in p],
+        "joints": [int(v) for p in accessor(gltf, binary, attributes["JOINTS_0"]) for v in p],
+        "weights": [rounded(v) for p in weights for v in p],
+        "indices": indices,
+        "parts": parts,
+    }
+    if any(i >= len(mesh["positions"]) // 3 for i in indices):
+        raise Refused("a triangle names a vertex the mesh lacks")
+    if any(j >= len(joints) for j in mesh["joints"]):
+        raise Refused("a vertex names a joint the skin lacks")
+    if any(abs(sum(w) - 1) > 0.01 for w in weights):
+        raise Refused("vertex weights that do not sum to 1")
+    return {"nodes": nodes, "joints": joints, "inverseBind": inverse, "mesh": mesh}, materials, new_index
+
+
+def read_clip(gltf, binary, new_index, nodes, model_names):
+    """A converted clip as one local pose per frame, for each node a channel moves.
+
+    Keyframes must sit on the clip's frames at 30 fps, as every sampled clip does
+    (docs/findings/3d-pipeline.md, W-13 note), so no frame between keys is made up."""
+    animations = gltf.get("animations", [])
+    if not animations:
+        raise Refused("a clip with no animation")
+    # The converter repeats the clip's one animation; any two that differ are refused.
+    if any(a != animations[0] for a in animations[1:]):
+        raise Refused("a clip with two different animations")
+    names = [node.get("name", "") for node in gltf["nodes"]]
+    if names != model_names:
+        raise Refused("a clip whose nodes are not its model's")
+    animation = animations[0]
+    fps = 30
+    tracks, frames = {}, None
+    for channel in animation["channels"]:
+        sampler = animation["samplers"][channel["sampler"]]
+        if sampler.get("interpolation", "LINEAR") != "LINEAR":
+            raise Refused("a %s sampler" % sampler["interpolation"])
+        times = [t[0] for t in accessor(gltf, binary, sampler["input"])]
+        values = accessor(gltf, binary, sampler["output"])
+        for k, time in enumerate(times):
+            if abs(time * fps - k) > FRAME_TOLERANCE * fps:
+                raise Refused("a keyframe off the clip's frames: %s at %s" % (k, time))
+        if frames is None:
+            frames = len(times)
+        elif frames != len(times):
+            raise Refused("channels of one clip with different lengths")
+        path = channel["target"]["path"]
+        if path not in ("translation", "rotation", "scale"):
+            raise Refused("a %s channel" % path)
+        node = new_index[channel["target"]["node"]]
+        tracks.setdefault(node, {})[path] = [normalized(v) if path == "rotation" else v for v in values]
+    poses = []
+    for node in sorted(tracks):
+        rest = nodes[node]
+        track = tracks[node]
+        flat = []
+        for frame in range(frames):
+            t = track.get("translation", [rest["t"]] * frames)[frame]
+            r = track.get("rotation", [rest["r"]] * frames)[frame]
+            s = track.get("scale", [rest["s"]] * frames)[frame]
+            flat.extend(rounded(v) for v in (*t, *r, *s))
+        poses.append({"node": node, "trs": flat})
+    return {"fps": fps, "frames": frames, "nodes": poses}
+
+
+def pose_at(model, clip, frame):
+    """Every node's local transform at a clip's frame."""
+    local = [(n["t"], n["r"], n["s"]) for n in model["nodes"]]
+    for track in clip["nodes"]:
+        v = track["trs"][frame * 10 : frame * 10 + 10]
+        local[track["node"]] = (v[0:3], v[3:7], v[7:10])
+    return local
+
+
+def face_direction(model):
+    """The way the model faces in its own space, on the ground plane, and how many joint pairs gave it.
+
+    Read from the rest pose's left and right joints: each `L_x` with its `R_x`. The character's right
+    is the mean of R_x minus L_x, and its front is up (z) times its right. The rig is taken to name
+    the character's own left and right (Believed); on MinionGiant this gives the same front as its
+    head and upper lip (docs/findings/3d-more-actors.md, "Facing"). A rig with no pair, or with a pair
+    off the others' line, is refused."""
+    names = [n["name"] for n in model["nodes"]]
+    world = world_matrices(model["nodes"], [(n["t"], n["r"], n["s"]) for n in model["nodes"]])
+    lateral = []
+    for index, name in enumerate(names):
+        if name.startswith("L_") and "R_" + name[2:] in names:
+            left = apply4(world[index], (0, 0, 0))
+            right = apply4(world[names.index("R_" + name[2:])], (0, 0, 0))
+            dx, dy = right[0] - left[0], right[1] - left[1]
+            if math.hypot(dx, dy) > FACE_MIN_SPAN:
+                lateral.append((dx, dy))
+    if not lateral:
+        raise Refused("no left and right joints to read the face from")
+    sx, sy = sum(v[0] for v in lateral), sum(v[1] for v in lateral)
+    span = math.hypot(sx, sy)
+    for dx, dy in lateral:
+        if (dx * sx + dy * sy) / (math.hypot(dx, dy) * span) < math.cos(math.radians(FACE_TOLERANCE_DEGREES)):
+            raise Refused("left and right joints that do not agree on the face")
+    return [rounded(-sy / span), rounded(sx / span)], len(lateral)
+
+
+def skinned_bounds(model, clips):
+    """The largest distance of any skinned vertex from the model's vertical axis, and its height
+    range, over every frame of every clip: the box an offscreen image must hold."""
+    positions = model["mesh"]["positions"]
+    joints, weights = model["mesh"]["joints"], model["mesh"]["weights"]
+    reach, low, high = 0.0, float("inf"), float("-inf")
+    for clip in clips:
+        for frame in range(clip["frames"]):
+            world = world_matrices(model["nodes"], pose_at(model, clip, frame))
+            skin = [
+                mat4(world[node], model["inverseBind"][16 * j : 16 * j + 16]) for j, node in enumerate(model["joints"])
+            ]
+            for v in range(len(positions) // 3):
+                p = positions[3 * v : 3 * v + 3]
+                out = [0.0, 0.0, 0.0]
+                for k in range(4):
+                    w = weights[4 * v + k]
+                    if w:
+                        q = apply4(skin[joints[4 * v + k]], p)
+                        out = [out[i] + w * q[i] for i in range(3)]
+                reach = max(reach, math.hypot(out[0], out[1]))
+                low, high = min(low, out[2]), max(high, out[2])
+    return reach, low, high
+
+
+# --- The package -----------------------------------------------------------------------------------
+
+
+def globals_table(data):
+    """client_globals.csv's string and number cells by name: the first non-empty one after the name."""
+    out = {}
+    for line in unpack(data).decode("utf-8", "replace").splitlines():
+        cells = line.split(",")
+        values = [c for c in cells[1:] if c.strip()]
+        if cells and values:
+            out[cells[0]] = values[0]
+    return out
+
+
+def get_converter(lock, work):
+    """gltf-combiner's source at its pinned commit, fetched once and checked against the lock."""
+    entry = lock["converter"]
+    folder = os.path.join(work, "gltf-combiner-" + entry["commit"])
+    source = os.path.join(folder, "src")
+    if not os.path.isdir(source):
+        os.makedirs(work, exist_ok=True)
+        archive = folder + ".tar.gz"
+        if not os.path.exists(archive):
+            with urllib.request.urlopen(entry["url"], timeout=120) as response, open(archive + ".tmp", "wb") as out:
+                shutil.copyfileobj(response, out)
+            os.replace(archive + ".tmp", archive)
+        with open(archive, "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        if digest != entry["sha256"]:
+            os.remove(archive)
+            raise Refused(
+                "the converter downloaded from %s did not match the lock (sha256 %s, the lock says %s): it was "
+                "removed, and the next bake downloads it again" % (entry["url"], digest, entry["sha256"])
+            )
+        staging = folder + ".tmp"
+        shutil.rmtree(staging, ignore_errors=True)
+        with tarfile.open(archive) as tar:
+            tar.extractall(staging, filter="data")
+        os.replace(os.path.join(staging, os.listdir(staging)[0]), folder)
+        shutil.rmtree(staging, ignore_errors=True)
+    return source
+
+
+# Run as its own process, with the converter's source on its path and nothing of this bake's.
+CONVERT = (
+    "import sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "from gltf_combiner import build_combined_gltf\n"
+    "build_combined_gltf(sys.argv[2], sys.argv[3], fix_texcoords=False).write(sys.argv[4])\n"
+)
+
+
+def check_converter_python(python):
+    """Refuses, saying what to install, when the converter's Python lacks the modules it imports."""
+    done = subprocess.run(
+        [python, "-I", "-c", "import flatbuffers, numpy, orjson"], capture_output=True, timeout=CONVERTER_TIMEOUT
+    )
+    if done.returncode != 0:
+        raise Refused(
+            "%s cannot import the converter's modules: install them with %s -m pip install -r "
+            "tools/bake/requirements-3d.txt, or name another Python with -Pcrforge.python" % (python, python)
+        )
+
+
+def convert(python, source, model_file, clip_file, out_file):
+    """A model and a clip as one standard glTF, by gltf-combiner in a separate process. Its texture
+    coordinate rewrite is off: it overflows on this model, and the coordinates read as glTF's
+    normalized int16 already lie in [0, 1] (docs/findings/3d-first-actor.md, "Converter")."""
+    done = subprocess.run(
+        [python, "-I", "-c", CONVERT, source, model_file, clip_file, out_file],
+        capture_output=True,
+        timeout=CONVERTER_TIMEOUT,
+        cwd=os.path.dirname(out_file),
+    )
+    if done.returncode != 0:
+        raise Refused("the converter failed on %s: %s" % (os.path.basename(clip_file), done.stderr[-400:]))
+    with open(out_file, "rb") as f:
+        return f.read()
+
+
+def bake(args):
+    os.makedirs(args.out, exist_ok=True)
+    os.makedirs(args.work, exist_ok=True)
+    apk_path = os.path.join(args.work, INNER_APK)
+    with zipfile.ZipFile(args.xapk) as package:
+        size = package.getinfo(INNER_APK).file_size
+        if not os.path.exists(apk_path) or os.path.getsize(apk_path) != size:
+            with package.open(INNER_APK) as source, open(apk_path, "wb") as target:
+                shutil.copyfileobj(source, target, 1 << 20)
+    with zipfile.ZipFile(apk_path) as apk:
+        run_bake(args, apk)
+
+
+def run_bake(args, apk):
+    sources = {}
+
+    def read(path):
+        data = apk.read(path)
+        sources[path] = short_sha(data)
+        return data
+
+    with open(args.lock, encoding="utf-8") as lock_file:
+        lock = json.load(lock_file)
+    rows = Rows(apk)
+    table = globals_table(read(GLOBALS))
+    scdb_path = os.path.join(args.work, "assets.scdb")
+    scdb_bytes = read(SCDB)
+    with open(scdb_path + ".tmp", "wb") as out:
+        out.write(scdb_bytes)
+    os.replace(scdb_path + ".tmp", scdb_path)
+    scdb = sqlite3.connect("file:%s?mode=ro" % scdb_path, uri=True)
+
+    def scene(path):
+        found = scdb.execute("select data from asset where path = ?", (path,)).fetchone()
+        if found is None or found[0] is None:
+            raise Refused("no scene %s in assets.scdb" % path)
+        return json.loads(found[0])
+
+    def file_of(path):
+        found = scdb.execute("select extref from asset where path = ?", (path,)).fetchone()
+        if found is None or not found[0]:
+            raise Refused("no file for %s in assets.scdb" % path)
+        return "assets/" + found[0]
+
+    env_path, remap_path = table.get(ENV_GLOBAL), table.get(REMAP_GLOBAL)
+    if not env_path or not remap_path:
+        raise Refused("client_globals names no actor environment or remapping")
+    env = scene(env_path)
+    remapping = scene(remap_path)
+    camera, light = environment(env)
+
+    converter = get_converter(lock, args.work)
+    check_converter_python(args.python)
+    convert_dir = os.path.join(args.work, "3d-convert")
+    shutil.rmtree(convert_dir, ignore_errors=True)
+    os.makedirs(convert_dir)
+
+    baked, gaps = [], []
+    context = Context(rows, scene, file_of, read, remapping, camera, light, convert_dir, args.python, converter)
+    for name in ACTORS:
+        actor, images = bake_actor(context, name, gaps)
+        baked.append((name, actor, images))
+
+    sources.update(rows.read_files)
+    if args.write_lock:
+        lock = dict(lock, sources=dict(sorted(sources.items())), dataVersion=DATA_VERSION)
+        write_json(args.lock, lock, compact=False)
+    if sources != lock.get("sources"):
+        changed = sorted(k for k in set(sources) | set(lock.get("sources", {})) if sources.get(k) != lock["sources"].get(k))
+        raise Refused("sources are not the lock's: %s" % changed[:12])
+
+    out_dir = os.path.join(args.out, "3d")
+    os.makedirs(out_dir, exist_ok=True)
+    outputs = {}
+    for name, actor, images in baked:
+        for texture, image in zip(actor["textures"], images):
+            image.save(os.path.join(out_dir, texture["file"]), optimize=False)
+        write_json(os.path.join(out_dir, name + ".json"), actor, compact=True)
+        for relative in [t["file"] for t in actor["textures"]] + [name + ".json"]:
+            with open(os.path.join(out_dir, relative), "rb") as written:
+                outputs["3d/" + relative] = short_sha(written.read())
+    write_json(
+        os.path.join(args.out, "3d-manifest.json"),
+        {
+            "dataVersion": DATA_VERSION,
+            "actors": list(ACTORS),
+            "converter": lock["converter"],
+            "gaps": gaps,
+            "sources": dict(sorted(sources.items())),
+            "outputs": dict(sorted(outputs.items())),
+        },
+        compact=False,
+    )
+
+
+class Context:
+    """What baking one actor reads: the package's rows and scenes, the environment and the converter."""
+
+    def __init__(self, rows, scene, file_of, read, remapping, camera, light, convert_dir, python, converter):
+        self.rows, self.scene, self.file_of, self.read = rows, scene, file_of, read
+        self.remapping, self.camera, self.light = remapping, camera, light
+        self.convert_dir, self.python, self.converter = convert_dir, python, converter
+
+
+def bake_actor(context, name, gaps):
+    """One actor from its row: its baked data and its diffuse image. Appends what is not baked to gaps."""
+    rows, scene, file_of, read = context.rows, context.scene, context.file_of, context.read
+    remapping, camera, light, convert_dir = context.remapping, context.camera, context.light, context.convert_dir
+    row = rows.merged(("CHARACTER", name))
+    if not row.get("PrefabAsset"):
+        raise Refused("%s has no PrefabAsset" % name)
+    prefab_path = row["PrefabAsset"]
+    part = prefab_parts(scene(prefab_path))
+    overrides = []
+    for override in part.get("overrides", []):
+        resolved = resolve_rmat(file_of(override["material"]), read)
+        check_override(resolved)
+        overrides.append(dict(override, resolved=resolved))
+    asm = scene(part["asm"])
+    states = asm_states(asm, remapping)
+    model_file = os.path.join(convert_dir, name + "_geo.glb")
+    with open(model_file, "wb") as out:
+        out.write(read(file_of(part["model"])))
+    model = materials = new_index = model_names = None
+    clips = {}
+    for state in sorted(states):
+        clip_path = states[state].get("clip")
+        if clip_path is None or clip_path in clips:
+            continue
+        clip_file = os.path.join(convert_dir, "%s_%d.glb" % (name, len(clips)))
+        with open(clip_file, "wb") as out:
+            out.write(read(file_of(clip_path)))
+        gltf, binary = read_glb(convert(context.python, context.converter, model_file, clip_file, clip_file + ".gltf.glb"))
+        if model is None:
+            model, materials, new_index = read_model(gltf, binary, overrides)
+            model_names = [node.get("name", "") for node in gltf["nodes"]]
+        clips[clip_path] = read_clip(gltf, binary, new_index, model["nodes"], model_names)
+    textures, images = [], []
+    for index, material in enumerate(materials):
+        override = material.get("override")
+        if override is None:
+            shader = material.get("extensions", {}).get("SC_shader", {})
+            slots = shader.get("variables", {}).get("textures", {})
+            if "diffuseTex" not in slots:
+                raise Refused("%s's material %s names no diffuse texture" % (name, material.get("name")))
+            if shader.get("blendMode") != DRAWN_BLEND_MODE:
+                raise Refused("%s's material %s has blendMode %s" % (name, material.get("name"), shader.get("blendMode")))
+            shader_name = shader.get("shader")
+        else:
+            # check_override has refused any other shader, a stated field 6 and no diffuse.
+            slots = {slot: path for slot, path in override["resolved"]["textures"].items() if path}
+            shader_name = override["resolved"]["shader"]
+        image, srgb = decode_ktx2(read("assets/" + slots["diffuseTex"].split("#")[0]))
+        texture = {
+            "material": material.get("name", ""),
+            "shader": shader_name,
+            "diffuse": slots["diffuseTex"].split("#")[0],
+            "srgb": srgb,
+            "file": "%s_%d_diffuse.png" % (name, index),
+        }
+        if override is not None:
+            texture["override"] = override["resolved"]["chain"]
+        textures.append(texture)
+        images.append(image)
+        for slot in sorted(slots):
+            if slot != "diffuseTex":
+                gaps.append({"actor": name, "material": material.get("name", ""), "texture": slot, "why": "not drawn: the shading is approximated"})
+    for state in sorted(states):
+        for event in states[state]["unbakedEvents"]:
+            gaps.append({"actor": name, "state": state, "event": event, "why": "not drawn or played from the ASM"})
+    check_hides(states, model, clips)
+    forward, pairs = face_direction(model)
+    reach, low, high = skinned_bounds(model, list(clips.values()))
+    actor = {
+        "name": name,
+        "row": {
+            "prefab": prefab_path,
+            "flyingHeight": int(number(row, "FlyingHeight")),
+            "hitSpeedMs": int(number(row, "HitSpeed")),
+            "loadTimeMs": int(number(row, "LoadTime")),
+            "deployTimeMs": int(number(row, "DeployTime")),
+        },
+        "prefab": part,
+        "textures": textures,
+        "asm": {"default": asm["DefaultState"], "states": states},
+        "remap": remap_table(remapping),
+        "clips": {path: clips[path] for path in sorted(clips)},
+        "face": {"from": "rest-pose L_ and R_ joints", "pairs": pairs, "forward": forward},
+        "bounds": {"reach": rounded(reach), "low": rounded(low), "high": rounded(high)},
+        "camera": camera,
+        "light": light,
+        **model,
+    }
+    return actor, images
+
+
+def environment(env):
+    """The actor environment's orthographic camera and main light, in the prefab's z-up space."""
+    cameras, lights = [], []
+
+    def walk(node, matrix, position):
+        local = euler_matrix(node.get("rot", [0, 0, 0]))
+        placed = [p + q for p, q in zip(position, apply3(matrix, node.get("pos", [0, 0, 0])))]
+        turned = mat3(matrix, local)
+        for component in node.get("components", []):
+            if component.get("objectType") == CAMERA_COMPONENT:
+                cameras.append((node, component, turned, placed))
+            if component.get("objectType") == LIGHT_COMPONENT and component.get("MainLight"):
+                lights.append((node, component, turned))
+        for child in node.get("children", []):
+            walk(child, turned, placed)
+
+    root = env["data"]
+    walk(root, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [0, 0, 0])
+    if len(cameras) != 1 or not cameras[0][1].get("IsOrtho"):
+        raise Refused("the actor environment has %d cameras, one orthographic expected" % len(cameras))
+    if len(lights) != 1:
+        raise Refused("the actor environment has %d main lights, one expected" % len(lights))
+    node, component, turned, placed = cameras[0]
+    forward, up = apply3(turned, FORWARD), apply3(turned, UP)
+    distance = sum(p * p for p in placed) ** 0.5
+    aim = [p + distance * f for p, f in zip(placed, forward)]
+    if distance == 0 or max(abs(v) for v in aim) > AIM_TOLERANCE:
+        raise Refused("the environment camera does not look at the actor's origin: %s" % aim)
+    camera = {
+        "node": node.get("name"),
+        "orthoWidth": rounded(component.get("OrthoWidth", 0)),
+        "orthoHeight": rounded(component.get("OrthoHeight", 0)),
+        "position": [rounded(v) for v in placed],
+        "forward": [rounded(v) for v in forward],
+        "up": [rounded(v) for v in up],
+        "tiltDegrees": rounded(math.degrees(math.acos(min(1.0, -forward[2])))),
+    }
+    node, component, turned = lights[0]
+    direction = apply3(turned, FORWARD)
+    if direction[2] > -AIM_TOLERANCE:
+        raise Refused("the environment's main light does not point down: %s" % direction)
+    light = {
+        "node": node.get("name"),
+        "rot": [rounded(v) for v in node.get("rot", [0, 0, 0])],
+        "direction": [rounded(v) for v in direction],
+        "intensity": rounded(component.get("Intensity", 1)),
+        "color": [component["Color"][c] for c in "rgb"],
+        "ambient": [component["Ambient"][c] for c in "rgb"],
+    }
+    return camera, light
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--xapk", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--work", required=True, help="where the inner package is unpacked; not output")
+    parser.add_argument("--lock", required=True)
+    parser.add_argument("--python", default=sys.executable, help="the Python that runs the converter")
+    parser.add_argument("--write-lock", action="store_true")
+    args = parser.parse_args()
+    try:
+        bake(args)
+    except Refused as refused:
+        sys.exit("refused: %s" % refused)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,234 @@
+package crforgerender;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.SplittableRandom;
+import java.util.TreeMap;
+import org.crforge.presentation.EntityFrame;
+import org.crforge.presentation.EntityKind;
+import org.crforge.presentation.TickFrame;
+
+/**
+ * The 3D actors' state from tick to tick (docs/findings/3d-first-actor.md): which ASM state each
+ * shows, since which tick, and the way it last headed. Built from the ticks told only, so a step
+ * back starts it again, as {@link Scene.Units} does.
+ */
+final class Actors3d {
+
+  private static final class Track {
+    String state;
+
+    int stateTick;
+
+    /**
+     * A {@code Random} state's draws since it was entered, in order: one for the state, or, for an
+     * attack, one a hit.
+     */
+    final List<String> draws = new ArrayList<>();
+
+    /** The trace-seeded stream a {@code Random} state draws from (W-13), apart from the battle's. */
+    SplittableRandom random;
+
+    /** The last heading the battle told, in the arena: x along the width, y towards side 1. */
+    int headingX;
+
+    int headingY;
+  }
+
+  private static final float HIDDEN_ALPHA = 0.5f;
+
+  /** The largest value of the 15 bits the client's generator gives a draw. */
+  static final int RANDOM_15_BITS = 0x7fff;
+
+  private final Map<String, Actor3d> actors;
+
+  private final Map<Integer, Track> tracks = new TreeMap<>();
+
+  /** @param actors the baked actors, by row name */
+  Actors3d(Map<String, Actor3d> actors) {
+    this.actors = Map.copyOf(actors);
+  }
+
+  static Actors3d none() {
+    return new Actors3d(Map.of());
+  }
+
+  /** Whether an entity is drawn as a 3D actor: a troop whose row the 3D bake baked. */
+  boolean draws(EntityFrame entity) {
+    return entity.kind() == EntityKind.TROOP && actors.containsKey(entity.name());
+  }
+
+  Actor3d actor(String name) {
+    return actors.get(name);
+  }
+
+  /** Takes a tick: each actor's state and heading. */
+  void tick(TickFrame frame) {
+    Map<Integer, Track> kept = new TreeMap<>();
+    for (EntityFrame entity : frame.entities()) {
+      if (!draws(entity)) {
+        continue;
+      }
+      Actor3d actor = actors.get(entity.name());
+      Track track = tracks.get(entity.id());
+      if (track == null) {
+        track = new Track();
+        track.random = VisualRandom.of(entity.id(), entity.name(), frame.tick(), entity.x(), entity.y());
+        // Before a first heading: facing the other side, as a 2D unit does (docs/parity/README.md,
+        // facing).
+        track.headingY = entity.side() == 0 ? 1 : -1;
+      }
+      String state = state(actor, entity);
+      if (!state.equals(track.state)) {
+        track.state = state;
+        track.stateTick = frame.tick();
+        track.draws.clear();
+      }
+      if (entity.headingX() != 0 || entity.headingY() != 0) {
+        track.headingX = entity.headingX();
+        track.headingY = entity.headingY();
+      }
+      kept.put(entity.id(), track);
+    }
+    tracks.clear();
+    tracks.putAll(kept);
+  }
+
+  /**
+   * The ASM state a battle state asks for: the 2D clip slot its token stands for (W-05's slot
+   * table), through the client's AnimState remapping, as W-06 and W-05 read it. A state the ASM
+   * lacks falls back to its default, as a 2D row's missing clip falls back to idle.
+   */
+  static String state(Actor3d actor, EntityFrame entity) {
+    int slot =
+        switch (Scene.Units.action(entity)) {
+          case "run1", "dash1", "jump1" -> 0;
+          case "attack1" -> 2;
+          case "deploy1" -> 5;
+          case "ability1" -> 12;
+          default -> 1;
+        };
+    String name = actor.remap.get(slot);
+    return name != null && actor.states.containsKey(name) ? name : actor.defaultState;
+  }
+
+  /** A clip state and its frame, as a tick shows an ASM state. */
+  record Shown(Actor3d.State state, int frame) {}
+
+  /**
+   * The clip state and frame an ASM state shows. A {@code Random} state shows one entry of its list,
+   * drawn as the client draws it ({@link #drawIndex}), and draws again where the client enters it
+   * again: the client gives its ASM a state and a frame on each update, and enters a state that does
+   * not loop again when that frame goes back (docs/findings/3d-more-actors.md, "Random, Selector and
+   * Sequence states"). In an attack the frame goes back once a hit, when the clip's follow-through
+   * gives way to the next wind-up, so each hit shows its own draw, through its follow-through.
+   */
+  static Shown shown(Actor3d actor, String state, String token, int ticksInState, List<String> draws, SplittableRandom random) {
+    Actor3d.State asm = actor.states.get(state);
+    if (!asm.isRandom()) {
+      return new Shown(asm, frame(actor, asm, token, ticksInState));
+    }
+    if (token.equals("attack1") && actor.hitSpeedMs > 0 && asm.random().stream().allMatch(e -> label(actor, e) > 0)) {
+      int timer = Scene.Units.attackTimerMs(actor.loadTimeMs, ticksInState);
+      int hits = timer / actor.hitSpeedMs;
+      if (hits >= 1) {
+        // Hit n (from 1) shows draw n - 1.
+        Actor3d.State last = drawn(actor, asm, hits - 1, draws, random);
+        Actor3d.Clip clip = actor.clips.get(last.clip());
+        if (ClipClock.followsThrough(
+            timer, actor.hitSpeedMs, clip.frames() * 1000 / clip.fps(), clip.frames(), label(actor, last.name()))) {
+          return new Shown(last, frame(actor, last, token, ticksInState));
+        }
+      }
+      // The rest before the next hit, or its wind-up: its timer within the cycle, short of the period.
+      Actor3d.State next = drawn(actor, asm, hits, draws, random);
+      Actor3d.Clip clip = actor.clips.get(next.clip());
+      return new Shown(
+          next,
+          ClipClock.attackFrame(
+              timer % actor.hitSpeedMs,
+              actor.hitSpeedMs,
+              clip.frames() * 1000 / clip.fps(),
+              clip.frames(),
+              label(actor, next.name())));
+    }
+    Actor3d.State entry = drawn(actor, asm, 0, draws, random);
+    return new Shown(entry, frame(actor, entry, token, ticksInState));
+  }
+
+  private static int label(Actor3d actor, String state) {
+    Integer label = actor.states.get(state).markers().get("action_frame");
+    return label == null ? 0 : label;
+  }
+
+  /** A {@code Random} state's draw n since it was entered, drawing up to it in order. */
+  private static Actor3d.State drawn(Actor3d actor, Actor3d.State asm, int n, List<String> draws, SplittableRandom random) {
+    List<String> entries = asm.random();
+    while (draws.size() <= n) {
+      draws.add(entries.get(drawIndex(entries.size(), random.nextInt(RANDOM_15_BITS + 1))));
+    }
+    return actor.states.get(draws.get(n));
+  }
+
+  /**
+   * The index the client draws for a list of {@code size} entries from 15 random bits: its integer
+   * range draw from 0 to size - 1, {@code (int) (bits * (size - 1) * 3.051851e-05f + 0.5f)}, read in
+   * client 16.402.20 (so approximated). Rounding makes the first and last entries half as likely as
+   * the others when there are three or more; with two, each is as likely. The bits are the
+   * trace-seeded stream's, not the client's generator's (W-13), so the draws are not the client's.
+   */
+  static int drawIndex(int size, int bits) {
+    return (int) (bits * (float) (size - 1) * 3.051851e-05f + 0.5f);
+  }
+
+  /**
+   * The frame of a state's clip at a tick. An attack is scheduled to the battle's attack timer by
+   * the same rule as a 2D attack clip ({@link ClipClock#attackFrame}), with the ASM's {@code
+   * action_frame} as its label. A looping state wraps at its clip's length, the time of its last key;
+   * any other plays once and holds its last key, as its ASM gives no Loop.
+   */
+  static int frame(Actor3d actor, Actor3d.State state, String token, int ticksInState) {
+    Actor3d.Clip clip = actor.clips.get(state.clip());
+    Integer label = state.markers().get("action_frame");
+    if (token.equals("attack1") && actor.hitSpeedMs > 0 && label != null && label > 0) {
+      return ClipClock.attackFrame(
+          Scene.Units.attackTimerMs(actor.loadTimeMs, ticksInState),
+          actor.hitSpeedMs,
+          clip.frames() * 1000 / clip.fps(),
+          clip.frames(),
+          label);
+    }
+    long elapsed = (long) ticksInState * ClipClock.TICK_MS * clip.fps() / 1000;
+    if (state.loop() && clip.frames() > 1) {
+      return (int) (elapsed % (clip.frames() - 1));
+    }
+    return (int) Math.min(elapsed, clip.frames() - 1);
+  }
+
+  /** An actor as a scene shows it, at a point, or null for an entity this does not draw. */
+  Scene.Actor scene(EntityFrame entity, int tick, float x, float y, int bottomSide) {
+    Track track = tracks.get(entity.id());
+    if (track == null || !draws(entity)) {
+      return null;
+    }
+    Actor3d actor = actors.get(entity.name());
+    Shown shown =
+        shown(actor, track.state, Scene.Units.action(entity), tick - track.stateTick, track.draws, track.random);
+    Actor3d.State state = shown.state();
+    int frame = shown.frame();
+    // The view turns the arena half round for side 1 at the bottom.
+    float viewX = bottomSide == 0 ? track.headingX : -track.headingX;
+    float viewY = bottomSide == 0 ? track.headingY : -track.headingY;
+    float yaw = Pose3d.yaw(actor, viewX, viewY);
+    int lift = entity.air() ? Projection.lift(actor.flyingHeight) : 0;
+    return new Scene.Actor(
+        entity.id(), entity.side(), entity.name(), state.name(), state.clip(), frame, yaw, x, y, lift,
+        entity.hidden() ? HIDDEN_ALPHA : 1f);
+  }
+
+  /** The lift of an actor's health bar: as a 2D flyer's, its row's flying height through the projection. */
+  int lift(EntityFrame entity) {
+    return entity.air() ? Projection.lift(actors.get(entity.name()).flyingHeight) : 0;
+  }
+}

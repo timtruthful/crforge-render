@@ -11,11 +11,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
 import org.crforge.presentation.SideFrame;
+import org.crforge.presentation.StatusFrame;
 import org.crforge.presentation.StrikeFrame;
 import org.crforge.presentation.TickFrame;
 
@@ -43,7 +45,38 @@ public final class CueRules {
   private final Map<Integer, Track> tracks = new HashMap<>();
 
   /** Sounds whose effect component starts later than the moment that fired it, by tick. */
-  private final TreeMap<Integer, List<Cue>> pending = new TreeMap<>();
+  private final TreeMap<Integer, List<Due>> pending = new TreeMap<>();
+
+  /** The columns of an area effect's row, each run from its first tick until it leaves. */
+  private static final String[] AREA_MOMENTS = {"AEO.ScaledEffect", "AEO.LoopingEffect", "AEO.OneShotEffect"};
+
+  /** A buff's columns held until it goes; its `Effect` plays once and is not held. */
+  private static final String[] BUFF_LASTING = {
+    "BUFF.PreContinuousEffect", "BUFF.ContinuousEffect", "BUFF.TopEffect"
+  };
+
+  /**
+   * A sound still to come: once, or again every {@code repeatMs} from the moment's tick. A held
+   * one belongs to its owner, an entity or one of its buffs, and plays only on a tick its owner is
+   * told: the effect stops as its owner goes (docs/provenance/audio.md, audio-017 to audio-019).
+   */
+  private record Due(
+      int startTick,
+      int delayMs,
+      int repeatMs,
+      int count,
+      String row,
+      String moment,
+      int side,
+      int entity,
+      String event,
+      int ownerId,
+      String ownerBuff) {
+
+    int tick() {
+      return startTick + Math.ceilDiv(delayMs + count * repeatMs, TICK_MS);
+    }
+  }
 
   private final int[] crowns = {-1, -1};
 
@@ -65,6 +98,11 @@ public final class CueRules {
     int attackTicks = -1;
     int lastWindUpCycle = -1;
     int runTicks = -1;
+    boolean continuing;
+    EntityState state;
+    boolean died;
+    List<String> buffs = List.of();
+    final Map<String, Integer> buffSince = new HashMap<>();
   }
 
   /** Rules over a manifest. */
@@ -92,16 +130,22 @@ public final class CueRules {
   /** The cues of one tick, in an order that depends only on the tick. */
   public List<Cue> tick(TickFrame frame) {
     List<Cue> cues = new ArrayList<>();
-    List<Cue> due = pending.remove(frame.tick());
+    List<Due> due = pending.remove(frame.tick());
     while (!pending.isEmpty() && pending.firstKey() < frame.tick()) {
       pending.pollFirstEntry();
     }
-    if (due != null) {
-      cues.addAll(due);
-    }
-    match(frame, cues);
     List<EntityFrame> entities = new ArrayList<>(frame.entities());
     entities.sort(Comparator.comparingInt(EntityFrame::id));
+    if (due != null) {
+      Map<Integer, EntityFrame> told = new HashMap<>();
+      for (EntityFrame entity : entities) {
+        told.put(entity.id(), entity);
+      }
+      for (Due sound : due) {
+        play(sound, told, cues);
+      }
+    }
+    match(frame, cues);
     Map<Integer, Track> alive = new HashMap<>();
     for (EntityFrame entity : entities) {
       Track track = tracks.get(entity.id());
@@ -114,6 +158,13 @@ public final class CueRules {
       }
       alive.put(entity.id(), track);
       unit(frame.tick(), entity, track, first, cues);
+      if (first && told && entity.kind() == EntityKind.AREA_EFFECT) {
+        for (String moment : AREA_MOMENTS) {
+          held(frame.tick(), entity.name(), moment, entity.side(), entity.id(), null, cues);
+        }
+      }
+      continuous(frame.tick(), entity, track, cues);
+      buffs(frame.tick(), entity, track, cues);
       if (first && told && entity.kind() == EntityKind.PROJECTILE) {
         launch(frame.tick(), entity, entities, cues);
       }
@@ -122,7 +173,10 @@ public final class CueRules {
       impacts(frame.tick(), alive, cues);
     }
     strikes(frame, alive, cues);
-    deaths(frame, cues);
+    deaths(frame, alive, cues);
+    if (told) {
+      limits(frame.tick(), alive, cues);
+    }
     tracks.clear();
     tracks.putAll(alive);
     told = true;
@@ -197,11 +251,109 @@ public final class CueRules {
     }
   }
 
-  /** `DeathEffect` on each death the API tells, whatever its cause (W-05 G6, closed on 16.402.20). */
-  private void deaths(TickFrame frame, List<Cue> cues) {
+  /**
+   * `DeathEffect` on each death the API tells (W-05 G6, closed on 16.402.20), or the first held
+   * buff's `DeathEffectOverride` where one has it: the client's accessor takes a buff's value before
+   * the row's (audio-020). The buffs are those last told on the dying entity. A kamikaze's end, a
+   * death told with cause KAMIKAZE of a `Kamikaze` row, sounds its `KamikazeEffect` instead and no
+   * death effect: the 16.402.20 fire routine hands that effect over and marks the object, and the
+   * death effect getter then returns nothing, before any buff's override (audio-024).
+   */
+  private void deaths(TickFrame frame, Map<Integer, Track> alive, List<Cue> cues) {
     for (DeathFrame death : frame.deaths()) {
-      sounds(frame.tick(), death.name(), "DeathEffect", death.side(), death.id(), cues);
+      Track dying = alive.containsKey(death.id()) ? alive.get(death.id()) : tracks.get(death.id());
+      if (dying != null) {
+        dying.died = true;
+      }
+      if (death.cause() == DeathCause.KAMIKAZE && manifest.kamikaze(death.name())) {
+        sounds(frame.tick(), death.name(), "KamikazeEffect", death.side(), death.id(), cues);
+        continue;
+      }
+      Track track = alive.get(death.id());
+      if (track == null) {
+        track = tracks.get(death.id());
+      }
+      String buff = null;
+      if (track != null) {
+        for (String held : track.buffs) {
+          if (manifest.overridesDeath(held)) {
+            buff = held;
+            break;
+          }
+        }
+      }
+      if (buff != null) {
+        sounds(frame.tick(), buff, "BUFF.DeathEffectOverride", death.side(), death.id(), cues);
+      } else {
+        sounds(frame.tick(), death.name(), "DeathEffect", death.side(), death.id(), cues);
+      }
     }
+  }
+
+  /**
+   * `DestroyAtLimitEffect` as a unit leaves without a death told: the 16.402.20 spawn routine, once
+   * a `DestroyAtLimit` row has spawned its `SpawnLimit`, marks the object to go and spawns that
+   * effect at it (audio-025). The API tells a spawner's leaving at its limit as no death, so a row
+   * the bake keeps the moment for, gone with no death told, is taken as that leave. In id order.
+   */
+  private void limits(int tick, Map<Integer, Track> alive, List<Cue> cues) {
+    List<Integer> gone = new ArrayList<>();
+    for (Map.Entry<Integer, Track> entry : tracks.entrySet()) {
+      if (!alive.containsKey(entry.getKey()) && !entry.getValue().died) {
+        gone.add(entry.getKey());
+      }
+    }
+    gone.sort(null);
+    for (int id : gone) {
+      Track track = tracks.get(id);
+      sounds(tick, track.name, "DestroyAtLimitEffect", track.side, id, cues);
+    }
+  }
+
+  /**
+   * A unit's `ContinuousEffect`, from its first tick out of deploying until it leaves, as the
+   * 16.402.20 character graphics routine spawns it with the unit as owner (audio-018). On the first
+   * tick told it is already running, so it sounds nothing then.
+   */
+  private void continuous(int tick, EntityFrame entity, Track track, List<Cue> cues) {
+    if (track.continuing || entity.deploying()) {
+      return;
+    }
+    if (entity.kind() != EntityKind.TROOP && entity.kind() != EntityKind.BUILDING) {
+      return;
+    }
+    track.continuing = true;
+    if (told) {
+      held(tick, entity.name(), "ContinuousEffect", entity.side(), entity.id(), null, cues);
+    }
+  }
+
+  /**
+   * The buffs told on an entity: as one appears, its `Effect` once and its held columns until it
+   * goes, as the 16.402.20 buff graphics object plays them (audio-019). Two of one name are one.
+   * Those already on at the first tick told sound nothing.
+   */
+  private void buffs(int tick, EntityFrame entity, Track track, List<Cue> cues) {
+    List<String> now = new ArrayList<>();
+    for (StatusFrame status : entity.statuses()) {
+      if (!now.contains(status.name())) {
+        now.add(status.name());
+      }
+    }
+    if (told) {
+      for (String buff : now) {
+        if (track.buffs.contains(buff)) {
+          continue;
+        }
+        track.buffSince.put(buff, tick);
+        sounds(tick, buff, "BUFF.Effect", entity.side(), entity.id(), cues);
+        for (String moment : BUFF_LASTING) {
+          held(tick, buff, moment, entity.side(), entity.id(), buff, cues);
+        }
+      }
+    }
+    track.buffSince.keySet().retainAll(now);
+    track.buffs = List.copyOf(now);
   }
 
   private void match(TickFrame frame, List<Cue> cues) {
@@ -266,6 +418,12 @@ public final class CueRules {
     if (first && told && (entity.kind() == EntityKind.TROOP || entity.kind() == EntityKind.BUILDING)) {
       moment(tick, entity, "SpawnEffect", cues);
     }
+    // `LandingEffect` as a unit leaves logic state 5, JUMPING: the 16.402.20 state setter plays it
+    // through the unit's graphics then (audio-026).
+    if (!first && track.state == EntityState.JUMPING && entity.state() != EntityState.JUMPING) {
+      moment(tick, entity, "LandingEffect", cues);
+    }
+    track.state = entity.state();
     if (entity.state() == EntityState.ATTACKING) {
       track.attackTicks++;
       if (windUp(row, track) && told) {
@@ -345,20 +503,83 @@ public final class CueRules {
     sounds(tick, entity.name(), moment, entity.side(), entity.id(), cues);
   }
 
+  /** A moment's sounds, each once: they belong to no owner, as a death's outlive the dead. */
   private void sounds(int tick, String row, String moment, int side, int entity, List<Cue> cues) {
+    schedule(tick, row, moment, side, entity, -1, null, cues);
+  }
+
+  /** A moment's sounds held by an entity, or by one of its buffs: none plays once it has gone. */
+  private void held(int tick, String row, String moment, int side, int entity, String buff, List<Cue> cues) {
+    schedule(tick, row, moment, side, entity, entity, buff, cues);
+  }
+
+  private void schedule(
+      int tick, String row, String moment, int side, int entity, int ownerId, String ownerBuff, List<Cue> cues) {
     int view = side == LISTENER_SIDE ? 0 : 1;
     for (MomentSound sound : manifest.moment(row, moment, view)) {
-      int at = tick + Math.ceilDiv(sound.delayMs(), TICK_MS);
-      Cue cue = cue(at, Cue.Kind.SOUND, moment + ":" + row, entity, side, sound.event());
-      if (cue == null) {
-        continue;
-      }
-      if (at == tick) {
-        cues.add(cue);
+      int repeat = ownerId < 0 ? 0 : sound.repeatMs();
+      Due due =
+          new Due(tick, sound.delayMs(), repeat, 0, row, moment, side, entity, sound.event(), ownerId, ownerBuff);
+      if (due.tick() == tick) {
+        emit(due, cues);
       } else {
-        pending.computeIfAbsent(at, k -> new ArrayList<>()).add(cue);
+        pending.computeIfAbsent(due.tick(), k -> new ArrayList<>()).add(due);
       }
     }
+  }
+
+  /** A sound come due: played if it has no owner or its owner is told, then put back if it repeats. */
+  private void play(Due due, Map<Integer, EntityFrame> told, List<Cue> cues) {
+    if (due.ownerId() >= 0) {
+      EntityFrame owner = told.get(due.ownerId());
+      if (owner == null || (due.ownerBuff() != null && !holds(owner, due.ownerBuff()))) {
+        return;
+      }
+      if (due.ownerBuff() != null) {
+        Track track = tracks.get(due.ownerId());
+        if (track == null || !Integer.valueOf(due.startTick()).equals(track.buffSince.get(due.ownerBuff()))) {
+          return;
+        }
+      }
+    }
+    emit(due, cues);
+  }
+
+  private void emit(Due due, List<Cue> cues) {
+    int at = due.tick();
+    Cue cue = cue(at, Cue.Kind.SOUND, due.moment() + ":" + due.row(), due.entity(), due.side(), due.event());
+    if (cue != null) {
+      cues.add(cue);
+    }
+    if (due.repeatMs() > 0) {
+      Due next =
+          new Due(
+              due.startTick(),
+              due.delayMs(),
+              due.repeatMs(),
+              due.count() + 1,
+              due.row(),
+              due.moment(),
+              due.side(),
+              due.entity(),
+              due.event(),
+              due.ownerId(),
+              due.ownerBuff());
+      if (next.tick() == at) {
+        emit(next, cues);
+      } else {
+        pending.computeIfAbsent(next.tick(), k -> new ArrayList<>()).add(next);
+      }
+    }
+  }
+
+  private static boolean holds(EntityFrame entity, String buff) {
+    for (StatusFrame status : entity.statuses()) {
+      if (status.name().equals(buff)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private void global(int tick, String name, int side, Cue.Kind kind, List<Cue> cues) {

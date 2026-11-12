@@ -8,7 +8,7 @@ Assets and tables: client 16.635.7, data 16.635.3. **Code rules: client 16.402.2
 
 **That is not parity.** Nothing here has been compared with the real game, since no recording exists. Every timing and motion rule below was read in 16.402.20 code and applied to 16.635 assets, so each is `approximated`, never `matched`. Particle outcomes are deliberately not the client's: they come from a trace-seeded stream (W-13).
 
-**Deaths, strikes and statuses are the battle's own.** The API tells each death with its place and cause, each attack's own hit with attacker and victim, and each entity's buffs, so none of these is inferred. A buff's colour filter, its mark and its removal effect are still not drawn: [`../parity/effects.md`](../parity/effects.md).
+**Deaths, strikes and statuses are the battle's own.** The API tells each death with its place and cause, each attack's own hit with attacker and victim, and each entity's buffs, so none of these is inferred. A buff's colour filter now recolours its unit ([`effects-colour.md`](effects-colour.md)). Its hit and removal effects are drawn on moments derived from what the API tells ("A buff's moments" below), and its mark is still not drawn: [`../parity/effects.md`](../parity/effects.md).
 
 See it: [`moments.png`](../renders/effects/moments.png). The still and the hashes in its `summary.txt` are from before the review fixes, so they are not the committed scene hashes.
 
@@ -43,9 +43,10 @@ Two corrections to earlier tickets:
 | `MoveEffect` | The run clip passes `action_frame1` or `action_frame2` | W-05's rule, on the derived clip phase |
 | `ContinuousEffect` | A unit's first tick out of deploying, until it leaves, attached to it | Believed (W-05) for the lifetime. Attached: Known (code) for the spawn's arguments, Believed for the flag's meaning |
 | `DamageEffect` | A strike the API tells, at the victim. `DamageEffectSpecial` for a special hit where the row has one, as the client's accessor falls back | Known (sim) for the moment; the position is Believed, as above |
-| Unit and building `DeathEffect` | A death the API tells, at where it died, whatever its cause. A buff's `DeathEffectOverride` replaces it | Known (sim) for the moment. `KamikazeEffect` and `DestroyAtLimitEffect` are not chosen |
+| Unit and building `DeathEffect` | A death the API tells, at where it died, whatever its cause. A buff's `DeathEffectOverride` replaces it | Known (sim) for the moment. A kamikaze's end plays its `KamikazeEffect` and no death effect ([`effects-colour.md`](effects-colour.md)). `DestroyAtLimitEffect` is not chosen |
 | Tower `DeathEffect` | A tower's death the API tells. Its lasting ruin particle is skipped: the arena draws ruins (`fm/crv-arena`) | Known (sim) |
 | A buff's effects | Its row in an entity's statuses appearing and going: below | Known (code) |
+| A buff's `HitEffect`, `RemoveEffect` | A hit derived from an instance's time told; an instance told last tick and not now: "A buff's moments" below | Known (code) for the rules; the moments are derived |
 
 An effect fired on tick T shows from T's scene. A battle's first tick told may be far into the battle, after a step back, so nothing that comes from something appearing fires on it: no `SpawnEffect`, no `ProjectileEffect` and no buff's one-off `Effect`. Deaths and strikes cannot fire on it either, since the API's first frame carries none. What lasts starts from its start. Clip-driven moments are not held back: a footstep needs a previous tick's pose, so none fires, but `AttackStartEffect` fires if a unit's derived attack timer is in the wind-up stretch on that tick, as on any attack's first tick.
 
@@ -60,7 +61,29 @@ An effect fired on tick T shows from T's scene. A battle's first tick told may b
 | `ContinuousEffect` | As the buff appears without one, or once the first ends or `PreContinuousEffectExclusiveTime` passes. `LoopContinuousEffect` makes it loop | Attached, by `ContinuousEffectScale` |
 | `TopEffect` | As the buff appears | Attached, lifted by `TopEffectVerticalOffset` × 2 over the screen's y scale, in scene units |
 
-The lasting ones stop as the buff goes (**Believed**: the object's destructor was not read). At a battle's first tick told, a buff already on shows what lasts, not its one-off `Effect`. One buff of a name plays at a time on an entity. `MarkEffect`, `HitEffect`, `RemoveEffect` and `SwitchTeamContinuosEffect` are not read by this object: not drawn.
+The lasting ones stop as the buff goes (**Believed**: the object's destructor was not read). At a battle's first tick told, a buff already on shows what lasts, not its one-off `Effect`. One buff of a name plays at a time on an entity. `MarkEffect`, `HitEffect`, `RemoveEffect` and `SwitchTeamContinuosEffect` are not read by this object: the next section has the two the logic plays.
+
+## A buff's moments
+
+**Known (code, 16.402.20)** for the rules; the moments are derived from the statuses the API tells, as the API tells no buff hit and no removal. Issue #58.
+
+The logic keeps a character's buffs in a list (character `+0x248`), each an instance whose row is at instance `+0x18`. The list's update visits each instance from the last to the first [`FUN_010c0748`]: the instance's tick [`FUN_01086668`], then a removal if its time is spent [`FUN_01086c1c`, `FUN_010c0558`].
+
+| Column | When | Where | Tag |
+|---|---|---|---|
+| `HitEffect` (buff `+0x248`) | On each hit of the buff's damage over time whose damage is above 0. The instance's tick steps its time by 50 ms, then counts one visit toward a hit; the hit comes as the count reaches the hit frequency over 50, and the count starts again. A negative `HitFrequency` hits once, on the first visit | The carrier: the tick puts the effect in the damage packet [`FUN_010ca4d8`, packet `+0x18`], and applying the packet plays it on the carrier's graphics hook at 100% [`FUN_010cb29c`, hook `+0xc0`] | Known (code) |
+| `RemoveEffect` (buff `+0x180`) | As an instance is removed through the list's removal [`FUN_010c0558` calling `FUN_010c1884`]: its time spent, or a removal by rule | The carrier, by `RemoveEffectScale` (buff `+0x270`) when set: hook `+0xb8` with the scale, else hook `+0xc0` at 100% | Known (code) |
+| `MarkEffect` (buff `+0x98`) | Not found. Its getter's only caller is the preload [`FUN_00f6d00c`]; no logic or graphics reader of it was found | - | Tracked gap |
+
+Two paths remove instances without the removal routine, so they play no `RemoveEffect`: clearing the whole list [`FUN_010c06b4`], and removing the instances of rows with a death spawn [`FUN_010c259c`, row `+0x1c4`]. Which events call them was not read: the clear is **Believed** to be the carrier's death, as the sim's own notes say a death removes nothing.
+
+A buff with damage and no `HitEffect` passes a default instead: an effect the tables' root holds at `+0xec0` [`FUN_00f19dc0`]. The attack's fire routine uses the same default when a row has no `DamageEffect` and a flag at row `+0x138` is set. Its name was not read, so it is not drawn (`buff-moments` in the parity list).
+
+**How the renderer tells the moments.** The API tells each instance with its time left and its whole time; a refresh adds the same amount to both. So the visits an instance has had are its whole time less its time left, over 50 ms, which matches the sim's own visit: step, count, then remove (crforge `BuffComponent.visit`). A hit fires on a tick whose visit count is a multiple of `HitFrequency` over 50 (at least 1), at the carrier, for rows with a `HitEffect` and a `DamagePerSecond` above 0, or a `CrownTowerDamagePerHit` above 0 on a crown tower. An instance last told with 50 ms or less left, gone now, had its last visit this tick: that visit's hit fires too. An instance told last tick and gone now plays the row's `RemoveEffect`, once per instance, unless the API tells the carrier's death this tick. At a battle's first tick told, neither fires.
+
+Not derived, so not drawn: rows with `HitTickFromSource`, whose count follows the age of the area effect that applied them, which is not told, and buffs that never run out, which tell no time. No row with a `HitEffect` is either in 16.635.3.
+
+**Rows (16.635.3, counting columns taken from a base row).** `HitEffect`: 24 rows, all the Vines snares (`vine_spell_hit_01`), each with `HitFrequency` 1000 and `DamagePerSecond` 60. `RemoveEffect`: 21 rows, 20 Vines snares (`vine_spell_*_trap_end`) and `Hunter_crazy_2_Invisibility` (`Goblin_Bush_Die_Spell`). `MarkEffect`: 29 rows, all naming `Healing`.
 
 ## Effect playback
 
@@ -74,12 +97,12 @@ W-16 left how a particle moves unread. **Known (code, 16.402.20)**, in the const
 
 | What | Rule |
 |---|---|
-| Space | Scene units, 500 game units each. The client's screen is `x × 15`, `(y − z / 2) × 12` pixels. That agrees with the plugin's 40 game units a clip unit, chosen by eye earlier, within its straight-down camera |
+| Space | Scene units, 500 game units each. The client's screen is `x × 15`, `(y − z / 2) × 12` pixels. The plugin's camera now takes the same 15 and 12 (`camera`, [`unit-art-scale.md`](unit-art-scale.md)); its scene counts 40 game units a clip unit, which that camera turns into one art unit |
 | Direction | `ParticleRandomAngle`: min plus a draw. Otherwise evenly by spawn index over the range. **Plus the spawn's angle, always**: 0 for a unit's death, the hit's direction for `DamageEffect`, the flight for a projectile's `HitEffect` or `DeathEffect`, the attacker's heading for `ProjectileEffect`. Graphics-side spawns take 0 here, as their angle was not read. **Plus the owner's facing only for a row with `ParticleAngleRelativeToParent`**: a projectile's flight, else the unit's heading. The owner is taken as the entity the effect is placed at |
 | Speed | `ParticleMinSpeed` plus a draw × the effect's scale. **Falls by `Inertia × dt × 0.001`, and stops at 0** |
 | Position | Starts at radius `(min + draw) / 2` along the direction, plus `ParticleStartX × 0.1` and an area offset. Moves by `speed × direction × dt × 0.0001` |
 | Height | `ParticleStartZ × 0.1 + (vz + g × t / 2) × t × 0.001`, with `vz = VelocityZ × 0.1` and `g = ParticleGravity × 0.0001` |
-| Floor | **Only `NoBounce` rows have one, at 0: others fall through.** The name misleads, and this is as read. Landing multiplies the direction and height velocity by 0.65, **not the speed**, so under `Inertia` the speed still falls from its own value. `StopOnBounce` stops all instead. Either restarts the height clock |
+| Floor | **Every row lands at 0 except `NoBounce` rows, which fall through.** The client's `NoBounce` accessor returns the flag negated, and the particle constructor drops the floor to −1,000,000 only when that is false. An earlier read missed the negation and had it the other way round, so death, deploy and tower debris sank below the ground and drifted down the screen (issue #28). Landing multiplies the direction and height velocity by 0.65, **not the speed**, so under `Inertia` the speed still falls from its own value. `StopOnBounce` stops all instead. Either restarts the height clock |
 | Size | `(1 + RandomScale draw) × 0.01 × scale × (StartScale + age × (EndScale − StartScale) / life)` |
 | Opacity | `age / FadeInDuration`, times the share left of `FadeOutDuration` at the end of life |
 | Turn | `RotateToDirection`: the direction, plus `RotateSpeed × 0.01` degrees per step |

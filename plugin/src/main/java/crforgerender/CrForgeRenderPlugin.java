@@ -2,8 +2,10 @@ package crforgerender;
 
 import crforgerender.audio.BattleAudio;
 import crforgerender.effects.EffectTable;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.IntPredicate;
+import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.BattleStart;
 import org.crforge.presentation.PresentContext;
 import org.crforge.presentation.PresentationPlugin;
@@ -48,6 +50,10 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
 
   private Stage stage;
 
+  private Map<String, Actor3d> actorRows;
+
+  private Actors3d actors;
+
   private HudData hudData;
 
   private Hud.Tracker huds;
@@ -63,6 +69,8 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   private TickFrame latest;
 
   private int viewBottomSide;
+
+  private ArenaProjection drawnArena;
 
   public CrForgeRenderPlugin() {
     clock = nextClock != null ? nextClock : new SubTickClock.Wall();
@@ -111,6 +119,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       roster = ArtLibrary.Baked.roster();
       hudData = ArtLibrary.Baked.hud();
       effectTable = ArtLibrary.Baked.effects();
+      actorRows = ArtLibrary.Baked.actors();
     }
     this.battle = battle;
     audio.battleStarted(battle);
@@ -124,6 +133,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     } else {
       stage = null;
     }
+    actors = new Actors3d(actorRows);
     huds =
         new Hud.Tracker(
             clip -> {
@@ -134,6 +144,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     effects = new EffectsHook(effectTable, roster, library, units);
     previous = null;
     latest = null;
+    drawnArena = null;
   }
 
   @Override
@@ -141,6 +152,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     previous = latest;
     latest = frame;
     units.tick(frame, viewBottomSide);
+    actors.tick(frame);
     effects.tick(frame, viewBottomSide);
     if (stage != null) {
       stage.tick(frame, viewBottomSide);
@@ -165,22 +177,61 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     if (latest == null) {
       return;
     }
-    Scene scene = Scene.of(previous, latest, clock.alpha(), units, stage, context.bottomSide(), effects);
+    Scene scene =
+        Scene.of(previous, latest, clock.alpha(), units, stage, actors, context.bottomSide(), effects);
+    ArenaCamera camera =
+        ArenaCamera.of(
+            scene.location() != null ? hudData.replayFraming() : null,
+            battle.arenaWidthUnits(),
+            battle.arenaHeightUnits(),
+            context.viewportWidth(),
+            context.viewportHeight(),
+            context.bottomSide());
+    // Reported for every refresh, painted or not: what a painted one would draw with.
+    drawnArena = camera.projection();
     if (sceneListener != null) {
       sceneListener.accept(hud == null ? scene.text() : scene.text() + hud.text());
     }
     if (paintTick == null || paintTick.test(scene.tick())) {
       if (renderer == null) {
-        renderer = new SceneRenderer(library, hudData, roster.shadowLook);
+        renderer = new SceneRenderer(library, hudData, roster.shadowLook, actorRows);
       }
-      renderer.paint(
-          scene,
-          hud,
-          battle.arenaWidthUnits(),
-          battle.arenaHeightUnits(),
-          context.viewportWidth(),
-          context.viewportHeight());
+      renderer.paint(scene, hud, camera);
     }
+  }
+
+  /**
+   * The camera the last refresh drew the arena with, so that the host's hovers and clicks land on
+   * the battle position drawn under the mouse. Null until a refresh has a tick to show: the host
+   * then takes its whole rectangle as the arena.
+   */
+  @Override
+  public ArenaProjection arenaProjection() {
+    return drawnArena;
+  }
+
+  /**
+   * The character whose art the last painted refresh drew at a pixel, or {@link DrawnArt#NO_ENTITY}:
+   * so that a hover or click on a flyer's lifted body or a tall sprite's head picks it, and the art
+   * on top wins (docs/parity/README.md, host-input). The pixel is in the rectangle {@link #present}
+   * was given, its row counted from the bottom, as {@link #arenaProjection} maps it. On no art the
+   * answer is none, and the host picks on the ground point under the pixel.
+   *
+   * @param pixelX the pixel column, from the rectangle's left edge
+   * @param pixelY the pixel row, from the rectangle's bottom edge
+   * @return the character's id, or {@link DrawnArt#NO_ENTITY} for none
+   */
+  @Override
+  public int entityAt(float pixelX, float pixelY) {
+    return entityAt(drawnArena, renderer == null ? null : renderer.drawn(), pixelX, pixelY);
+  }
+
+  /** A pixel back through the projection a paint drew with, onto the art that paint drew. */
+  static int entityAt(ArenaProjection projection, DrawnArt drawn, float pixelX, float pixelY) {
+    if (projection == null || drawn == null) {
+      return DrawnArt.NO_ENTITY;
+    }
+    return drawn.at(projection.x(pixelX), projection.y(pixelY));
   }
 
   @Override

@@ -36,7 +36,7 @@ table row (PrefabAsset)
 
 Note on vkFormat 165: 26 hero textures use it. By the table in `tools/ktx2_astc_to_png.py` it is a UNORM ASTC format of a smaller block size, but the spike only decoded 171 and 172, so it is untested.
 
-**Which material wins (Believed).** A hero's body uses the `.glb`'s embedded `uber_pbr` material unless the prefab's `Geometries` gives a `MaterialOverride`; 12 of 41 hero battle prefabs contain one. Effects can swap a material for a time through a `MaterialAsset` component and animate its fields, as in `vfx_glow_mat_bowler_ability_active` and `tml_hero_bowler_mat_pulse` (`MaterialEffect.mat.fr_weight`). So correct material needs a run-time override stack as well as the static data (P-005).
+**Which material wins (Believed).** A hero's body uses the `.glb`'s embedded `uber_pbr` material unless the prefab's `Geometries` gives a `MaterialOverride`; 12 of 41 hero battle prefabs contain one. Effects can swap a material for a time through a `MaterialAsset` component and animate its fields, as in `vfx_glow_mat_bowler_ability_active` and `tml_hero_bowler_mat_pulse` (`MaterialEffect.mat.fr_weight`). So correct material needs a run-time override stack as well as the static data (P-005). The static override is now resolved by the 3D bake, and drawn where it sets its own diffuse texture; whether it replaces the embedded material or is laid over it is still not read ([`3d-more-actors.md`](3d-more-actors.md#material-overrides), issue #64).
 
 ## What drawing one hero requires
 
@@ -93,7 +93,7 @@ Spike result: world height 1.54 units at idle, feet at z near 0. The image is ou
 ## For other tickets
 
 - **W-12 (licence decision needed):** the spike ran `gltf-combiner` @ca6f0bb, **GPL-3.0**, from scratch space only. Nothing from it is in this repo. A distributed renderer must not vendor it without a ruling, and W-12 should also rule on writing our own reader after reading its code. `astcenc` was fetched from ARM's release (5.3.0); its licence was not checked here. `flatbuffers` is also a dependency of the spike.
-- **W-13:** clips are 30 fps against 20 ticks/s, so 1.5 frames per tick (214 of 216 clips; 1 at 24 fps, 1 with no animation block). Blends last about 0.2 s, or 4 ticks, so a pose needs the previous state. 9 `Random` states on hero ASMs need the presentation seed. Bowler's attack clip reaches `action_frame` at 19/30 s, while its row has `HitSpeed` 2500 and `LoadTime` 2000. How a clip is timed against those is **Unknown**.
+- **W-13:** clips are 30 fps against 20 ticks/s, so 1.5 frames per tick (214 of 216 clips; 1 at 24 fps, 1 with no animation block). Blends last about 0.2 s, or 4 ticks, so a pose needs the previous state. 9 `Random` states on hero ASMs draw from the presentation seed; the plugin gives each entity its own trace-seeded stream ([`3d-more-actors.md`](3d-more-actors.md#random-selector-and-sequence-states)). Bowler's attack clip reaches `action_frame` at 19/30 s, while its row has `HitSpeed` 2500 and `LoadTime` 2000. How a clip is timed against those is **Unknown**.
 - **W-02 and W-04:** a hero needs clip state, including the `AttackSequence` choice, and heading, and the ability's material effects.
 - **W-16:** hero VFX use `vfx_mask` `.rmat` particles and prefab timelines.
 - **W-20:** the pose can be hashed as data even if pixels vary by GPU.

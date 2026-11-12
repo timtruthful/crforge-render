@@ -1,6 +1,14 @@
-fireball-arc.png              one Fireball across a roster-battle flight, by the battle's height
-projectiles-battle.gif        roster-battle, ticks 700 to 778: wizard, dragon and tower shots
-projectiles-level-flight.png  rows drawn alone at one heading, up and to the right, each side.
-                              Cannon_EV1_barrage_projectile really drops straight down: this
-                              heading is the sheet's, not its flight's.
-Scene hashes: traces/*.scenes.sha256. Client rule read on 16.402.20, not compared with a client.
+From the staging run on staging b7bf629, traces/roster-battle.json (:harness:renderBattle frames, refresh 3):
+fireball-arc.png              the first Fireball (id 4000000), ticks 114 to 144 every 6th, a fixed
+                              230x620 window centred at (285,700) of the 720x1280 frame: it rises by the
+                              battle's height across the river, with its ground shadow and trail
+projectiles-battle.gif        ticks 700 to 778, every 2nd tick, 270x480, 10 frames a second: wizard,
+                              dragon and tower shots
+shot-hits-flyer.png           a princess tower's arrow (id 4000042) rising into the Balloon (id 5000014),
+                              ticks 1026 to 1029, 110x130 around (181,690) at 4x
+projectiles-level-flight.png  NOT REGENERATED: made by a one-off driver that is not in the repo (#17), so
+                              it is from before the real arena. Rows drawn alone at one heading, up and to
+                              the right, each side. Cannon_EV1_barrage_projectile really drops straight
+                              down: this heading is the sheet's, not its flight's.
+roster-battle scenes sha256 f3c310f0aa746bf051dbbb6927b40ba42b9e680a01aef241e03fe5d7470001d5
+Client rule read on 16.402.20, not compared with a client.

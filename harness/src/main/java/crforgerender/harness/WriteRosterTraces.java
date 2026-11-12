@@ -3,6 +3,7 @@ package crforgerender.harness;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import crforgerender.CrForgeRenderPlugin;
+import crforgerender.GameVersion;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -92,7 +93,7 @@ public final class WriteRosterTraces {
     write(tables, showcase, traces.resolve("roster-battle.json"));
 
     JsonNode roster;
-    try (InputStream in = CrForgeRenderPlugin.class.getResourceAsStream("/crforge-render/16.635.3/roster.json")) {
+    try (InputStream in = CrForgeRenderPlugin.class.getResourceAsStream("/crforge-render/" + GameVersion.DATA_VERSION + "/roster.json")) {
       if (in == null) {
         throw new IllegalStateException("no baked roster: run the bake first");
       }

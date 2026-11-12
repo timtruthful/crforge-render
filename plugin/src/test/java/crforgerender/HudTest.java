@@ -247,7 +247,7 @@ class HudTest {
                 + font("hud_font_magic.png", 30.5f)
                 + ",\"SC CCBackBeat\":"
                 + font("hud_font_backbeat.png", 22.5f)
-                + "}}");
+                + "},\"replayFraming\":{\"height\":1200,\"offset\":250}}");
     assertThat(data.font("Supercell-Magic").atlas().file()).isEqualTo("hud_font_magic.png");
     assertThat(data.font("Supercell-Magic").glyph('3').advance()).isEqualTo(30.5f);
     assertThat(data.font("SC CCBackBeat").atlas().file()).isEqualTo("hud_font_backbeat.png");
@@ -282,6 +282,26 @@ class HudTest {
   }
 
   @Test
+  void aTowersBarTakesItsSidesOffsetAndTheReplayFramingIsRead() {
+    // KingTower and PrincessTower on 16.635.3; client_globals' REPLAY_BACKGROUND_Y_SIZE and _OFFSET.
+    HudData data =
+        HudData.parse(
+            "{\"bars\":{},\"units\":{"
+                + "\"KingTower\":{\"bar\":\"Summoner\",\"offsetY\":0,\"offsetYBlue\":170,\"offsetYRed\":-30},"
+                + "\"PrincessTower\":{\"bar\":\"Tower\",\"offsetY\":0,\"offsetYBlue\":62,\"offsetYRed\":-12},"
+                + "\"Tesla\":{\"bar\":\"\",\"offsetY\":-15,\"offsetYBlue\":0,\"offsetYRed\":0}},"
+                + "\"cards\":{},\"labels\":{},\"fonts\":{},\"replayFraming\":{\"height\":1200,\"offset\":250}}");
+    assertThat(data.sideOffsetY("KingTower", true)).isEqualTo(170);
+    assertThat(data.sideOffsetY("KingTower", false)).isEqualTo(-30);
+    assertThat(data.sideOffsetY("PrincessTower", true)).isEqualTo(62);
+    assertThat(data.sideOffsetY("PrincessTower", false)).isEqualTo(-12);
+    // HealthBarOffsetY is added on either side.
+    assertThat(data.sideOffsetY("Tesla", false)).isEqualTo(-15);
+    assertThat(data.sideOffsetY("NoSuchRow", true)).isZero();
+    assertThat(data.replayFraming()).isEqualTo(new HudData.ReplayFraming(1200, 250));
+  }
+
+  @Test
   void barRowsLeftOutFallBackToTheirOwnSize() {
     assertThat(HudData.barRow("Summoner", EntityKind.TOWER)).isEqualTo("Tower");
     assertThat(HudData.barRow("Small_EV1", EntityKind.TROOP)).isEqualTo("Small");
@@ -290,5 +310,36 @@ class HudTest {
     // A row the bake keeps only for its offset names no bar.
     assertThat(HudData.barRow("", EntityKind.BUILDING)).isEqualTo("Medium");
     assertThat(HudData.barRow(null, EntityKind.BUILDING)).isEqualTo("Medium");
+  }
+
+  /** The camera's art units a game unit along the arena (docs/parity/README.md, camera). */
+  private static final float ART_ALONG = ArenaCamera.ART_PER_UNIT_Y;
+
+  @Test
+  void theFarKingsBarSitsOnItsArtAndClearOfTheTopPanel() {
+    // KingTower has no AttachedCharacter, so the client reads no clip and its anchor is 0
+    // (docs/findings/hud.md, tower bars). The far King on side 1 seen from side 0, at y 29000:
+    // HealthBarOffsetYRed -30 puts the bar 30 clip units up the screen from the tower's place.
+    float along = 1 / ART_ALONG / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
+    Scene.Bar far = new Scene.Bar(1, "KingTower", EntityKind.TOWER, 1, 9000, 29000, 0, 0, 2400, 2400, 11);
+    float y = SceneRenderer.towerBarY(far, 0, -30, along);
+    assertThat((y - 29000) * ART_ALONG).isCloseTo(30f, within(0.01f));
+    // The own King at y 3000: HealthBarOffsetYBlue 170 puts it 170 down, below the arena's near edge.
+    Scene.Bar own = new Scene.Bar(2, "KingTower", EntityKind.TOWER, 0, 9000, 3000, 0, 0, 2400, 2400, 11);
+    float ownY = SceneRenderer.towerBarY(own, 0, 170, along);
+    assertThat((3000 - ownY) * ART_ALONG).isCloseTo(170f, within(0.01f));
+    assertThat(ownY).isLessThan(0);
+    // Seen from side 1 the screen is turned: the far King is side 0's, and up the screen is -y.
+    Scene.Bar turned = new Scene.Bar(2, "KingTower", EntityKind.TOWER, 0, 9000, 3000, 0, 0, 2400, 2400, 11);
+    assertThat((3000 - SceneRenderer.towerBarY(turned, 1, -30, along)) * ART_ALONG).isCloseTo(30f, within(0.01f));
+    // A princess tower has a troop and reads its clip: StarTower_base_red's top -65 and -12 put it 77 up.
+    Scene.Bar princess = new Scene.Bar(3, "PrincessTower", EntityKind.TOWER, 1, 3500, 25500, 0, -65, 1400, 1400, 11);
+    assertThat((SceneRenderer.towerBarY(princess, 0, -12, along) - 25500) * ART_ALONG).isCloseTo(77f, within(0.01f));
+    // In the replay window at 9:16, the far bar's place is 250 - (y - 32000) art units below the top,
+    // a share of the view's 1200; Replay_HUD_enermy_topMiddle reaches 151 stage units down from the
+    // top (sc/ui.sc, 16.635.3), a share of the stage's height at the chosen width of 640.
+    float fromTop = (250 - (y - 32000) * ART_ALONG) / 1200;
+    float panel = 151.01f / (HudPainter.STAGE_WIDTH * 1280f / 720);
+    assertThat(fromTop).isGreaterThan(panel);
   }
 }

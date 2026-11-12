@@ -24,6 +24,11 @@ class EffectsTest {
         "Knight":{"CHARACTER":{"columns":{"DeathEffect":"die","SpawnEffect":"spawn","DamageEffect":"hit","DamageEffectSpecial":"muzzle"}}},
         "Rage":{"BUFF":{"columns":{"Effect":"hit","PreContinuousEffect":"muzzle","ContinuousEffect":"trail","TopEffect":"die"},"numbers":{"ContinuousEffectScale":50,"PreContinuousEffectExclusiveTime":100,"TopEffectVerticalOffset":30}}},
         "Curse":{"BUFF":{"columns":{"DeathEffectOverride":"muzzle"}}},
+        "Snare":{"BUFF":{"columns":{"HitEffect":"hit","RemoveEffect":"muzzle","MarkEffect":"die"},"numbers":{"HitFrequency":100,"DamagePerSecond":60,"RemoveEffectScale":70}}},
+        "Sting":{"BUFF":{"columns":{"HitEffect":"hit"},"numbers":{"HitFrequency":-1,"DamagePerSecond":60}}},
+        "Quake":{"BUFF":{"columns":{"HitEffect":"hit"},"numbers":{"HitFrequency":100,"DamagePerSecond":60,"HitTickFromSource":1}}},
+        "Harmless":{"BUFF":{"columns":{"HitEffect":"hit"},"numbers":{"HitFrequency":100}}},
+        "TowerBite":{"BUFF":{"columns":{"HitEffect":"hit"},"numbers":{"HitFrequency":100,"CrownTowerDamagePerHit":14}}},
         "Archer":{"CHARACTER":{"columns":{"ProjectileEffect":"muzzle"},"projectile":"Arrow"}},
         "Arrow":{"PROJECTILE":{"columns":{"HitEffect":"hit","TrailEffect":"trail"}}},
         "Log":{"PROJECTILE":{"columns":{"HitEffect":"hit","DeathEffect":"die"},"flyingBody":true}},
@@ -131,6 +136,23 @@ class EffectsTest {
         entity.headingX(), entity.headingY(), entity.aimX(), entity.aimY(), entity.height(), statuses, false);
   }
 
+  private static EntityFrame withStatuses(EntityFrame entity, StatusFrame... statuses) {
+    return new EntityFrame(
+        entity.id(), entity.kind(), entity.side(), entity.name(), entity.x(), entity.y(), entity.radius(),
+        entity.hitPoints(), entity.maxHitPoints(), entity.shield(), entity.maxShield(), entity.air(), entity.king(),
+        entity.state(), entity.deploying(), entity.hidden(), entity.hasTarget(), entity.targetX(), entity.targetY(),
+        entity.headingX(), entity.headingY(), entity.aimX(), entity.aimY(), entity.height(), List.of(statuses), false);
+  }
+
+  /** An instance of a buff of 1000 ms told after its given number of 50 ms visits. */
+  private static StatusFrame visited(String buff, int visits) {
+    return new StatusFrame(buff, 1000 - visits * 50, 1000, 0);
+  }
+
+  private static long count(Effects effects, String clip) {
+    return clips(effects).stream().filter(clip::equals).count();
+  }
+
   private static Effects effects() {
     return new Effects(EffectTable.parse(TABLE), CLIPS, entity -> entity.air() ? FLYING : 0);
   }
@@ -226,6 +248,83 @@ class EffectsTest {
     assertThat(lasting.scale()).isEqualTo(0.5f);
     effects.tick(tick(4, knight(1, 1)), 0);
     assertThat(clips(effects)).doesNotContain("trail", "die");
+  }
+
+  @Test
+  void a_buff_hits_as_its_visits_reach_its_frequency_and_a_refresh_keeps_its_count() {
+    Effects effects = effects();
+    effects.tick(tick(0, knight(1, 1)), 0);
+    // HitFrequency 100: a hit every 2 visits.
+    effects.tick(tick(1, withStatuses(knight(1, 1), visited("Snare", 1))), 0);
+    assertThat(count(effects, "hit")).isZero();
+    effects.tick(tick(2, withStatuses(knight(1, 1), visited("Snare", 2))), 0);
+    assertThat(count(effects, "hit")).isEqualTo(1);
+    effects.tick(tick(3, withStatuses(knight(1, 1), visited("Snare", 3))), 0);
+    assertThat(count(effects, "hit")).isEqualTo(1);
+    // Refreshed: 1300 left of 1500 is still its 4th visit.
+    effects.tick(tick(4, withStatuses(knight(1, 1), new StatusFrame("Snare", 1300, 1500, 0))), 0);
+    assertThat(count(effects, "hit")).isEqualTo(2);
+    Part hit = effects.parts(0, 0).stream().filter(part -> part.clip().equals("hit")).findFirst().orElseThrow();
+    assertThat(hit.x()).isEqualTo(1f);
+    // Its MarkEffect never plays: no moment of it was read.
+    assertThat(clips(effects)).doesNotContain("die");
+  }
+
+  @Test
+  void a_buff_going_plays_its_remove_effect_by_its_scale_after_the_hit_of_the_visit_that_spent_it() {
+    Effects effects = effects();
+    effects.tick(tick(0, withStatuses(knight(1, 1), visited("Snare", 18))), 0);
+    effects.tick(tick(1, withStatuses(knight(1, 1), visited("Snare", 19))), 0);
+    assertThat(count(effects, "hit")).isZero();
+    // 50 ms left: its 20th visit spends it, and hits.
+    effects.tick(tick(2, knight(1, 1)), 0);
+    assertThat(count(effects, "hit")).isEqualTo(1);
+    Part removed = effects.parts(0, 0).stream().filter(part -> part.clip().equals("muzzle")).findFirst().orElseThrow();
+    assertThat(removed.scale()).isEqualTo(0.7f);
+  }
+
+  @Test
+  void one_of_two_instances_going_plays_one_remove_effect() {
+    Effects effects = effects();
+    effects.tick(tick(0, withStatuses(knight(1, 1), visited("Snare", 1), visited("Snare", 4))), 0);
+    effects.tick(tick(1, withStatuses(knight(1, 1), visited("Snare", 2), visited("Snare", 5))), 0);
+    effects.tick(tick(2, withStatuses(knight(1, 1), visited("Snare", 3))), 0);
+    assertThat(count(effects, "muzzle")).isEqualTo(1);
+  }
+
+  @Test
+  void a_buff_on_a_carrier_that_dies_plays_no_remove_effect() {
+    Effects effects = effects();
+    effects.tick(tick(0, withStatuses(knight(1, 1), visited("Snare", 1))), 0);
+    effects.tick(events(1, death(1, "Knight", 1, 1), List.of(), knight(1, 1)), 0);
+    assertThat(clips(effects)).doesNotContain("muzzle");
+  }
+
+  @Test
+  void a_negative_frequency_hits_once_on_the_first_visit() {
+    Effects effects = effects();
+    effects.tick(tick(0, knight(1, 1)), 0);
+    effects.tick(tick(1, withStatuses(knight(1, 1), visited("Sting", 1))), 0);
+    effects.tick(tick(2, withStatuses(knight(1, 1), visited("Sting", 2))), 0);
+    assertThat(count(effects, "hit")).isEqualTo(1);
+  }
+
+  @Test
+  void no_hit_plays_without_damage_from_a_source_s_clock_or_at_the_first_tick_told() {
+    Effects effects = effects();
+    effects.tick(tick(0, withStatuses(knight(1, 1), visited("Snare", 2))), 0);
+    assertThat(clips(effects)).isEmpty();
+    effects.tick(tick(1, withStatuses(knight(1, 1), visited("Quake", 2), visited("Harmless", 2), visited("TowerBite", 2))), 0);
+    assertThat(count(effects, "hit")).isZero();
+  }
+
+  @Test
+  void a_crown_tower_hit_needs_only_its_per_hit_damage() {
+    Effects effects = effects();
+    EntityFrame tower = entity(5, EntityKind.TOWER, 1, "PrincessTower", 3000, 3000, EntityState.STANDING);
+    effects.tick(tick(0, tower), 0);
+    effects.tick(tick(1, withStatuses(tower, visited("TowerBite", 2))), 0);
+    assertThat(count(effects, "hit")).isEqualTo(1);
   }
 
   @Test
@@ -383,7 +482,7 @@ class EffectsTest {
 
   private static EffectRun looping(EffectTable table, String effect, EffectRun.Options options) {
     return new EffectRun(
-        table, CLIPS, new java.util.SplittableRandom(1), table.effect(effect), true, 1f, 0, 0, 0, options, 1, 0,
+        table, CLIPS, null, new java.util.SplittableRandom(1), table.effect(effect), true, 1f, 0, 0, 0, options, 1, 0,
         knight(1, 1), 0, 0, 0);
   }
 

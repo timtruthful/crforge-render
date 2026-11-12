@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The HUD bake's font rule. Usage: python -I tools/bake/test_bake_hud.py (with requirements.txt installed)."""
+"""The HUD bake's font rule, its bar offsets and its replay framing. Usage: python -I tools/bake/test_bake_hud.py (with requirements.txt installed)."""
 import os
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from bake_hud import HudFile, unit_bar
+from bake_hud import HudFile, Refused, replay_framing, unit_bar
 
 
 def hud_file(fields):
@@ -50,13 +50,43 @@ class FontGaps(unittest.TestCase):
 class UnitBarTest(unittest.TestCase):
     def test_a_row_with_only_an_offset_keeps_it(self):
         # BombTower and Tesla on 16.635.3: an offset and no HealthBar.
-        self.assertEqual(unit_bar({"HealthBarOffsetY": "-15"}), {"bar": "", "offsetY": -15})
+        self.assertEqual(
+            unit_bar({"HealthBarOffsetY": "-15"}), {"bar": "", "offsetY": -15, "offsetYBlue": 0, "offsetYRed": 0}
+        )
 
     def test_a_row_with_a_bar_keeps_both(self):
-        self.assertEqual(unit_bar({"HealthBar": "Small", "HealthBarOffsetY": "-10"}), {"bar": "Small", "offsetY": -10})
+        self.assertEqual(
+            unit_bar({"HealthBar": "Small", "HealthBarOffsetY": "-10"}),
+            {"bar": "Small", "offsetY": -10, "offsetYBlue": 0, "offsetYRed": 0},
+        )
+
+    def test_a_tower_row_keeps_its_offsets_for_each_side(self):
+        # KingTower on 16.635.3, as the TOML reader gives it: numbers, not strings.
+        row = {"HealthBar": "Summoner", "HealthBarOffsetYBlue": 170, "HealthBarOffsetYRed": -30}
+        self.assertEqual(unit_bar(row), {"bar": "Summoner", "offsetY": 0, "offsetYBlue": 170, "offsetYRed": -30})
+
+    def test_a_row_with_only_a_side_offset_is_kept(self):
+        self.assertEqual(unit_bar({"HealthBarOffsetYRed": -12})["offsetYRed"], -12)
 
     def test_a_row_with_neither_is_left_out(self):
         self.assertIsNone(unit_bar({}))
+
+
+class ReplayFramingTest(unittest.TestCase):
+    HEADER = ["\" \"", "NumberValue", "BooleanValue", "TextValue"]
+
+    def test_reads_the_two_rows_by_name(self):
+        rows = [
+            ["BACKGROUND_Y_SIZE", "1120", "", ""],
+            ["REPLAY_BACKGROUND_Y_SIZE", "1200", "", ""],
+            ["REPLAY_ENABLED", "", "TRUE", ""],
+            ["REPLAY_BACKGROUND_Y_OFFSET", "250", "", ""],
+        ]
+        self.assertEqual(replay_framing(self.HEADER, rows), {"height": 1200, "offset": 250})
+
+    def test_a_missing_row_refuses_the_bake(self):
+        with self.assertRaises(Refused):
+            replay_framing(self.HEADER, [["REPLAY_BACKGROUND_Y_SIZE", "1200", "", ""]])
 
 
 if __name__ == "__main__":

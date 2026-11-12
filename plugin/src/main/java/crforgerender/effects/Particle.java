@@ -16,7 +16,11 @@ final class Particle {
 
   private static final int INERTIA_STEP_MS = 16;
 
-  /** Below this the client has no floor: only NoBounce rows land, as read (the name misleads). */
+  /**
+   * The client's floor for a NoBounce row, which so never lands: every other row lands at 0. The
+   * client's NoBounce accessor returns the flag negated, and the constructor sets this floor when that
+   * is false (16.402.20).
+   */
   private static final float NO_FLOOR = -1_000_000f;
 
   private static final float BOUNCE = 0.65f;
@@ -130,7 +134,7 @@ final class Particle {
     startZ = z;
     dirX = emitter.is("InverseSpeed") ? -cos : cos;
     dirY = emitter.is("InverseSpeed") ? -sin : sin;
-    floor = emitter.is("NoBounce") ? 0 : NO_FLOOR;
+    floor = emitter.is("NoBounce") ? NO_FLOOR : 0;
     int random_scale = emitter.get("RandomScale");
     baseScale = 1f + (random_scale > 0 ? (draw(random, 2 * random_scale) - random_scale) * 0.01f : 0);
     int rotateMin = emitter.get("RotateMinSpeed");

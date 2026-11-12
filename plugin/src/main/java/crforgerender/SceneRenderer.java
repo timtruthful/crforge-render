@@ -7,6 +7,8 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
+import crforgerender.effects.Look;
+import crforgerender.effects.Reach;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,20 +51,6 @@ final class SceneRenderer implements AutoCloseable {
   /** How far above its entity a bar sits, in game units, before the art's lift and the row's offset. */
   private static final int BAR_ABOVE = 1500;
 
-  /**
-   * Art units per game unit, across and along the arena: the ground's 18 by 32 grid, fitted by eye
-   * on {@code goblin_bgr} (docs/parity/README.md, camera). A clip's art shows at one art unit
-   * to a clip unit, as the ground's does, so the two stay in proportion.
-   */
-  private static final float ART_PER_UNIT_X = 0.0298f;
-
-  private static final float ART_PER_UNIT_Y = 0.024125f;
-
-  /** How much of the location the camera must show at least, in game units around the arena. */
-  private static final int SHOWN_WIDTH = 20000;
-
-  private static final int SHOWN_LENGTH = 36000;
-
   /** The pose of the King tower being painted, or null for any other sprite. */
   private Stage.KingPose pose;
 
@@ -86,34 +74,43 @@ final class SceneRenderer implements AutoCloseable {
 
   private final HudData hudData;
 
+  /** The 3D bake's actors, by row name. */
+  private final Map<String, Actor3d> actors;
+
+  private final ActorPainter actorPainter;
+
+  private final float[] quad = new float[4 * 6];
+
+  /** Where the last paint drew each character's own art, for the host's pick. */
+  private final DrawnArt drawn = new DrawnArt();
+
   SceneRenderer(ArtLibrary library, HudData hud, Roster.ShadowLook shadowLook) {
+    this(library, hud, shadowLook, Map.of());
+  }
+
+  SceneRenderer(
+      ArtLibrary library, HudData hud, Roster.ShadowLook shadowLook, Map<String, Actor3d> actors) {
     this.library = library;
+    this.actors = Map.copyOf(actors);
+    actorPainter = new ActorPainter(library);
     hudData = hud;
     hudPainter = new HudPainter(library, batch, this::texture, hud);
     shadows = new ShadowPass(shadowLook);
   }
 
   /**
-   * Paints a scene, and the HUD over it when a match has one. With no location the arena keeps the
-   * host's whole rectangle, which the host's clicks and hovers map back across, so the panels cover
-   * its ends; a location's camera shows more of it around the arena (docs/parity/README.md, camera
-   * and hud-layout).
+   * Paints a scene through a camera, and the HUD over it when a match has one. With no location the
+   * arena keeps the host's whole rectangle, so the panels cover its ends; a location's camera frames
+   * the arena as the client frames a replay (docs/parity/README.md, camera and hud-layout). The
+   * plugin reports the same camera to the host, which maps its clicks and hovers back through it.
    */
-  void paint(Scene scene, Hud hud, int arenaWidth, int arenaHeight, int viewWidth, int viewHeight) {
-    float halfWidth = arenaWidth / 2f;
-    float halfLength = arenaHeight / 2f;
-    if (scene.location() != null) {
-      // The whole shown part fits; the longer way of the view shows more of the location.
-      float pixelsPerArt =
-          Math.min(
-              viewWidth / (SHOWN_WIDTH * ART_PER_UNIT_X), viewHeight / (SHOWN_LENGTH * ART_PER_UNIT_Y));
-      halfWidth = viewWidth / pixelsPerArt / ART_PER_UNIT_X / 2;
-      halfLength = viewHeight / pixelsPerArt / ART_PER_UNIT_Y / 2;
-    }
-    float left = arenaWidth / 2f - halfWidth;
-    float right = arenaWidth / 2f + halfWidth;
-    float near = arenaHeight / 2f - halfLength;
-    float far = arenaHeight / 2f + halfLength;
+  void paint(Scene scene, Hud hud, ArenaCamera camera) {
+    float left = camera.left();
+    float right = camera.right();
+    float near = camera.near();
+    float far = camera.far();
+    int viewWidth = camera.viewWidth();
+    int viewHeight = camera.viewHeight();
     // The two sides' views are half a turn apart.
     if (scene.bottomSide() == 0) {
       projection.setToOrtho(left, right, near, far, -1, 1);
@@ -121,19 +118,36 @@ final class SceneRenderer implements AutoCloseable {
       projection.setToOrtho(right, left, far, near, -1, 1);
     }
     if (scene.location() == null) {
-      ground(arenaWidth, arenaHeight);
+      ground(camera.arenaWidth(), camera.arenaHeight());
     }
     // Game units a HUD clip unit, across and along: a bar shows at the HUD's scale, whatever the camera.
     float[] perClipUnit = {
-      2 * halfWidth / HudPainter.STAGE_WIDTH, 2 * halfLength * viewWidth / (HudPainter.STAGE_WIDTH * viewHeight)
+      2 * camera.halfWidth() / HudPainter.STAGE_WIDTH,
+      2 * camera.halfLength() * viewWidth / (HudPainter.STAGE_WIDTH * viewHeight)
     };
     Gdx.gl.glEnable(GL20.GL_BLEND);
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     shadows.paint(scene, batch, projection, (shape, bottomSide) -> silhouette(shape, scene));
     boolean drawing = false;
     int time = scene.tick() * ClipClock.TICK_MS;
+    // Pixels a game unit across the arena covers, for the 3D actors' offscreen size.
+    float pixelsPerGameUnit = viewWidth / (2 * camera.halfWidth());
+    drawn.clear();
     for (Scene.Item item : scene.items()) {
       if (item.silhouette() != null) {
+        continue;
+      }
+      if (scene.isOwnArt(item)) {
+        drawn.open(itemId(item));
+      } else {
+        drawn.close();
+      }
+      if (item.actor() != null) {
+        if (drawing) {
+          batch.flush();
+          drawing = false;
+        }
+        actor(item.actor(), scene, pixelsPerGameUnit);
         continue;
       }
       if (item.sprite() != null || item.bar() != null) {
@@ -144,7 +158,7 @@ final class SceneRenderer implements AutoCloseable {
         if (item.sprite() != null) {
           sprite(item.sprite(), scene);
         } else {
-          bar(item.bar(), scene.bottomSide(), time, perClipUnit);
+          bar(item.bar(), scene, time, perClipUnit);
         }
       } else {
         if (drawing) {
@@ -155,6 +169,7 @@ final class SceneRenderer implements AutoCloseable {
         placeholder(item.placeholder(), scene.bottomSide());
       }
     }
+    drawn.close();
     if (drawing) {
       batch.flush();
     }
@@ -163,6 +178,55 @@ final class SceneRenderer implements AutoCloseable {
     }
     Gdx.gl.glDisable(GL20.GL_BLEND);
     release();
+  }
+
+  /** Where the last paint drew each character's own art. */
+  DrawnArt drawn() {
+    return drawn;
+  }
+
+  private static int itemId(Scene.Item item) {
+    if (item.sprite() != null) {
+      return item.sprite().id();
+    }
+    if (item.actor() != null) {
+      return item.actor().id();
+    }
+    return item.placeholder().id();
+  }
+
+  /**
+   * A 3D actor: drawn offscreen, then its image laid with its centre at the actor's place, lifted as
+   * a 2D flyer is, and its up the viewer's up whichever side is at the bottom. Its size is set across
+   * the arena; along it the image keeps its own proportions on screen, as a 2D clip does under the
+   * location's camera.
+   */
+  private void actor(Scene.Actor shown, Scene scene, float pixelsPerGameUnit) {
+    Actor3d actor = actors.get(shown.name());
+    Texture image = actorPainter.paint(shown, actor, pixelsPerGameUnit);
+    float halfAcross = ActorPainter.halfSide(actor) * ActorPainter.GAME_UNITS_PER_MODEL_UNIT;
+    float halfAlong = halfAcross * along(scene) / across(scene);
+    float toScreen = scene.bottomSide() == 0 ? 1 : -1;
+    float x = shown.x();
+    float y = shown.y() + toScreen * shown.lift();
+    float mul = Color.toFloatBits(255, 255, 255, Math.round(255 * shown.alpha()));
+    float add = Color.toFloatBits(0, 0, 0, 255);
+    float[][] corners = {{-1, -1, 0, 0}, {1, -1, 1, 0}, {-1, 1, 0, 1}, {1, 1, 1, 1}};
+    for (int i = 0; i < 4; i++) {
+      quad[6 * i] = x + toScreen * corners[i][0] * halfAcross;
+      quad[6 * i + 1] = y + toScreen * corners[i][1] * halfAlong;
+      quad[6 * i + 2] = mul;
+      quad[6 * i + 3] = add;
+      quad[6 * i + 4] = corners[i][2];
+      quad[6 * i + 5] = corners[i][3];
+      if (shown.alpha() > 0) {
+        drawn.extend(quad[6 * i], quad[6 * i + 1]);
+      }
+    }
+    Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    batch.begin(projection);
+    batch.strip(image, 0, quad, 4);
+    batch.flush();
   }
 
   private void ground(int width, int height) {
@@ -185,12 +249,12 @@ final class SceneRenderer implements AutoCloseable {
 
   /** How much longer a game unit is across the arena under the scene's camera than a clip unit's 40. */
   private static float across(Scene scene) {
-    return scene.location() == null ? 1 : 1 / ART_PER_UNIT_X / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
+    return scene.location() == null ? 1 : 1 / ArenaCamera.ART_PER_UNIT_X / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
   }
 
   /** The same, along the arena. */
   private static float along(Scene scene) {
-    return scene.location() == null ? 1 : 1 / ART_PER_UNIT_Y / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
+    return scene.location() == null ? 1 : 1 / ArenaCamera.ART_PER_UNIT_Y / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
   }
 
   private void silhouette(Scene.Silhouette shape, Scene scene) {
@@ -234,8 +298,47 @@ final class SceneRenderer implements AutoCloseable {
     };
     int[] color = {255, 255, 255, (int) (255 * sprite.alpha()), 0, 0, 0};
     pose = scene.pose(sprite.id());
+    Reach reach = sprite.reach();
+    if (reach != null) {
+      matrix = beam(reach, sprite.scale(), across, along, bottomSide, sprite.x(), sprite.y() + above);
+    }
+    Look look = sprite.look();
+    if (look != null) {
+      // The look's matrix runs in the clip's own units, before its placement, and its colour is the
+      // parent of every part's (docs/findings/effects-colour.md).
+      matrix = compose(matrix, new float[] {look.a(), look.b(), look.c(), look.d(), look.tx(), look.ty()}, 0);
+      color = lookColor(look, sprite.alpha());
+    }
     clip(art, id, sprite.frame(), sprite.timeMs(), matrix, color, 0, sprite.syncChildren(), 0);
     pose = null;
+  }
+
+  /**
+   * A beam's matrix (16.402.20's clip component): its clip's x turned along the way to its target and,
+   * for a positive width, stretched to cover it, its y at the sprite's scale. The way is in game units
+   * on screen; a clip unit covers {@code scale × across} of them across and {@code scale × along} along,
+   * so the turn and the reach are taken in clip units, as the client takes them in its screen's pixels.
+   */
+  static float[] beam(Reach reach, float scale, float across, float along, int bottomSide, float x, float y) {
+    float clipX = reach.x() / (scale * across);
+    float clipY = reach.y() / (scale * along);
+    double turn = StrictMath.atan2(clipY, clipX);
+    float cos = (float) StrictMath.cos(turn);
+    float sin = (float) StrictMath.sin(turn);
+    float stretch = reach.width() > 0 ? (float) StrictMath.hypot(clipX, clipY) / reach.width() : 1;
+    // Screen right and down in arena units, for the side at the bottom.
+    float right = (bottomSide == 0 ? 1 : -1) * scale;
+    float down = -right;
+    return new float[] {
+      cos * stretch * right * across, sin * stretch * down * along, -sin * right * across, cos * down * along, x, y
+    };
+  }
+
+  /** A look's colour as a clip's parent colour, its alpha times the sprite's. */
+  static int[] lookColor(Look look, float alpha) {
+    return new int[] {
+      look.mulR(), look.mulG(), look.mulB(), (int) (look.mulA() * alpha), look.addR(), look.addG(), look.addB()
+    };
   }
 
   private void clip(
@@ -337,6 +440,9 @@ final class SceneRenderer implements AutoCloseable {
       this.strip[6 * i + 3] = add;
       this.strip[6 * i + 4] = p[4 * i + 2];
       this.strip[6 * i + 5] = p[4 * i + 3];
+      if (color[3] > 0) {
+        drawn.extend(this.strip[6 * i], this.strip[6 * i + 1]);
+      }
     }
     batch.strip(texture, blend, this.strip, count);
   }
@@ -380,24 +486,54 @@ final class SceneRenderer implements AutoCloseable {
       shapes.circle(x, y, Math.max(placeholder.radius(), 300), 24);
     } else {
       float half = Math.max(placeholder.radius(), 400);
+      drawn.extend(x - half, y - half);
+      drawn.extend(x + half, y + half);
       shapes.setColor(color);
       shapes.rect(x - half, y - half, 2 * half, 2 * half);
     }
     shapes.end();
   }
 
-  /** A bar's clip above its entity, as the viewer sees it: clips run down the screen either way. */
-  private void bar(Scene.Bar bar, int bottomSide, int time, float[] perClipUnit) {
+  /**
+   * Where along the arena a tower's bar goes, in game units: its anchor plus its row's offset for its
+   * side, clip units down the screen, at the art's scale.
+   *
+   * @param bar the bar
+   * @param bottomSide the side at the bottom of the view
+   * @param sideOffset the row's offset for the bar's side ({@link HudData#sideOffsetY})
+   * @param along how much longer a game unit is along the arena than a clip unit's 40
+   */
+  static float towerBarY(Scene.Bar bar, int bottomSide, int sideOffset, float along) {
     float above = bottomSide == 0 ? 1 : -1;
-    float lift = BAR_ABOVE + bar.lift() - hudData.offsetY(bar.name()) * perClipUnit[1];
-    float[] matrix = {above * perClipUnit[0], 0, 0, -above * perClipUnit[1], bar.x(), bar.y() + above * lift};
-    hudPainter.bar(bar, bar.side() == bottomSide, matrix, time);
+    return bar.y() - above * (bar.anchor() + sideOffset) * Scene.Units.GAME_UNITS_PER_CLIP_UNIT * along;
+  }
+
+  /**
+   * A bar's clip at its entity, as the viewer sees it: clips run down the screen either way. A
+   * tower's bar is put where the client puts it: its art's anchor plus the row's offset for its
+   * side, in clip units at the art's scale. A unit's is lifted a chosen height (docs/parity/README.md,
+   * health-bar).
+   */
+  private void bar(Scene.Bar bar, Scene scene, int time, float[] perClipUnit) {
+    int bottomSide = scene.bottomSide();
+    boolean own = bar.side() == bottomSide;
+    float above = bottomSide == 0 ? 1 : -1;
+    float y;
+    if (Float.isNaN(bar.anchor())) {
+      float lift = BAR_ABOVE + bar.lift() - hudData.offsetY(bar.name()) * perClipUnit[1];
+      y = bar.y() + above * lift;
+    } else {
+      y = towerBarY(bar, bottomSide, hudData.sideOffsetY(bar.name(), own), along(scene));
+    }
+    float[] matrix = {above * perClipUnit[0], 0, 0, -above * perClipUnit[1], bar.x(), y};
+    hudPainter.bar(bar, own, matrix, time);
   }
 
   @Override
   public void close() {
     batch.close();
     shadows.close();
+    actorPainter.close();
     shapes.dispose();
     atlases.values().forEach(Texture::dispose);
     atlases.clear();

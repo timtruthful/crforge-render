@@ -4,7 +4,7 @@
 *.apk
 *.obb
 
-# Build output, including the baked art (generated from the raw package, see tools/bake)
+# Build output. The baked art and sound are committed (plugin/baked/, audio/baked/, git-lfs)
 .gradle/
 build/
 */build/
