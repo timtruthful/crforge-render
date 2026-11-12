@@ -166,7 +166,7 @@ final class SceneRenderer implements AutoCloseable {
           drawing = true;
         }
         if (item.sprite() != null) {
-          sprite(item.sprite(), scene);
+          sprite(item.sprite(), scene, perClipUnit);
         } else {
           bar(item.bar(), scene, time, perClipUnit);
         }
@@ -288,10 +288,17 @@ final class SceneRenderer implements AutoCloseable {
     clip(art, id, shape.frame(), shape.timeMs(), matrix, color, 0, shape.syncChildren(), 0);
   }
 
-  private void sprite(Scene.Sprite sprite, Scene scene) {
+  private void sprite(Scene.Sprite sprite, Scene scene, float[] perClipUnit) {
     int bottomSide = scene.bottomSide();
     ScArt art = library.art(sprite.sc());
     Integer id = art.exports.get(sprite.clip());
+    if (HudPainter.UI.equals(sprite.sc()) && id != null) {
+      // A HUD clip at a point of the arena, a deploy timer: at the HUD's scale, as a bar is.
+      float above = bottomSide == 0 ? 1 : -1;
+      float[] hud = {above * perClipUnit[0], 0, 0, -above * perClipUnit[1], sprite.x(), sprite.y()};
+      clip(art, id, sprite.frame(), sprite.timeMs(), hud, new int[] {255, 255, 255, 255, 0, 0, 0}, 0, false, 0);
+      return;
+    }
     // Under the location's camera a game unit is longer across the arena than along it.
     float across = across(scene);
     float along = along(scene);
