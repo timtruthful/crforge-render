@@ -141,7 +141,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
               return banner == null ? 0 : banner.frameCount();
             });
     hud = null;
-    effects = new EffectsHook(effectTable, roster, library, units);
+    effects = new EffectsHook(effectTable, roster, library, units, hudData);
     previous = null;
     latest = null;
     drawnArena = null;

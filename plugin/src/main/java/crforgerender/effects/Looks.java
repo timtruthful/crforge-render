@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * The filters on each unit and its hit nudge, by the client's rules (docs/findings/effects-colour.md):
- * what recolours a unit's art, and what nudges it as it is hit.
+ * The filters on each unit and its nudge slot, by the client's rules (docs/findings/effects-colour.md,
+ * docs/findings/deploy.md): what recolours a unit's art, and what nudges it as it is hit or drops in.
  */
 final class Looks {
 
@@ -64,7 +64,11 @@ final class Looks {
     }
   }
 
-  /** A hit's nudge on a unit: the row's clips, the push on the field, and its clock. */
+  /**
+   * The clip in a unit's one nudge slot (16.402.20's character graphics, `+0x4c0`): a hit's, the row's
+   * four clips with the push on the field, or the row's deploy clip, and its clock. A new one replaces
+   * the one there.
+   */
   private static final class Hit {
     final String base;
 
@@ -72,12 +76,23 @@ final class Looks {
 
     final float dy;
 
+    /** A deploy clip, or null for a hit's. */
+    final Filter fixed;
+
     int elapsed;
 
     Hit(String base, float dx, float dy) {
       this.base = base;
       this.dx = dx;
       this.dy = dy;
+      this.fixed = null;
+    }
+
+    Hit(Filter fixed) {
+      this.base = null;
+      this.dx = 0;
+      this.dy = 0;
+      this.fixed = fixed;
     }
   }
 
@@ -108,7 +123,7 @@ final class Looks {
     for (Iterator<Hit> each = hits.values().iterator(); each.hasNext(); ) {
       Hit hit = each.next();
       hit.elapsed += TICK_MS;
-      Filter clip = table.ownFilter(hit.base + HIT_WAYS[0]);
+      Filter clip = hit.fixed != null ? hit.fixed : table.ownFilter(hit.base + HIT_WAYS[0]);
       if (clip == null || frameOf(hit.elapsed, clip) >= clip.frames()) {
         each.remove();
       }
@@ -139,6 +154,17 @@ final class Looks {
     }
   }
 
+  /**
+   * A unit starting to deploy, whose row names a deploy clip: it plays from its start in the hit's slot,
+   * its matrix alone, replacing a hit's (16.402.20's character graphics; docs/findings/deploy.md). A
+   * hit after it replaces it in turn.
+   */
+  void deploy(int id, Filter clip) {
+    if (clip != null && clip.frames() > 0) {
+      hits.put(id, new Hit(clip));
+    }
+  }
+
   /** A unit left: what is on it goes. */
   void left(int id) {
     List<Running> list = filters.remove(id);
@@ -150,7 +176,7 @@ final class Looks {
 
   /**
    * A unit's look at this tick, or null for none: its filters' colours combined in the order they
-   * started, and its hit's matrix.
+   * started, and its nudge slot's matrix.
    */
   Look look(int id, int viewBottomSide) {
     Look look = Look.NONE;
@@ -164,7 +190,10 @@ final class Looks {
     }
     Hit hit = hits.get(id);
     if (hit != null) {
-      Filter clip = table.ownFilter(hit.base + HIT_WAYS[way(hit.dx, hit.dy, viewBottomSide)]);
+      Filter clip =
+          hit.fixed != null
+              ? hit.fixed
+              : table.ownFilter(hit.base + HIT_WAYS[way(hit.dx, hit.dy, viewBottomSide)]);
       if (clip != null) {
         int frame = Math.min(clip.frames() - 1, frameOf(hit.elapsed, clip));
         look = look.withMatrix(clip.matrices(), frame * 6);

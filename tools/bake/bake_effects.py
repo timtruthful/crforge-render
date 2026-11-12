@@ -18,7 +18,7 @@ Writes under <out>:
 
 Sound-only components are dropped here: sound is the audio bake's. Prefab and text components are not
 drawn, and are counted in the manifest's "notDrawn" (docs/parity/effects.md). A filter is not art: its clip
-recolours, and for a hit nudges, the unit it is on, so it is baked as its first child's colour and matrix on
+recolours, and for a hit or a deploy nudges, the unit it is on, so it is baked as its first child's colour and matrix on
 each frame (docs/findings/effects-colour.md). The output is
 deterministic, and the source hashes must equal the lock's or the bake is refused.
 
@@ -270,6 +270,21 @@ def filter_frames(sc, clip_id):
     return out
 
 
+def uses_animator(rows, row):
+    """UseAnimator on the last row of a row's AttachedCharacter chain, as 16.402.20's character graphics
+    reads it to choose how a unit with directional clips drops in (docs/findings/deploy.md)."""
+    seen = set()
+    while True:
+        attached = row.get("AttachedCharacter")
+        if not isinstance(attached, str) or not attached or attached in seen:
+            return bool(row.get("UseAnimator"))
+        seen.add(attached)
+        found = [key for key in rows.by_name.get(attached, ()) if key[0] in ("CHARACTER", "BUILDING")]
+        if not found:
+            return bool(row.get("UseAnimator"))
+        row = rows.merged(found[0])
+
+
 def is_ruin(emitter):
     return emitter.get("ParticleMinLife", 0) >= RUIN_LIFE_MS and emitter.get("ParticleCount") == 1
 
@@ -328,6 +343,11 @@ def row_value(rows, bake_state, name):
             clone = row.get("CustomCloneFilter")
             if isinstance(clone, str) and clone and bake_state.filter(FILTER_FILE, clone, name):
                 entry["cloneFilter"] = clone
+            deploy = row.get("DeployBaseAnimExportName")
+            if isinstance(deploy, str) and deploy and bake_state.filter(FILTER_FILE, deploy, name):
+                entry["deployFilter"] = deploy
+                if uses_animator(rows, row):
+                    entry["useAnimator"] = True
             numbers = {field: number(row, field) for field in CHARACTER_NUMBERS if row.get(field)}
             if numbers and any(c.startswith("TargettedDamageEffect") for c in found):
                 entry["numbers"] = numbers

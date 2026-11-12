@@ -74,6 +74,9 @@ UI_EXPORTS = (
     "print_60secondsLeft_overtime",
     "print_30secondsLeft",
     "print_elixir_speed",
+    # The deploy timer the client shows where a troop card is played: the viewer's and the other side's.
+    "troopDeployTimer_player",
+    "troopDeployTimer_enemy",
 )
 # Children with no value to show or that the client only shows for a button. Their clips are left
 # out, which also keeps the scaling grids under the cheer buttons out of the bake. The elixir bar's
@@ -334,6 +337,45 @@ def unit_bar(row):
     return {"bar": bar, "offsetY": offset, "offsetYBlue": blue, "offsetYRed": red}
 
 
+def deploy_timer(header, row, entity):
+    """A card's deploy timer, as 16.402.20's play handlers make it (docs/findings/deploy.md), or None.
+
+    The handler for the viewer's own side reads the card's first summoned row, SummonCharacter, else
+    SummonCharacterSecond, and its count, max(1, SummonNumber) for the first and SummonCharacterSecondCount
+    for the second; the other side's reads SummonCharacter alone. Either shows a timer only for a row whose
+    SpawnPathfindSpeed is 0, over its DeployTime. The table's SummonCharactersList, also counted by the
+    client, has no column in this build's card tables. entity(name) is a CHARACTER or BUILDING row, or None.
+    """
+    def column(name):
+        return row[header.index(name)] if name in header else ""
+
+    def count(name):
+        value = column(name)
+        return int(value) if value else 0
+
+    first, second = column("SummonCharacter"), column("SummonCharacterSecond")
+    primary = max(1, count("SummonNumber")) if first else 0
+    units = primary + (count("SummonCharacterSecondCount") if second else 0)
+
+    def timer(name):
+        found = entity(name) if name else None
+        if found is None or number(found, "SpawnPathfindSpeed"):
+            return None
+        return {"row": name, "ms": number(found, "DeployTime")}
+
+    value = {}
+    own = timer(first or second) if units > 0 else None
+    if own:
+        value["player"] = own
+    other = timer(first)
+    if other:
+        value["enemy"] = other
+    if not value:
+        return None
+    value["units"] = units
+    return value
+
+
 def replay_framing(header, rows):
     """How much of the battle a replay shows down the screen, and how far above the arena's far edge
     it starts, in the battle's units: client_globals' REPLAY_BACKGROUND_Y_SIZE and _OFFSET."""
@@ -452,6 +494,12 @@ def run_bake(args, apk):
                     units[name] = entry
     sources.update(rows_by_name.read_files)
 
+    def summoned(name):
+        for section, key in rows_by_name.by_name.get(name, ()):
+            if section in ("CHARACTER", "BUILDING"):
+                return rows_by_name.merged((section, key))
+        return None
+
     cards = {}
     for table in CARD_TABLES:
         path = "assets/csv_logic/%s.csv" % table
@@ -473,6 +521,12 @@ def run_bake(args, apk):
                 gaps.append({"card": name, "icon": icon, "file": swf, "why": why})
                 continue
             cards[name] = {"sc": "hud_" + swf[3:-3], "export": icon}
+            timer = deploy_timer(header, row, summoned)
+            if timer:
+                cards[name]["deployTimer"] = timer
+            evolved = row[header.index("EvolvedSpells")] if "EvolvedSpells" in header else ""
+            if evolved:
+                cards[name]["evolved"] = evolved
 
     header, rows = table_rows(apk, "assets/csv_client/texts.csv")
     sources["assets/csv_client/texts.csv"] = short_sha(apk.read("assets/csv_client/texts.csv"))
