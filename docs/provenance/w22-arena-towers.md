@@ -76,7 +76,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
 - notes: tracked as `host-input`. On no art the host picks on the ground point as before, so a click beside a unit's art can still pick it by its radius.
 
 ### arena-layers: paint order
-- decision: ground, then the ruins, then the ground effects; then the decos among what walks, by depth, ties to the deco; then what flies; then `Above` parts; then bars. All 278 decos of this location are on the `Object` layer, and `arena_art` refuses any other, so a later arena cannot be mis-ordered silently: of `decos.csv`'s rows, 186 are on `Above`, `Ground` or `Base`, and none is placed here.
+- decision: ground, then the ruins, then effect parts on `Background1` to `Base`, then the characters' silhouettes (`shadow-layer`, issue #91), then the ground effects; then the decos among what walks, by depth, ties to the deco; then what flies; then `Above` parts; then bars. All 278 decos of this location are on the `Object` layer, and `arena_art` refuses any other, so a later arena cannot be mis-ordered silently: of `decos.csv`'s rows, 186 are on `Above`, `Ground` or `Base`, and none is placed here.
 - source:
     - table: `csv_logic/decos.csv`:`Layer`
     - findings: W-16's layer table (`docs/findings/effects-composition.md`, "Layers")

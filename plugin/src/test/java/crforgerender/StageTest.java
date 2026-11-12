@@ -126,6 +126,44 @@ class StageTest {
   }
 
   @Test
+  @DisplayName("on a location, a character's silhouette lies over the ground and under the character")
+  void silhouetteOverGround() {
+    Roster roster =
+        Roster.parse(
+            "{\"rows\":{\"Knight\":{\"kind\":\"CHARACTER\",\"sc\":\"s\",\"blue\":\"t\",\"red\":\"t\","
+                + "\"scalePercent\":100,\"blueClips\":{\"tokens\":{\"idle1\":[1,2]}},"
+                + "\"redClips\":{\"tokens\":{\"idle1\":[1,2]}},"
+                + "\"shadow\":{\"scaleX\":80,\"scaleY\":60,\"skew\":0,\"x\":0,\"y\":0}}},"
+                + "\"shadowLook\":{\"r\":0,\"g\":30,\"b\":0,\"a\":55,\"offsetX\":100,\"offsetY\":200,"
+                + "\"blurDistance\":170}}");
+    Scene.Units withShadows = new Scene.Units(roster, LIBRARY);
+    EntityFrame knight =
+        new EntityFrame(
+            7, EntityKind.TROOP, 0, "Knight", 9000, 12000, 500, 50, 100, 0, 0, false, false,
+            EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+    TickFrame frame = frame(1, knight);
+    stage.tick(frame, 0);
+    withShadows.tick(frame, 0);
+    List<Scene.Item> items = Scene.of(null, frame, 1f, withShadows, stage, 0).items();
+    int ground = -1;
+    int shadow = -1;
+    int body = -1;
+    for (int i = 0; i < items.size(); i++) {
+      Scene.Item item = items.get(i);
+      if (item.silhouette() != null) {
+        shadow = i;
+      } else if (item.sprite() != null && item.sprite().clip().equals("ground")) {
+        ground = i;
+      } else if (item.sprite() != null && item.sprite().id() == 7) {
+        body = i;
+      }
+    }
+    assertThat(ground).isNotNegative();
+    assertThat(shadow).isGreaterThan(ground);
+    assertThat(body).isGreaterThan(shadow);
+  }
+
+  @Test
   @DisplayName("a tower troop's own top goes over it at its place and lift, under the tower's top")
   void troopTop() {
     EntityFrame cannoneer =

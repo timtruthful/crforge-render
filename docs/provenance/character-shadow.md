@@ -24,14 +24,15 @@ Addresses are Ghidra addresses (ELF vaddr + 0x100000) on `clash-royale-rl/captur
 - method: decompiled and read. The lean's being `c` follows from the block's layout, the getter on the clip class was not read.
 - confidence: Known but for the lean's field, Believed.
 
-### shadow-layer: below ground art
-- decision: paint group `SHADOW` before `GROUND`.
+### shadow-layer: over the location's ground, below `Ground`
+- decision: paint group `UNDER` (the location's ground, ruins, and effect parts on `Background1` to `Base`), then `SHADOW`, then `GROUND`. `SceneRenderer.paint` runs `ShadowPass` at the first silhouette in that order. Before issue #91 `SHADOW` came first of all, and the location's ground, added in `GROUND`, covered every silhouette.
 - source:
     - libg: `FUN_00956a40`: scene+200, which is layer 5 of the array at scene+0xa0, or the stage under layer 4 when scene+0x1b8 is set. `FUN_009569f0` checks the array's bound of 14
     - libg: `FUN_00f22490`: Shadow 4, ShadowGameObjects 5, Ground 8
     - findings: W-05 and W-16's layer tables
+    - libg: `FUN_009589a4`, `FUN_01352994`: the location's export added to the battle layer. Which sub-layer was not read
 - version: 16.402.20
-- confidence: Known for the layer. **Believed** that it is drawn in index order (W-05's G9).
+- confidence: Known for the layer. **Believed** that it is drawn in index order (W-05's G9). **Believed** that the location's ground and a ruin lie under it: their layers were not read, and an opaque ground over the shadow layers would hide every shadow the client composites.
 
 ### shadow-composite: half-size target, one colour
 - decision: `ShadowPass`, with `custom_shadow.frag`'s formula.
