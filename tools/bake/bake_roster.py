@@ -1058,6 +1058,12 @@ def tower_art(rows, apk, load_sc, gaps, names):
             "hitSpeedMs": number(row, "HitSpeed"),
             "loadTimeMs": number(row, "LoadTime"),
         }
+        # A row with HasRotationOnTimeline has its `turret` child posed by the client's unit update,
+        # pushed back by TurretMovement as it fires (docs/findings/aim-angles.md, the turret's rule).
+        if truthy(row.get("HasRotationOnTimeline")):
+            entry["turretMovement"] = number(row, "TurretMovement")
+        if row.get("Projectile"):
+            entry["projectile"] = row["Projectile"]
         for export in (entry["blue"], entry["red"]):
             why = sc_file.add_export(export)
             if why:

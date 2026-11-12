@@ -416,16 +416,39 @@ final class SceneRenderer implements AutoCloseable {
         int childFrame = clip.childFrame(slot, child, frame, timeMs, syncChildren);
         int childTime = clip.childTimeMs(slot, frame, timeMs);
         if (pose != null && depth == 0 && slot == clip.named("turret")) {
-          // The turret's frames sweep one half of the turn; the other half is them mirrored.
+          // As the client sets the turret (FUN_009455cc): its frame, its x scale to 1 or -1 for the
+          // mirror, and its place to where it stood at set-up plus a shot's push.
           childFrame = pose.turretFrame();
-          if (pose.turretMirrored()) {
-            m[0] = -m[0];
-            m[1] = -m[1];
-          }
+          m = compose(parent, turretMatrix(art, clip, slot, placed[i + 1], pose), 0);
         }
         clip(art, object, childFrame, childTime, m, color, blend, syncChildren, depth + 1);
       }
     }
+  }
+
+  /**
+   * The turret's matrix in its parent clip as the client sets it: the art's, with its x scale (the
+   * matrix's {@code a}) 1, or -1 mirrored, and its place the one it has on the clip's first frame, as
+   * the graphics' set-up reads it, plus the pose's push.
+   */
+  static float[] turretMatrix(ScArt art, ScArt.Clip clip, int slot, int matrix, Stage.KingPose pose) {
+    int rest = matrix;
+    int[] first = clip.frames()[0];
+    for (int i = 0; i < first.length; i += 3) {
+      if (first[i] == slot) {
+        rest = first[i + 1];
+        break;
+      }
+    }
+    int at = matrix * 6;
+    return new float[] {
+      pose.turretMirrored() ? -1f : 1f,
+      art.matrices[at + 1],
+      art.matrices[at + 2],
+      art.matrices[at + 3],
+      art.matrices[rest * 6 + 4] + pose.turretPushX(),
+      art.matrices[rest * 6 + 5] + pose.turretPushY()
+    };
   }
 
   static float[] compose(float[] p, float[] matrices, int at) {
