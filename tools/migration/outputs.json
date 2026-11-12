@@ -821,7 +821,7 @@
    "tree": "1799c6b2de053ad68d3bcd1f31053310cf0b859c6a21836f2c76f88c42fb22fc"
   },
   "effects": {
-   "code": "1717e8466815364faf3aa0f7d773c7d8f4ebefcdcc46f17ec4a48aabb1b18341",
+   "code": "6cf397b5cc9d714391db95c032f3a6770dafb5c8f7dc913f80e33105131349f3",
    "files": {
     "effects-manifest.json": "275dc6bb20978a14643bf1efec6fe2e820b45c9ecbf67d6953fa31cc62b2407c",
     "effects.json": "dbf9e51147cb60b5b030b6d1a9e8ee4390aabb12d83c234d283af7ea383426ad",
@@ -923,7 +923,7 @@
    "tree": "adcdb184fef1efd69ad2f974e20366c38a675a4dc3e480bfc29934c506529ad4"
   },
   "hud": {
-   "code": "10ccd04c495d5840df601a3a622a6d51389f04146287f7c66e48de6a8848d5aa",
+   "code": "9050cfd98057d752cc15f839c46d0dbe3b7baf0121f287a9c5a7a5fde52da770",
    "files": {
     "hud-manifest.json": "f81ffa4a36ad996ed5fa3636e68175e354f32a4594dfe3933bd4ec7bc507d632",
     "hud.json": "e27f8d10a368c7b160070e37f82f136fb9ca64b1de84150dac4ade37962d3c5f",
@@ -987,10 +987,10 @@
    "tree": "75d212c2a6b223d386a360d2635268be52c960e83376cd85e12a6afb3e8cfb02"
   },
   "roster": {
-   "code": "89fd5eddd5f626064a56dad97905e08537f0eadc8d73b8354eee4f88d1b6485e",
+   "code": "4bd5ce96048d7eda18063af5eef93e5fcff8a5d0d07e3a1cc69ed4212986a91f",
    "files": {
-    "arena.json": "5232c00c66b9fb6a0bff6efbe782c04113d34250ffa35bc636d58e876eb5895d",
-    "manifest.json": "09f034b56906f63a563eacbb31762dc3e53eda4f2eb578d70988aa9535303512",
+    "arena.json": "385221a2c576fba1ef39074cdf28ec624fbed7c22da21a42c76c45bb51de3fde",
+    "manifest.json": "f3daeeafb1c83486e19c55aa25dbed94448f65cb41e8121974528056bb2fede1",
     "roster.json": "c771bf0a6777bef76a6cf15a1bb779fbfc6aa0ba974b4ea6e6ff062ed1e6b698",
     "sc/building_barbarian_hut.json": "9ccd5da7a7e46d697a85e3e53834ef20f753412fcdaffdb81bb69d653b2408ad",
     "sc/building_barbarian_hut_0.png": "d885e3303ed1c450ad8ff38d84b91959860cf43cda9b2331c9214a960493a8ab",
@@ -1304,7 +1304,7 @@
     "sc/vfx_autochess.json": "0edfd9c2177ec0f80b5738d8af81917bafb4569e517b37b96e4e4cc19a3a5c89",
     "sc/vfx_autochess_0.png": "cdbbb4b070348a21dda4dd14e0f5b8d745cd54d05b3f2ee601ddab8a412aa5a1"
    },
-   "tree": "2dcb0ebf64ea009212065c0a52ea6f5ca5fa3dd844205595afd80bd7548d873b"
+   "tree": "471fc7edb6c7ff4bb1b223e457a36e17569b4f74fe95de64212d2637bed69e9c"
   }
  },
  "dataVersion": "16.635.3",

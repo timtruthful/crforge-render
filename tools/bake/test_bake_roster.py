@@ -427,5 +427,43 @@ class TowerTroop(unittest.TestCase):
         self.assertNotIn("redTop", troop)
 
 
+class TowerTurret(unittest.TestCase):
+    """A tower whose row turns its turret child carries how far a shot pushes it, and what it fires."""
+
+    class Sc:
+        def add_export(self, export):
+            return None
+
+    def art(self, columns):
+        rows = rows_of(
+            {
+                ("BUILDING", "KingTower"): dict(
+                    {
+                        "FileName": "sc/building_tower.sc",
+                        "BlueExportName": "KingTower_blue",
+                        "RedExportName": "KingTower_red",
+                        "DeathEffect": "TowerExplode",
+                    },
+                    **columns,
+                ),
+            }
+        )
+        rows.effects = {"TowerExplode": {}}
+        rows.read = TowerTroop.Package().read
+        return bake_roster.tower_art(rows, None, lambda name: self.Sc(), [], ["KingTower"])["KingTower"]
+
+    def test_a_row_turning_on_its_timeline_carries_its_turret_movement_and_projectile(self):
+        tower = self.art({"HasRotationOnTimeline": True, "TurretMovement": 5, "Projectile": "KingProjectile"})
+        self.assertEqual((tower["turretMovement"], tower["projectile"]), (5, "KingProjectile"))
+
+    def test_a_row_that_does_not_turn_on_its_timeline_carries_no_turret_movement(self):
+        tower = self.art({"TurretMovement": 5})
+        self.assertNotIn("turretMovement", tower)
+        self.assertNotIn("projectile", tower)
+
+    def test_a_blank_turret_movement_is_none(self):
+        self.assertEqual(self.art({"HasRotationOnTimeline": True})["turretMovement"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

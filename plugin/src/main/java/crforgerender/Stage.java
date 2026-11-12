@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
@@ -17,8 +19,17 @@ import org.crforge.presentation.TickFrame;
  */
 final class Stage {
 
-  /** A tower's pose beyond its clip: the turret's frame and the ruler in its slot. */
-  record KingPose(int turretFrame, boolean turretMirrored, String rulerSc, String rulerExport) {}
+  /**
+   * A tower's pose beyond its clip: the turret's frame and mirror, how far a shot has pushed it across
+   * and down its parent clip, in that clip's units, and the ruler in its slot.
+   */
+  record KingPose(
+      int turretFrame,
+      boolean turretMirrored,
+      float turretPushX,
+      float turretPushY,
+      String rulerSc,
+      String rulerExport) {}
 
   /** A clip-unit scale that the painter's camera shows at one art unit to a clip unit. */
   private static final float SCALE = Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
@@ -87,6 +98,21 @@ final class Stage {
 
   private final Map<Integer, int[]> aims = new TreeMap<>();
 
+  /** The tick each tower whose turret is posed was first told. */
+  private final Map<Integer, Integer> seenAtTick = new TreeMap<>();
+
+  /** The tick each such tower last fired: a projectile of its row first told on its side. */
+  private final Map<Integer, Integer> shotAtTick = new TreeMap<>();
+
+  /** The projectiles the last tick told, by id. */
+  private final Set<Integer> projectiles = new TreeSet<>();
+
+  /** Whether no tick has been told yet: then nothing has just been fired. */
+  private boolean first = true;
+
+  /** The tick last told. */
+  private int tick;
+
   private final List<Known> ruins = new ArrayList<>();
 
   private int bottomSide;
@@ -120,6 +146,8 @@ final class Stage {
   /** Takes a tick: which towers stand, and what those standing do. */
   void tick(TickFrame frame, int viewBottomSide) {
     bottomSide = viewBottomSide;
+    tick = frame.tick();
+    shots(frame);
     Map<Integer, Known> now = new TreeMap<>();
     int[] princessTowers = new int[2];
     for (EntityFrame entity : frame.entities()) {
@@ -162,6 +190,42 @@ final class Stage {
         }
       }
     }
+  }
+
+  /**
+   * Which towers fired on this tick. The client starts a turret's push as the attack's fire routine
+   * hands its new projectile to the graphics; the API does not say who fired, so a projectile of a
+   * tower's row first told on its side is that tower's (the side's only King for KingProjectile). At
+   * the first tick told nothing has just been fired, as a step back's first tick may be far in.
+   */
+  private void shots(TickFrame frame) {
+    Set<Integer> now = new TreeSet<>();
+    for (EntityFrame entity : frame.entities()) {
+      Arena.Tower row = row(entity);
+      if (row != null && row.turretMovement() >= 0 && entity.hitPoints() > 0) {
+        seenAtTick.putIfAbsent(entity.id(), frame.tick());
+      }
+      if (entity.kind() != EntityKind.PROJECTILE) {
+        continue;
+      }
+      now.add(entity.id());
+      if (first || projectiles.contains(entity.id())) {
+        continue;
+      }
+      for (EntityFrame tower : frame.entities()) {
+        Arena.Tower towerRow = row(tower);
+        if (towerRow != null
+            && towerRow.turretMovement() >= 0
+            && tower.side() == entity.side()
+            && tower.hitPoints() > 0
+            && entity.name().equals(towerRow.projectile())) {
+          shotAtTick.put(tower.id(), frame.tick());
+        }
+      }
+    }
+    projectiles.clear();
+    projectiles.addAll(now);
+    first = false;
   }
 
   /**
@@ -347,17 +411,26 @@ final class Stage {
     }
     int frames = art.clips.get(clip.children()[slot]).frameCount();
     int[] aim = aims.get(entity.id());
-    int frame;
-    boolean mirrored = false;
-    if (aim == null) {
-      // Asleep, or awake with nothing yet to look at: towards the other side.
-      frame = blue ? 0 : frames - 1;
-    } else {
-      int full = Facing.bucket(Facing.angle(aim[0], aim[1], view), frames);
-      mirrored = full >= frames;
-      frame = mirrored ? 2 * frames - 1 - full : full;
+    // Asleep, or awake with nothing yet to look at: towards the other side, up or down the screen.
+    int angle = aim == null ? (blue ? 0 : 180) : Turret.angle(aim[0], aim[1], view);
+    float push = 0;
+    if (row.turretMovement() >= 0) {
+      // The client's timer starts at 100 s with the graphics, and from 0 at each shot.
+      Integer shot = shotAtTick.get(entity.id());
+      Integer seen = seenAtTick.get(entity.id());
+      float seconds =
+          shot != null
+              ? (tick - shot) * ClipClock.TICK_MS / 1000f
+              : Turret.START_SECONDS + (seen == null ? 0 : (tick - seen) * ClipClock.TICK_MS / 1000f);
+      push = Turret.push(row.turretMovement(), seconds);
     }
-    return new KingPose(frame, mirrored, row.ruler().sc(), blue ? row.ruler().blue() : row.ruler().red());
+    return new KingPose(
+        Turret.frame(angle, frames),
+        Turret.mirrored(angle, frames),
+        Turret.pushX(angle, push),
+        Turret.pushY(angle, push),
+        row.ruler().sc(),
+        blue ? row.ruler().blue() : row.ruler().red());
   }
 
   /**
