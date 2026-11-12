@@ -165,9 +165,9 @@ Findings: [`../findings/3d-more-actors.md`](../findings/3d-more-actors.md). Buil
 - source:
     - code: in `FUN_00940d44`'s attacking branch with the row's `ResetHitTimerWhenNoTarget` (`+0x83c`) false: when the graphic's shown step (`+0x4cc`) differs from the index, and the interpolated and current timers are in the same cycle, it times the index's slot's clip with `FUN_0094a9cc` (W-05's attack frame rule) on `timer - cycles * HitSpeed`, with its first-attack flag clear; a frame above 0 makes the index the shown step and adds the cycles to an offset (`+0xa90`); otherwise the shown step's slot is taken (1 to 6, 2 to 7, 3 to 8, else 2). With `ResetHitTimerWhenNoTarget` set, another switch runs, which also lets the step before's clip give way once it has reached its last frame (read in outline only; not drawn)
     - code: `FUN_00940d44`'s attacking setup resets the shown step to the index, and subtracts the offset from the timer, only when `AttackSequenceMode` is not 0 (`FUN_00ee0be8`); for these rows it is `None`, 0, so the shown step is never reset. Where the graphic's `+0x4cc` is first set was not read: it is taken to start at 0 (Believed)
-    - code: `FUN_0094a9cc` adds a start-delay term (`param_8`) to the timer it is given; the plugin's attack frames do not (`attack-timer`, #93)
+    - code: `FUN_0094a9cc` adds a start-delay term (`param_8`) to the timer it is given; the plugin's attack frames do not (`attack-timer`)
 - method: as `actor3d-118`.
-- confidence: Known (code) for the 2D rule, approximated for 16.635; for 3D, as `actor3d-118`. The timer is the plugin's derived one, not the battle's (#93); between ticks the client interpolates, and the plugin draws ticks.
+- confidence: Known (code) for the 2D rule, approximated for 16.635; for 3D, as `actor3d-118`. The timer is the battle's, told on the frame (`w22-attack-timer`); between ticks the client interpolates, and the plugin draws ticks.
 
 ### actor3d-120: the attack-sequence forms' bake
 - decision: bake `Giant_EV1`, `BerserkerHero`, `BerserkerHero_BearForm` and `BowlerHero`, writing the row's `AttackSequence` as `row.attackSequence` only for a row the rule of `actor3d-118` applies to. Every step's state must be a baked `AnimClip` state with an `action_frame`, or the actor is refused.

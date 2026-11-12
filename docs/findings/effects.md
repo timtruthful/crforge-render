@@ -39,7 +39,7 @@ Two corrections to earlier tickets:
 | `TrailEffect` | A projectile's first tick, until it leaves | Derived |
 | `HitEffect`, projectile `DeathEffect` | A projectile leaves: at its last aim | Derived. A removal with no impact looks the same |
 | `ScaledEffect`, `LoopingEffect`, `OneShotEffect` | An area effect's first tick, until it leaves. Its emitters are played here, and its `SWF` parts stay with the roster | Derived; `Looping` Believed |
-| `AttackStartEffect` | The attack rule enters its wind-up, each cycle. On an attack's first tick, a timer already in the stretch enters it, as no tick of the attack came before | W-05's rule, on the derived timer. The repeat latch is not traced |
+| `AttackStartEffect` | The attack rule enters its wind-up, each cycle: the timer is in the stretch and was not on the tick before, or was in another cycle's. On a unit's first tick told, a timer already in the stretch enters it, as no tick came before | W-05's rule, on the battle's attack timer told on the frame (`attack-timer`), followed on every tick whatever the state. The repeat latch is not traced |
 | `MoveEffect` | The run clip passes `action_frame1` or `action_frame2` | W-05's rule, on the derived clip phase |
 | `ContinuousEffect` | A unit's first tick out of deploying, until it leaves, attached to it | Believed (W-05) for the lifetime. Attached: Known (code) for the spawn's arguments, Believed for the flag's meaning |
 | `DamageEffect` | A strike the API tells, at the victim. `DamageEffectSpecial` for a special hit where the row has one, as the client's accessor falls back | Known (sim) for the moment; the position is Believed, as above |
@@ -50,7 +50,7 @@ Two corrections to earlier tickets:
 | A buff's effects | Its row in an entity's statuses appearing and going: below | Known (code) |
 | A buff's `HitEffect`, `RemoveEffect` | A hit derived from an instance's time told; an instance told last tick and not now: "A buff's moments" below | Known (code) for the rules; the moments are derived |
 
-An effect fired on tick T shows from T's scene. A battle's first tick told may be far into the battle, after a step back, so nothing that comes from something appearing fires on it: no `SpawnEffect`, no `ProjectileEffect` and no buff's one-off `Effect`. Deaths and strikes cannot fire on it either, since the API's first frame carries none. What lasts starts from its start. Clip-driven moments are not held back: a footstep needs a previous tick's pose, so none fires, but `AttackStartEffect` fires if a unit's derived attack timer is in the wind-up stretch on that tick, as on any attack's first tick.
+An effect fired on tick T shows from T's scene. A battle's first tick told may be far into the battle, after a step back, so nothing that comes from something appearing fires on it: no `SpawnEffect`, no `ProjectileEffect` and no buff's one-off `Effect`. Deaths and strikes cannot fire on it either, since the API's first frame carries none. What lasts starts from its start. Clip-driven moments are not held back: a footstep needs a previous tick's pose, so none fires, but `AttackStartEffect` fires if a unit's attack timer is in the wind-up stretch on that tick, as no tick came before.
 
 ## Status effects
 

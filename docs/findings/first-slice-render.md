@@ -30,7 +30,7 @@ Not run: a GPU driver, any speed but 1x in a window, step back, restart, any oth
 
 ## What the slice taught
 
-**The derived attack timer is right for a fresh attack, and the sim's own code says why (Known).** The timer has to count the tick the state flips: `AttackTimerAdvance` credits `LoadTime` and adds a step in that same advance. Without it the clip ran 2 frames late on every arrow.
+**The attack timer the plugin first derived was right for a fresh attack, and the sim's own code says why (Known).** The timer has to count the tick the state flips: `AttackTimerAdvance` credits `LoadTime` and adds a step in that same advance. Without it the clip ran 2 frames late on every arrow.
 
 **The art decides which way the facing rule runs (Believed).** W-05's table does not say which half is unmirrored on screen. The Archer's art faces right, so the angle runs clockwise. A first version with the opposite sense showed units aiming away from their target, and only looking at a frame caught it. Automated checks would have passed it.
 

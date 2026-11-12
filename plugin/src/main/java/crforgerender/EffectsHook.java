@@ -52,6 +52,12 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
   /** The paint layer a deploy timer takes: with the bars (docs/parity/README.md, deploy-timer). */
   static final String TIMER_LAYER = "DeployTimer";
 
+  /** Each attacking unit's attack timer on the last tick, for the wind-up's crossing. */
+  private final Map<Integer, Integer> attackTimers = new HashMap<>();
+
+  /** The attack timers of the tick being taken. */
+  private final Map<Integer, Integer> nowAttackTimers = new HashMap<>();
+
   EffectsHook(EffectTable table, Roster roster, ArtLibrary library, Scene.Units units) {
     this(table, roster, library, units, null);
   }
@@ -97,6 +103,11 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
           || !row.columns().containsKey("MoveEffect") && !row.columns().containsKey("AttackStartEffect")) {
         continue;
       }
+      if (AttackTime.told(entity)) {
+        // The battle's timer, followed on every tick: a retarget it keeps the timer through is no
+        // new attack.
+        nowAttackTimers.put(entity.id(), entity.attack().timerMs());
+      }
       Scene.Sprite pose = units.pose(entity, frame.tick());
       if (pose == null) {
         continue;
@@ -106,6 +117,9 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
     }
     poses.clear();
     poses.putAll(nowPoses);
+    attackTimers.clear();
+    attackTimers.putAll(nowAttackTimers);
+    nowAttackTimers.clear();
   }
 
   /** Takes a change of view with no tick told, after the units have. */
@@ -150,25 +164,29 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
   }
 
   /**
-   * The wind-up fires as the attack rule enters its stretch (W-05), and on an attack's first tick if
-   * its timer is already in it, as no tick of the attack came before. Strikes are the battle's.
+   * The wind-up fires as the attack rule enters its stretch (W-05) from the tick before. The timer
+   * is the battle's ({@link AttackTime}), followed on every tick whatever the state, so the stretch
+   * follows a retarget and a speed buff; on a unit's first tick told, or a derived timer's first
+   * tick attacking, it fires if the timer is already in it, as no tick came before. Strikes are the
+   * battle's.
    */
   private void attack(EntityFrame entity, Scene.Sprite pose, ScArt.Clip clip) {
     Roster.Row row = roster.row(entity.name());
     int label = clip.label("action_frame");
     label = label >= 0 ? label : clip.label("action_frame1");
-    if (row == null || row.hitSpeedMs() <= 0 || label <= 0) {
+    if (row == null || label <= 0) {
       return;
     }
-    int period = row.hitSpeedMs();
     int inState = pose.timeMs() / ClipClock.TICK_MS;
-    int timer = Scene.Units.attackTimerMs(row.loadTimeMs(), inState);
-    int window = Math.min(period, clip.durationMs());
+    AttackTime attack = AttackTime.of(entity, row.loadTimeMs(), row.hitSpeedMs(), inState);
+    if (attack.periodMs() <= 0) {
+      return;
+    }
+    nowAttackTimers.put(entity.id(), attack.timerMs());
+    int window = Math.min(attack.periodMs(), clip.durationMs());
     int lead = Math.max(1, window * label / clip.frameCount());
-    int start = period - lead;
-    int was = timer - ClipClock.TICK_MS;
-    if (timer % period >= start
-        && (inState == 0 || was % period < start || was / period < timer / period)) {
+    int was = inState == 0 && !AttackTime.told(entity) ? -1 : attackTimers.getOrDefault(entity.id(), -1);
+    if (attack.windsUp(was, lead)) {
       effects.fire("AttackStartEffect", entity);
     }
   }

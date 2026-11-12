@@ -57,6 +57,6 @@ class ClipClockTest {
   @DisplayName("a fresh attack's derived timer reaches the period on the tick the battle fires")
   void derivedTimerMeetsTheShot() {
     // Measured on the committed trace: an Archer's arrow is told 9 ticks after ATTACKING is.
-    assertThat(Scene.Units.attackTimerMs(400, 9)).isEqualTo(900);
+    assertThat(AttackTime.derived(400, 900, 9).timerMs()).isEqualTo(900);
   }
 }

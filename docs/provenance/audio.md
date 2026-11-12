@@ -58,7 +58,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - version: rule **16.402.20**; data 16.635.3
 - method: bake; `CueRulesTest` holds W-05's values for Archer, Pekka and Musketeer.
 - confidence: Known for the rule on 16.402.20; Believed for 16.635 and for once a cycle.
-- notes: the API tells no attack timer, so the wind-up inherits `attack-timer`. The first tick told, at a battle's start or after a step back, is what is already there: it sounds no deploy and no wind-up.
+- notes: the wind-up reads the battle's attack timer and hit speed the frame tells (`attack-timer`, `w22-attack-timer`), followed on every tick whatever the state, so a retarget it keeps the timer through sounds no new wind-up and a speed buff moves it. A frame built without attack timing derives the timer as the visual rule does. The first tick told, at a battle's start or after a step back, is what is already there: it sounds no deploy and no wind-up.
 
 ### audio-006: An effect's components start at `Time`
 - decision: a sound in a component at `Time` ms fires on the first tick at or past it, nested times adding, negatives at once.

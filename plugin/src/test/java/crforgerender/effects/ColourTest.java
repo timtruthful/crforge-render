@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
@@ -336,6 +337,30 @@ class ColourTest {
         unit(1, EntityKind.BUILDING, 0, "Inferno", 1000, 1000, EntityState.STANDING, List.of(), false, false, 0, 0);
     effects.tick(tick(56, idle, victim), 0);
     assertThat(clips(effects)).isEmpty();
+  }
+
+  /** An attacking Inferno as the battle tells it, with its attack timer. */
+  private static EntityFrame inferno(int timerMs) {
+    return new EntityFrame(
+        1, EntityKind.BUILDING, 0, "Inferno", 1000, 1000, 500, 100, 100, 0, 0, false, false, EntityState.ATTACKING,
+        false, false, true, 1000, 5000, 0, 1, 0, 0, 0, List.of(), false, 1, new AttackFrame(timerMs, 0, 0, 400, 1200, 0));
+  }
+
+  @Test
+  void an_inferno_s_beam_steps_by_the_attack_timer_the_battle_tells_not_by_the_ticks_it_has_attacked() {
+    Effects effects = effects();
+    EntityFrame victim = troop(2, 1, "Knight", 1000, 5000);
+    effects.tick(tick(0, inferno(1250), victim), 0);
+    effects.tick(events(1, List.of(), List.of(new StrikeFrame(1, 2, false)), inferno(1300), victim), 0);
+    assertThat(clips(effects)).containsExactly("b1");
+    // Slowed, the battle's timer is still short of 2000 ms on tick 20, where 50 ms a tick would
+    // have opened stage 2 on tick 15.
+    for (int t = 2; t <= 20; t++) {
+      effects.tick(tick(t, inferno(1300 + 25 * (t - 1)), victim), 0);
+    }
+    assertThat(clips(effects)).containsExactly("b1");
+    effects.tick(tick(21, inferno(2000), victim), 0);
+    assertThat(clips(effects)).containsExactly("b2");
   }
 
   @Test

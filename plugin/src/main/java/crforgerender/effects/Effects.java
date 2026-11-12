@@ -472,8 +472,8 @@ public final class Effects {
   }
 
   /**
-   * The tick a unit was first told attacking, kept while it goes on attacking: the derived attack timer
-   * the inferno's stages read (docs/parity/README.md, attack-timer).
+   * The tick a unit was first told attacking, kept while it goes on attacking: whether the inferno's
+   * beam holds, and its attack timer derived for a frame that tells none ({@link #attackTimerMs}).
    */
   private void attacking(EntityFrame entity) {
     if (entity.state() == EntityState.ATTACKING) {
@@ -502,8 +502,7 @@ public final class Effects {
         each.remove();
         continue;
       }
-      int timer = row.number("LoadTime") + (tick - attackingSince.get(attacker.id()) + 1) * TICK_MS;
-      int stage = stage(row, timer);
+      int stage = stage(row, attackTimerMs(attacker, row));
       if (stage != beam.stage) {
         if (beam.run != null) {
           beam.run.stop();
@@ -517,6 +516,19 @@ public final class Effects {
         }
       }
     }
+  }
+
+  /**
+   * An attacker's attack timer: the battle's own, told on its frame, so a retarget and a speed buff
+   * move it as the battle does; else, for a frame built without attack timing, derived from the tick
+   * it began attacking with the load time credited, as {@code crforgerender.AttackTime#derived}
+   * (docs/parity/README.md, attack-timer).
+   */
+  private int attackTimerMs(EntityFrame attacker, Row row) {
+    if (attacker.attack().hitSpeedMs() > 0) {
+      return attacker.attack().timerMs();
+    }
+    return row.number("LoadTime") + (tick - attackingSince.get(attacker.id()) + 1) * TICK_MS;
   }
 
   /**

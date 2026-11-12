@@ -148,23 +148,28 @@ class Actor3dTest {
     assertThat(Actors3d.state(actor(), giantling(1, 0, EntityState.DEPLOYING, true, 0, 1))).isEqualTo("Idle");
   }
 
+  /** The attack time of a frame that tells none, derived from the ticks in state. */
+  private static AttackTime derived(Actor3d actor, int ticksInState) {
+    return AttackTime.derived(actor.loadTimeMs, actor.hitSpeedMs, ticksInState);
+  }
+
   @Test
   void aLoopingStateWrapsAtItsLastKeysTime() {
     Actor3d actor = actor();
     Actor3d.State walk = actor.states.get("Walk");
     // 1.5 frames a tick at 30 fps, over 4 frames' length.
-    assertThat(Actors3d.frame(actor, walk, "run1", 0)).isZero();
-    assertThat(Actors3d.frame(actor, walk, "run1", 1)).isEqualTo(1);
-    assertThat(Actors3d.frame(actor, walk, "run1", 2)).isEqualTo(3);
-    assertThat(Actors3d.frame(actor, walk, "run1", 3)).isZero();
+    assertThat(Actors3d.frame(actor, walk, "run1", 0, derived(actor, 0))).isZero();
+    assertThat(Actors3d.frame(actor, walk, "run1", 1, derived(actor, 1))).isEqualTo(1);
+    assertThat(Actors3d.frame(actor, walk, "run1", 2, derived(actor, 2))).isEqualTo(3);
+    assertThat(Actors3d.frame(actor, walk, "run1", 3, derived(actor, 3))).isZero();
   }
 
   @Test
   void aStateWithNoLoopPlaysOnceAndHolds() {
     Actor3d actor = actor();
     Actor3d.State idle = actor.states.get("Idle");
-    assertThat(Actors3d.frame(actor, idle, "idle1", 1)).isEqualTo(1);
-    assertThat(Actors3d.frame(actor, idle, "idle1", 40)).isEqualTo(2);
+    assertThat(Actors3d.frame(actor, idle, "idle1", 1, derived(actor, 1))).isEqualTo(1);
+    assertThat(Actors3d.frame(actor, idle, "idle1", 40, derived(actor, 40))).isEqualTo(2);
   }
 
   @Test
@@ -172,8 +177,20 @@ class Actor3dTest {
     Actor3d actor = actor();
     Actor3d.State attack = actor.states.get("Attack");
     // The timer starts at the load time and counts a tick in the tick it starts: 900 + 16 * 50 = 1700.
-    assertThat(Actors3d.frame(actor, attack, "attack1", 15)).isEqualTo(13);
-    assertThat(Actors3d.frame(actor, attack, "attack1", 0)).isZero();
+    assertThat(Actors3d.frame(actor, attack, "attack1", 15, derived(actor, 15))).isEqualTo(13);
+    assertThat(Actors3d.frame(actor, attack, "attack1", 0, derived(actor, 0))).isZero();
+  }
+
+  @Test
+  void anAttackFollowsTheToldTimerNotTheTicksInState() {
+    Actor3d actor = actor();
+    Actor3d.State attack = actor.states.get("Attack");
+    // The battle's timer at the hit, told on the attack's first tick (kept through a retarget):
+    // the action frame shows now, where the derived timer would show the rest frame.
+    assertThat(Actors3d.frame(actor, attack, "attack1", 0, new AttackTime(1700, actor.hitSpeedMs)))
+        .isEqualTo(13);
+    assertThat(Actors3d.frame(actor, attack, "attack1", 15, new AttackTime(900, actor.hitSpeedMs)))
+        .isZero();
   }
 
   @Test
@@ -431,9 +448,19 @@ class Actor3dTest {
 
   /** A Giantling whose battle is at a step of its attack sequence. */
   private static EntityFrame giantling(int id, EntityState state, int step) {
+    return giantling(id, state, step, 0);
+  }
+
+  /** A Giantling as the battle tells it, with its attack timer. */
+  private static EntityFrame giantling(int id, EntityState state, int step, int timerMs) {
     return new EntityFrame(
         id, EntityKind.TROOP, 0, "Giantling", 3000, 9000, 750, 50, 100, 0, 0, true, false, state, false, false,
-        false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3, new AttackFrame(0, 0, 0, 1700, 900, step));
+        false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3, new AttackFrame(timerMs, 0, 0, 1700, 900, step));
+  }
+
+  /** The battle's timer on a tick of an attack begun on tick 100: the load credited and a step a tick. */
+  private static int timerFrom100(int tick) {
+    return 900 + (tick - 99) * 50;
   }
 
   @Test
@@ -468,16 +495,16 @@ class Actor3dTest {
     // Attack2's lead is min(1700, 1066) * 7 / 32 = 233 ms, from 1467: its frame is still 0 at a timer
     // of 900 + 12 * 50 = 1500 and 2 at 1550, 12 ticks into the attack. Attack's lead, 433 ms, began
     // at 1267, so the step before has been winding up since.
-    assertThat(Actors3d.switchesStep(actor, 1, "attack1", 11)).isFalse();
-    assertThat(Actors3d.switchesStep(actor, 1, "attack1", 12)).isTrue();
+    assertThat(Actors3d.switchesStep(actor, 1, "attack1", derived(actor, 11))).isFalse();
+    assertThat(Actors3d.switchesStep(actor, 1, "attack1", derived(actor, 12))).isTrue();
     Actors3d actors = new Actors3d(Map.of("Giantling", actor));
     for (int tick = 100; tick <= 112; tick++) {
-      EntityFrame attacking = giantling(7, EntityState.ATTACKING, 1);
+      EntityFrame attacking = giantling(7, EntityState.ATTACKING, 1, timerFrom100(tick));
       actors.tick(tick(tick, attacking));
       Scene.Actor shown = actors.scene(attacking, tick, 0, 0, 0);
       if (tick < 112) {
         assertThat(shown.state()).isEqualTo("Attack");
-        assertThat(shown.frame()).isEqualTo(Actors3d.frame(actor, actor.states.get("Attack"), "attack1", tick - 100));
+        assertThat(shown.frame()).isEqualTo(Actors3d.frame(actor, actor.states.get("Attack"), "attack1", tick - 100, derived(actor, tick - 100)));
       } else {
         assertThat(shown.state()).isEqualTo("Attack2");
         assertThat(shown.frame()).isEqualTo(2);
@@ -489,7 +516,7 @@ class Actor3dTest {
   void theStepShownStaysThroughOtherStatesAndAStepNotInTheSequence() {
     Actors3d actors = new Actors3d(Map.of("Giantling", sequenceActor()));
     for (int tick = 100; tick <= 120; tick++) {
-      actors.tick(tick(tick, giantling(7, EntityState.ATTACKING, 1)));
+      actors.tick(tick(tick, giantling(7, EntityState.ATTACKING, 1, timerFrom100(tick))));
     }
     // Walking does not move it; nor does a step past the sequence or none.
     EntityFrame walking = giantling(7, EntityState.MOVING, 0);

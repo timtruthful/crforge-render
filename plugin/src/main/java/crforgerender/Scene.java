@@ -749,11 +749,12 @@ final class Scene {
       int clock = token.startsWith("run") ? inState + unit.runPhaseTicks : inState;
       int frame;
       boolean scheduled = true;
-      if (token.startsWith("attack") && row.hitSpeedMs() > 0 && label > 0) {
+      AttackTime attack = AttackTime.of(entity, row.loadTimeMs(), row.hitSpeedMs(), inState);
+      if (token.startsWith("attack") && attack.periodMs() > 0 && label > 0) {
         frame =
             ClipClock.attackFrame(
-                attackTimerMs(row.loadTimeMs(), inState),
-                row.hitSpeedMs(),
+                attack.timerMs(),
+                attack.periodMs(),
                 clip.durationMs(),
                 clip.frameCount(),
                 label);
@@ -860,18 +861,6 @@ final class Scene {
         case CASTING, ABILITY_FOLLOW_UP -> "ability1";
         default -> IDLE;
       };
-    }
-
-    /**
-     * The attack timer of a unit attacking, derived, as the API does not tell it yet: the battle
-     * credits the load time and advances the timer in the tick the attack starts (crforge {@code
-     * core/.../pathfinding/target/AttackTimerAdvance.java} @
-     * a6bf6f4f4a54212dc10ed70ee4b3fa0b00c8085c). It holds for a unit that starts attacking afresh;
-     * a retarget keeps or rebases the battle's timer, which this cannot see
-     * (docs/parity/README.md, attack-timer).
-     */
-    static int attackTimerMs(int loadTimeMs, int ticksInState) {
-      return loadTimeMs + (ticksInState + 1) * ClipClock.TICK_MS;
     }
   }
 

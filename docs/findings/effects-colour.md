@@ -77,7 +77,7 @@ The plugin does the same on its straight-down screen, the distance in game units
 |---|---|---|
 | `TargetedHitEffect` (Tesla and its evolution, Electro Wizard, Zappies, Battle Ram), `TargetedHitEffectSpecial` | Each strike the API tells, from the attacker to the victim, placed at the attacker | Its name, and the beam's source and target. For the Battle Ram, whose effect is not a beam, the place is a guess |
 | `AttackStartEffect` (the Tesla's is `Tesla_beam`) | As it fires, turned to the unit the attacker targets: the entity of the other side told at the attacker's target, or the place | The client's wind-up spawn was not read for a target |
-| `TargettedDamageEffect1` to `3` (Inferno Tower, Inferno Dragon and its evolution, Mighty Miner) | From the first strike on a victim until the attacker stops attacking, either leaves, or it strikes another. The stage is the battle's window walk on the derived attack timer: stage 2 once the timer passes `VariableDamageTime1`, 3 once it passes that plus `VariableDamageTime2` | crforge's `AttackSequence.windowAt`; the timer is the one `attack-timer` derives |
+| `TargettedDamageEffect1` to `3` (Inferno Tower, Inferno Dragon and its evolution, Mighty Miner) | From the first strike on a victim until the attacker stops attacking, either leaves, or it strikes another. The stage is the battle's window walk on the battle's attack timer, told on the frame: stage 2 once the timer passes `VariableDamageTime1`, 3 once it passes that plus `VariableDamageTime2` | crforge's `AttackSequence.windowAt`; the timer is the one the frame tells (`attack-timer`) |
 
 ## What was run
 
