@@ -279,6 +279,7 @@
 1312 SOUND ProjectileEffect:KingTower 5000000 0 card_tower_kingtower/card_tower_kingtower_attack once | 0 53760 samples/card_tower_kingtower/3.wav -13.5000 -0.0400
 1312 SOUND MoveEffect:Balloon 5000014 1 card_epic_balloon/card_epic_balloon_steps once | 0 120616 samples/card_epic_balloon/4.wav -13.0000 -0.0200
 1313 SOUND ProjectileEffect:PrincessTower 5000002 0 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
+1313 SOUND SpawnEffect:BalloonBomb 5000017 1 card_epic_giant_skeleton/card_epic_giant_skeleton_bomb_deploy once | 0 46803 samples/card_epic_giant_skeleton/5.wav -10.0000 0.0000 | 4800 144000 samples/card_epic_giant_skeleton/6.wav -7.0000 0.0000
 1313 SOUND DeathEffect:Balloon 5000014 1 card_epic_balloon/card_epic_balloon_die once | 0 99527 samples/card_epic_balloon/8.wav -14.0000 0.0000
 1317 SOUND DamageEffect:HogRider 5000000 1 card_rare_hog_rider/card_rare_hog_rider_hit once | 0 42384 samples/card_rare_hog_rider/3.wav -13.0000 0.0000
 1327 SOUND ProjectileImpact:TowerPrincessProjectile 4000062 0 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -19.5000 -0.0600

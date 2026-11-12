@@ -89,6 +89,14 @@ BUFF_ONCE = "Effect"
 BUFF_LASTING = ("PreContinuousEffect", "ContinuousEffect", "TopEffect")
 # A buff's replacement for its holder's `DeathEffect` (audio-020).
 DEATH_OVERRIDE = "DeathEffectOverride"
+# A buff's columns the 16.402.20 logic buff plays once (audio-028): `HitEffect` on each hit of its
+# damage over time, `RemoveEffect` as an instance is removed. Baked as `BUFF.<column>`. A row whose
+# `HitEffect` has a sound also gets a `hit` line with the numbers that time its hits.
+BUFF_LOGIC = ("HitEffect", "RemoveEffect")
+BUFF_HIT_NUMBERS = ("HitFrequency", "DamagePerSecond", "CrownTowerDamagePerHit", "HitTickFromSource")
+# A row file's overlays: an `EXT` row names its `Base` as `<kind>.<row>`, and its columns replace
+# that row's. Only overlays of buff rows are read (audio-028); the others are a gap.
+EXT_KIND = "EXT"
 # A projectile row's one moment, as it leaves: its `DeathEffect` when it has one and sets
 # `ProjectileRange` (a flying body), else its `HitEffect` (docs/provenance/audio.md, audio-012).
 PROJECTILE_KIND = "PROJECTILE"
@@ -357,10 +365,17 @@ class Sounds:
             return None
         parts = []
         for instrument, start, length in placed:
+            if bank.instruments[instrument]["type"] == "CMDI":
+                # A command instrument plays no sample: it acts on another event, by a command word
+                # not read (audio-028). The event's sampled parts still play; the command is a gap.
+                self.gaps.append((key, "a command instrument, left out: its command is not read"))
+                continue
             choices = self._choices(bank, instrument, key)
             if choices is None:
                 return None
             parts.append({"start": start, "length": length, "choices": choices})
+        if not parts:
+            return None
         return {"path": self.names[guids[0]], "loops": bank.timelines[timeline]["loops"], "parts": parts}
 
     def _choices(self, bank, instrument, key):
@@ -457,6 +472,35 @@ def row_value(rows, kind, name, column, depth=0):
     if isinstance(base, str):
         return row_value(rows, kind, base, column, depth + 1)
     return None
+
+
+def buff_overlays(rows):
+    """Each `EXT` row over a buff row, read as a buff of its own name whose `Base` is that row.
+
+    A `Base` of `EXT.<row>` is followed to the overlay it names; one that ends at a buff row is a
+    buff too. The names are the ones the battle tells (the Vines snares' sizes).
+    """
+    def target(name, depth=0):
+        base = rows.get((EXT_KIND, name), {}).get("Base")
+        if not isinstance(base, str) or "." not in base or depth > 8:
+            return None
+        kind, parent = base.split(".", 1)
+        if kind == BUFF_KIND:
+            return parent
+        if kind == EXT_KIND and target(parent, depth + 1) is not None:
+            return parent
+        return None
+
+    for (kind, name) in sorted(rows):
+        if kind != EXT_KIND:
+            continue
+        parent = target(name)
+        if parent is None:
+            continue
+        row = dict(rows.get((BUFF_KIND, name), {}))
+        row.update(rows[(kind, name)])
+        row["Base"] = parent
+        rows[(BUFF_KIND, name)] = row
 
 
 def read_globals(text):
@@ -739,6 +783,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
     for name in sorted(apk.namelist()):
         if name.startswith("assets/csv_logic/") and name.endswith(".toml"):
             read_rows(unpack(apk.read(name)).decode("utf-8"), rows)
+    buff_overlays(rows)
 
     sounds = Sounds(read_asset)
     keys, moments, row_lines, gaps = walk_rows(rows, effects, read_asset)
@@ -788,7 +833,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
                 )
     shutil.rmtree(bank_dir, ignore_errors=True)
 
-    moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t")) or m.split("\t")[5] in plans]
+    moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t", "hit\t")) or m.split("\t")[5] in plans]
     for m in moments:
         fields = m.split("\t")
         if fields[0] == "moment" and fields[5] not in plans:
@@ -917,7 +962,7 @@ def walk_rows(rows, effects, read_asset):
 
 
 def walk_buff(rows, effects, name, keys, moments, gaps):
-    """A buff's sounds: `Effect` once, the lasting columns held, and a death override's."""
+    """A buff's sounds: `Effect` once, the lasting columns held, a death override's, and its hits' and removal's."""
     once = row_value(rows, BUFF_KIND, name, BUFF_ONCE)
     if isinstance(once, str) and once:
         found = moment_effects(effects, name, BUFF_KIND + "." + BUFF_ONCE, once, gaps)
@@ -940,6 +985,15 @@ def walk_buff(rows, effects, name, keys, moments, gaps):
         # Listed even when silent: the override replaces the holder's death sound with its own.
         moments.append("override\t%s" % name)
         found = moment_effects(effects, name, BUFF_KIND + "." + DEATH_OVERRIDE, override, gaps)
+        add_moments(effects, name, found, keys, moments, gaps)
+    for column in BUFF_LOGIC:
+        effect = row_value(rows, BUFF_KIND, name, column)
+        if not isinstance(effect, str) or not effect:
+            continue
+        if column == "HitEffect" and has_sound(effects, effect):
+            numbers = [row_value(rows, BUFF_KIND, name, n) for n in BUFF_HIT_NUMBERS]
+            moments.append("hit\t%s\t" % name + "\t".join(str(n if isinstance(n, int) else 0) for n in numbers))
+        found = moment_effects(effects, name, BUFF_KIND + "." + column, effect, gaps)
         add_moments(effects, name, found, keys, moments, gaps)
 
 

@@ -1,5 +1,6 @@
 package crforgerender.audio;
 
+import crforgerender.audio.AudioManifest.BuffHit;
 import crforgerender.audio.AudioManifest.Choice;
 import crforgerender.audio.AudioManifest.Event;
 import crforgerender.audio.AudioManifest.MomentSound;
@@ -8,8 +9,10 @@ import crforgerender.audio.AudioManifest.Row;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
@@ -103,6 +106,7 @@ public final class CueRules {
     boolean died;
     List<String> buffs = List.of();
     final Map<String, Integer> buffSince = new HashMap<>();
+    List<StatusFrame> statuses = List.of();
   }
 
   /** Rules over a manifest. */
@@ -146,6 +150,10 @@ public final class CueRules {
       }
     }
     match(frame, cues);
+    Set<Integer> dying = new HashSet<>();
+    for (DeathFrame death : frame.deaths()) {
+      dying.add(death.id());
+    }
     Map<Integer, Track> alive = new HashMap<>();
     for (EntityFrame entity : entities) {
       Track track = tracks.get(entity.id());
@@ -164,6 +172,7 @@ public final class CueRules {
         }
       }
       continuous(frame.tick(), entity, track, cues);
+      buffMoments(frame.tick(), entity, track, dying.contains(entity.id()), cues);
       buffs(frame.tick(), entity, track, cues);
       if (first && told && entity.kind() == EntityKind.PROJECTILE) {
         launch(frame.tick(), entity, entities, cues);
@@ -354,6 +363,79 @@ public final class CueRules {
     }
     track.buffSince.keySet().retainAll(now);
     track.buffs = List.copyOf(now);
+  }
+
+  /**
+   * A buff's logic moments (audio-028), as the effects plugin draws them (`buff-hit-effect`,
+   * `buff-remove-effect`; docs/findings/effects.md, "A buff's moments"), read in 16.402.20's logic
+   * buff: its `HitEffect` on each hit of its damage over time, and its `RemoveEffect` as an instance
+   * is removed, unless the carrier's death is told this tick. The API tells neither: a hit is derived
+   * from an instance's time, and a removal is an instance told last tick and not now, once per
+   * instance. An instance last told with one visit left, gone now, hits as it goes. Neither sounds on
+   * the first tick told.
+   */
+  private void buffMoments(int tick, EntityFrame entity, Track track, boolean dying, List<Cue> cues) {
+    List<StatusFrame> before = track.statuses;
+    track.statuses = entity.statuses();
+    if (!told) {
+      return;
+    }
+    Map<String, Integer> gone = new TreeMap<>();
+    for (StatusFrame status : before) {
+      gone.merge(status.name(), 1, Integer::sum);
+    }
+    for (StatusFrame status : entity.statuses()) {
+      gone.merge(status.name(), -1, Integer::sum);
+      if (hitDue(manifest.buffHit(status.name()), entity.kind(), status, 0)) {
+        sounds(tick, status.name(), "BUFF.HitEffect", entity.side(), entity.id(), cues);
+      }
+    }
+    if (dying) {
+      return;
+    }
+    for (Map.Entry<String, Integer> name : gone.entrySet()) {
+      if (name.getValue() <= 0) {
+        continue;
+      }
+      BuffHit hit = manifest.buffHit(name.getKey());
+      int spent = 0;
+      for (StatusFrame last : before) {
+        if (last.name().equals(name.getKey())
+            && last.remainingMs() > 0
+            && last.remainingMs() <= TICK_MS
+            && hitDue(hit, entity.kind(), last, 1)) {
+          spent++;
+        }
+      }
+      for (int i = 0; i < Math.min(spent, name.getValue()); i++) {
+        sounds(tick, name.getKey(), "BUFF.HitEffect", entity.side(), entity.id(), cues);
+      }
+      for (int i = 0; i < name.getValue(); i++) {
+        sounds(tick, name.getKey(), "BUFF.RemoveEffect", entity.side(), entity.id(), cues);
+      }
+    }
+  }
+
+  /**
+   * Whether a buff instance hits on the visit {@code ahead} visits after the one told, by 16.402.20's
+   * buff tick, the effects plugin's rule: the visits are the instance's whole time less its time
+   * left over 50 ms, and a hit comes each `HitFrequency` over 50 visits, or on the first visit alone
+   * for a negative one, for a row with damage. A row whose hits follow their source, or an instance
+   * that never runs out, is not timed and sounds no hit.
+   */
+  static boolean hitDue(BuffHit hit, EntityKind kind, StatusFrame status, int ahead) {
+    if (hit == null || hit.tickFromSource() != 0 || status.totalMs() < 0) {
+      return false;
+    }
+    boolean damage = hit.damagePerSecond() > 0 || (kind == EntityKind.TOWER && hit.towerDamagePerHit() > 0);
+    int visit = (status.totalMs() - status.remainingMs()) / TICK_MS + ahead;
+    if (!damage || visit < 1 || hit.frequency() == 0) {
+      return false;
+    }
+    if (hit.frequency() < 0) {
+      return visit == 1;
+    }
+    return visit % Math.max(hit.frequency() / TICK_MS, 1) == 0;
   }
 
   private void match(TickFrame frame, List<Cue> cues) {

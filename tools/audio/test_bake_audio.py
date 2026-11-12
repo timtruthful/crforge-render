@@ -114,6 +114,29 @@ class Banks(unittest.TestCase):
         self.assertEqual(len(sounds.gaps), 1)
 
 
+    def test_a_command_instrument_is_left_out_and_the_event_still_plays_its_samples(self):
+        wave = chunk(b"WAV ", guid(21) + struct.pack("<HIII", 12, 0, 4, 0))
+        wait = riff_list(b"WAIT", chunk(b"WAIB", guid(11) + guid(21)), inst(b"\0" * 16, -2.0, 0.0))
+        command = riff_list(b"CMDI", chunk(b"CMDB", guid(12) + b"\0" * 4 + guid(2) + b"\0" * 4), inst(b"\0" * 16, 0.0, 0.0))
+        placed = guid(12) + struct.pack("<II", 0, 9600) + guid(11) + struct.pack("<II", 0, 101042)
+        timeline = riff_list(b"TMLN", chunk(b"TLNB", guid(5) + b"\x01\0\x03\0\x18\0" + placed + b"\0" * 6), riff_list(b"TRNS"))
+        event = riff_list(b"EVNT", chunk(b"EVTB", guid(1) + b"\0" * 16 + guid(5) + b"\0" * 16), riff_list(b"PRPS"))
+        only = riff_list(b"TMLN", chunk(b"TLNB", guid(6) + b"\x01\0\x03\0\x18\0" + guid(12) + struct.pack("<II", 0, 9600) + b"\0" * 6), riff_list(b"TRNS"))
+        lone = riff_list(b"EVNT", chunk(b"EVTB", guid(3) + b"\0" * 16 + guid(6) + b"\0" * 16), riff_list(b"PRPS"))
+        bank = chunk(b"RIFF", b"FEV " + event + lone + timeline + only + command + wait + wave)
+        sounds = bake.Sounds.__new__(bake.Sounds)
+        sounds.names = {guid(1).hex(): "event:/v/end", guid(3).hex(): "event:/v/stop"}
+        sounds.banks = {}
+        sounds.by_leaf = {}
+        sounds.gaps = []
+        sounds.read_asset = lambda name: bank
+        plan = sounds.resolve("v/end")
+        self.assertEqual(plan["parts"], [{"start": 0, "length": 101042, "choices": [(100.0, -2.0, 0.0, 4)]}])
+        self.assertEqual(sounds.gaps, [("v/end", "a command instrument, left out: its command is not read")])
+        # An event of commands alone plays nothing.
+        self.assertIsNone(sounds.resolve("v/stop"))
+
+
 class Tables(unittest.TestCase):
     def test_rows_inherit_and_keep_the_first_value(self):
         rows = {}
@@ -301,6 +324,39 @@ class Tables(unittest.TestCase):
         self.assertEqual([r.split("\t")[1] for r in row_lines], ["Hut"])
         self.assertIn(("moment", "Pre ContinuousEffect", "it follows a PreContinuousEffect, whose end is its art's"), gaps)
         self.assertNotIn("q/hit", keys)
+
+    def test_a_buffs_hit_and_removal_and_its_ext_overlays(self):
+        rows = {}
+        bake.read_rows(
+            '[BUFF.Snare_Base]\nHitEffect = "quiet_hit"\nHitFrequency = 1000\nDamagePerSecond = 60\n'
+            '[BUFF.Sting]\nHitEffect = "hit"\nHitFrequency = 100\nDamagePerSecond = 60\n'
+            '[EXT.Snare_Small]\nBase = "BUFF.Snare_Base"\nRemoveEffect = "end"\n'
+            '[EXT.Snare_Tiny]\nBase = "EXT.Snare_Small"\n'
+            '[EXT.Knight_EV1]\nBase = "CHARACTER.Knight"\nDeathEffect = "end"\n',
+            rows,
+        )
+        bake.buff_overlays(rows)
+        self.assertEqual(rows[("BUFF", "Snare_Small")]["Base"], "Snare_Base")
+        self.assertEqual(rows[("BUFF", "Snare_Tiny")]["Base"], "Snare_Small")
+        self.assertNotIn(("CHARACTER", "Knight_EV1"), rows)
+        self.assertNotIn(("BUFF", "Knight_EV1"), rows)
+        effects = {
+            "quiet_hit": {"RenderableComponents": [{"SWF": "x"}]},
+            "hit": {"RenderableComponents": [{"Sound": "soundbanks/s/hit"}]},
+            "end": {"RenderableComponents": [{"Sound": "soundbanks/v/end"}]},
+        }
+        keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        side0 = [m for m in moments if not m.startswith("moment") or m.split("\t")[3] == "0"]
+        self.assertEqual(
+            side0,
+            [
+                "moment\tSnare_Small\tBUFF.RemoveEffect\t0\t0\tv/end\t0",
+                "moment\tSnare_Tiny\tBUFF.RemoveEffect\t0\t0\tv/end\t0",
+                "hit\tSting\t100\t60\t0\t0",
+                "moment\tSting\tBUFF.HitEffect\t0\t0\ts/hit\t0",
+            ],
+        )
+        self.assertEqual(keys, {"s/hit", "v/end"})
 
     def test_event_keys(self):
         self.assertEqual(bake.event_key("soundbanks/card/card_x"), "card/card_x")

@@ -1,10 +1,10 @@
 {
  "bakes": {
   "audio": {
-   "code": "93424efd5aa36fe0653f30197fb0b224b18efbd2bca3c5530d8bbf858cbd228f",
+   "code": "ce0f77a8df1c8c34dc3a39c37f4f0db61538d1617d8397f3a8860c2261104c37",
    "files": {
-    "audio-gaps.tsv": "ed3e1e6d718b3189196dc8b31b02ab983969f3a5627d3d4fbe361d9b1215a3b1",
-    "audio-manifest.tsv": "9d499ea3b35174ec14256d7fb7161d9f377da500c722ad125c7ad3ae2428aef2",
+    "audio-gaps.tsv": "10f79712bab1ebc13e1d2c0da33bb55c30c8e06b84b2cd6b698b667d8f5f5fdc",
+    "audio-manifest.tsv": "c4c343b3055126abdb894c0e7784dcb5f54be886bd69b6aa553f8d83167d1367",
     "samples/card_champion_archer_queen/0.wav": "af425a62212ce72ec674754817c55f787c241aae10b6b898244615e316e7ffc8",
     "samples/card_champion_archer_queen/1.wav": "717962df21b27cbb309f3f65c922de1a7d871b56efa8c98eb7dce5b00bab28f5",
     "samples/card_champion_archer_queen/2.wav": "17c573702a925492a6b466a958829abe81df4f662a4806bde368f7ebde3df845",
@@ -312,6 +312,8 @@
     "samples/card_epic_giant_skeleton/2.wav": "be06507ffce0eeea2b48a828385150416628c1263256e19bafdd0ab9ce2bae2a",
     "samples/card_epic_giant_skeleton/3.wav": "5eecf2cda66075edd78ef15b99c298718daab0ed285c826c54f4ca5e72797353",
     "samples/card_epic_giant_skeleton/4.wav": "1889b0551662920286071d193b6de5c767d8c2594e75f1f0e46042f62ad5ce74",
+    "samples/card_epic_giant_skeleton/5.wav": "13ebe8c9848eee562ab5c8600ae4581d7ef05d7793005f9d19100aff6fe7511d",
+    "samples/card_epic_giant_skeleton/6.wav": "d8a96e61af5cca198fa752bc38fd43c2d41a129dc028d60662cec3b76d3da6fd",
     "samples/card_epic_goblin_barrel/0.wav": "4224534c76f8c4313c89d7cc0f229535c76d2b81c3f095f44b3e24ad3916afd4",
     "samples/card_epic_goblin_curse/0.wav": "6194b12f1aa58d2d7dacb5835aefbf3a9a413dae220ef01de1646c89f08d4ae5",
     "samples/card_epic_goblin_curse/1.wav": "2754ce1c663099248cd6b894db1a8795d968bdec5b4281af45ac090efca550e7",
@@ -373,6 +375,7 @@
     "samples/card_epic_skeleton_warrior/3.wav": "279f2c053445afe37beeca8f522ccae9c55d085161171559482f7c6f3a3eaccf",
     "samples/card_epic_tornado/0.wav": "3d3fa99bb0328efffe2e7f32f712494dc220628df37b6b8a8243d115861ea620",
     "samples/card_epic_vines/0.wav": "82f6f25247aecc69c93793a083f253e4ee6323b7724ccb9fb3bc6a7be60602df",
+    "samples/card_epic_vines/3.wav": "95ac8ef32d9f996eb9f33dd074fee6cd455fd74a6486ad3605942fc3f0f34fc2",
     "samples/card_epic_wallbreaker/0.wav": "88ff4364b6cb8f1d29d97b78b14e6980c18f9ad456a437dcb491d010835c72f8",
     "samples/card_epic_wallbreaker/1.wav": "6ebe7ec503b92e53675b289eaad7c8a886382ff988725fc61b8408730b22d48e",
     "samples/card_epic_wallbreaker/2.wav": "c1a50afbc381603102206918a002ed966ba4f11293424255410fef558ab175e3",
@@ -691,7 +694,9 @@
     "samples/card_rare_goblin_demolisher/5.wav": "68d0473e4076d763efee1181d2ebc4651ed11034aad977f1f843277e5f41a181",
     "samples/card_rare_goblin_demolisher/6.wav": "d57e46d3bcc97ec2a2cdbdc4a8dc3c174a177ce42eaa5121f9ace77b1f782ac6",
     "samples/card_rare_goblin_demolisher/7.wav": "5801d843f0388e5d59456b3f7443826b50a6fde73edb12cbe7b8e5007986d65e",
+    "samples/card_rare_goblin_hut/2.wav": "739a204337cc5237be66cacca262fb199ec52f8f35590eca79d70a1942db73a9",
     "samples/card_rare_goblin_hut/3.wav": "d77c1800b210da814c57a975b730e61ebae82b6911f8e870bbb82a0dd2ffbae1",
+    "samples/card_rare_goblin_hut/5.wav": "4a844b3feb04ede13afd88fd8a60994e89494413522365fc4df87427f8c07372",
     "samples/card_rare_heal/0.wav": "31d58e314c4c37fa2aa022c5f68d5f96750aeb771930e43c001857b73eec1c97",
     "samples/card_rare_heal_spirit/0.wav": "f08dc3c95403729f4179322a8d40524a851a6285fa98dc1509ac939a1431f6ec",
     "samples/card_rare_heal_spirit/1.wav": "c08159a8d6714cc1e287ce8e09c5ac97b4a3c1f25ce883a98e3baa2523f5e033",
@@ -813,7 +818,7 @@
     "samples/uncategorized/2.wav": "b41ab14b40c1e49b4069986d01560b92278a4944205d94cd25f48f6d5b0a253e",
     "samples/uncategorized/3.wav": "58b1fa16b265a6e57e6a3cbc393ba2dffc491a0f1094371eb9b17334315db29a"
    },
-   "tree": "827ad087d57f30e7d464603624f3befc1e875811bdb1f33efc1861817836db6b"
+   "tree": "1799c6b2de053ad68d3bcd1f31053310cf0b859c6a21836f2c76f88c42fb22fc"
   },
   "effects": {
    "code": "02983e7541cdaac782ecd7287222c6d562ddd7d3c95bedf60c7f4563456fa950",

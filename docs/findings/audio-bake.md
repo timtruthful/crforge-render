@@ -120,4 +120,4 @@ The character loader names its columns from a table, so `FIND` reaches no reader
 
 - Nothing was compared with the real client, or heard by the worker that wrote it. `:harness:audioDeviceCheck` passed then because it did not ask which device opened: on that WSL, without `libpulse.so.0` or `libasound.so.2`, OpenAL opened none, so nothing played. It now names the device and fails when there is none (`docs/parity/audio.md`, `audio-live-output`).
 - Volume and pitch field meanings are unproven. So relative loudness is **Believed**, and the mix's absolute loudness and its bus balance are not established.
-- The bake reads `CHARACTER`, `BUILDING`, `PROJECTILE`, `AEO` and `BUFF` rows. `EXT` overlays, which carry evolutions and heroes, are not read, and `Base` is followed only inside a kind.
+- The bake reads `CHARACTER`, `BUILDING`, `PROJECTILE`, `AEO` and `BUFF` rows. Of the `EXT` overlays, only those over a buff row are read, as buffs of their own name (audio-028); the rest, which carry evolutions and heroes, are not, and `Base` is otherwise followed only inside a kind.
