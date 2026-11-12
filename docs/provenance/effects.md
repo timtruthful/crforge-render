@@ -216,7 +216,7 @@ Findings: [`../findings/effects-colour.md`](../findings/effects-colour.md). Same
 - confidence: Known for the matrix; the pivot offset, height correction and the plugin's straight-down screen are not the client's.
 
 ### colour-beam-moments: when a beam has a target
-- decision: `TargetedHitEffect` (or `TargetedHitEffectSpecial` for a special hit) at the attacker on each strike, aimed at the victim; `AttackStartEffect` aimed at what the unit targets; `TargettedDamageEffect1` to `3` lasting from the first strike on a victim while the attack holds, its stage by the battle's window walk on the derived attack timer.
+- decision: `TargetedHitEffect` (or `TargetedHitEffectSpecial` for a special hit) at the attacker on each strike, aimed at the victim; `AttackStartEffect` aimed at what the unit targets; `TargettedDamageEffect1` to `3` lasting from the first strike on a victim while the attack holds, its stage by the battle's window walk on the attack timer the frame tells (`w22-attack-timer`).
 - source:
     - libg: the loader's stores, `TargetedHitEffect` `+0x220`, `TargetedHitEffectSpecial` `+0x228`, `TargettedDamageEffect` per stage at `+0xb0` of each stage's entry [`0xee2148`, `0xedefb0`]; their readers were not traced
     - crforge: `core/.../battle/unit/AttackSequence.java` `windowAt`; presentation-api `StrikeFrame`, `EntityFrame.hasTarget`, `targetX`, `targetY`

@@ -58,7 +58,7 @@ Every channel's keys sit on k/30 s, so a clip is baked as one local pose per fra
 | A state the ASM lacks takes its default. MinionGiant has no `Deploy`, so while deploying it shows `Idle`, as a 2D row's missing deploy clip falls back to idle | W-05: the client does this for a 2D deploy clip | Approximated |
 | `dash1` and `jump1` take `Walk`, as the 2D roster's fall back to `run1` | the roster's own choice (`state-clips`) | Approximated |
 | A clip restarts when the ASM state changes, not when the battle's state does: `MOVING` to `INGAME_PATHFIND` keeps walking | chosen | Approximated |
-| `Attack`: the clip's frame is scheduled to the derived attack timer by `ClipClock.attackFrame`, with the ASM's `action_frame` as the label, so frame 13 shows on the tick the battle's timer reaches `HitSpeed` | W-05's 2D attack rule, applied to the ASM's marker | Approximated |
+| `Attack`: the clip's frame is scheduled to the battle's attack timer, told on the frame (`attack-timer`; derived when this was written), by `ClipClock.attackFrame`, with the ASM's `action_frame` as the label, so frame 13 shows on the tick the battle's timer reaches `HitSpeed` | W-05's 2D attack rule, applied to the ASM's marker | Approximated |
 | A `Loop` state wraps at its clip's length, the time of its last key (glTF's), so key 17 of walk is never shown on its own | glTF 2.0 time semantics | Believed |
 | A state with no `Loop` plays once and holds its last key. `Idle` has none, so a MinionGiant standing still holds its pose after 0.57 s | the ASM's data, taken at its word | Believed; the client may loop its default state (`3d-idle-loop`) |
 | `TransInTime` and `TransOutTime` blends are not applied: a state change cuts | not implemented | Tracked gap (`3d-blend`) |

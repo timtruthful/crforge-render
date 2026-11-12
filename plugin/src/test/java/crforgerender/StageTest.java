@@ -253,6 +253,18 @@ class StageTest {
   }
 
   @Test
+  @DisplayName("a troop's attack follows the tower's attack timer as the battle tells it, not the ticks it has attacked")
+  void troopAttackFollowsTheToldTimer() {
+    // Told already at a hit on its first tick attacking, as after a retarget the battle kept the
+    // timer through: the label shows now, where a timer counted from this tick would show frame 0.
+    EntityFrame attacking =
+        AttackTimeTest.told(
+            tower(1, "PrincessTower", false, 0, 3500, 6500, 100, EntityState.ATTACKING, true, 3500, 12000),
+            1600, 800, 0);
+    assertThat(troopOf(scene(frame(0, attacking), 0)).frame()).isEqualTo(3);
+  }
+
+  @Test
   @DisplayName("a troop's attack frame comes from the attack timer: children as long as it follow it")
   void troopAttackChildrenFollowTheFrame() {
     Scene.Sprite idle = troopOf(scene(frame(0, princess(1, 0)), 0));

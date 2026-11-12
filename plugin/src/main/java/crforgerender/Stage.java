@@ -291,12 +291,13 @@ final class Stage {
     ScArt.Clip clip = library.art(troop.sc()).export(name);
     int inState = tick - state.stateTick;
     int label = clip.label("action_frame");
-    boolean scheduled = token.equals(ATTACK) && label > 0;
+    AttackTime attack = AttackTime.of(entity, row.loadTimeMs(), row.hitSpeedMs(), inState);
+    boolean scheduled = token.equals(ATTACK) && label > 0 && attack.periodMs() > 0;
     int frame =
         scheduled
             ? ClipClock.attackFrame(
-                Scene.Units.attackTimerMs(row.loadTimeMs(), inState),
-                row.hitSpeedMs(),
+                attack.timerMs(),
+                attack.periodMs(),
                 clip.durationMs(),
                 clip.frameCount(),
                 label)

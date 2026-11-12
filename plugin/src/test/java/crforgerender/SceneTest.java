@@ -769,6 +769,72 @@ class SceneTest {
     assertThat(fired).containsExactly(0, 17, 35);
   }
 
+  /** The ticks the wind-up shows on, for an Archer told on each tick from 0. */
+  private static List<Integer> windUpTicks(List<EntityFrame> told) {
+    EffectTable table =
+        EffectTable.parse(
+            """
+            {"ruins":[],"emitters":{},
+             "rows":{"Archer":{"CHARACTER":{"columns":{"AttackStartEffect":"windUp"}}}},
+             "effects":{"windUp":{"parts":[{"sc":"s","export":"h","timeMs":0,"layer":"Above","scale":100}],
+               "scale":100,"loop":false,"forcedMs":0,"follow":false}}}
+            """);
+    Scene.Units units = units();
+    EffectsHook hook = new EffectsHook(table, Roster.parse(ROSTER), LIBRARY, units);
+    List<Integer> fired = new ArrayList<>();
+    for (int at = 0; at < told.size(); at++) {
+      TickFrame frame = tick(at, told.get(at));
+      units.tick(frame, 0);
+      hook.tick(frame, 0);
+      int shown = at;
+      hook.paint(1f, 0, (layer, sprite) -> fired.add(shown));
+    }
+    return fired;
+  }
+
+  @Test
+  @DisplayName("under a speed buff the wind-up follows the battle's faster timer, once a cycle")
+  void windUpUnderASpeedBuff() {
+    // The battle's timer steps 70 ms a tick from 470: the stretch from 375 into each 900 ms cycle is
+    // entered at 470 (tick 0), 1310 (tick 12) and 2220 (tick 25); at 50 a tick it would be 0, 17, 35.
+    List<EntityFrame> told = new ArrayList<>();
+    for (int at = 0; at <= 30; at++) {
+      told.add(AttackTimeTest.told(unit(7, 0, 0, 0, EntityState.ATTACKING), 470 + 70 * at, 900, 400));
+    }
+    assertThat(windUpTicks(told)).containsExactly(0, 12, 25);
+  }
+
+  @Test
+  @DisplayName("through a retarget the wind-up follows the timer the battle kept, not one restarted")
+  void windUpThroughARetarget() {
+    // Attacking from 450 to the hit at 900 (tick 9), a tick retargeting, then attacking again with
+    // the timer the battle kept going, 950: past the stretch, so no wind-up there, as a timer
+    // restarted at the load time would give; the next is as the timer reaches 1275, on tick 18.
+    List<EntityFrame> told = new ArrayList<>();
+    for (int at = 0; at <= 20; at++) {
+      EntityState state = at == 10 ? EntityState.STANDING : EntityState.ATTACKING;
+      int timer = at < 10 ? 450 + 50 * at : at == 10 ? 900 : 950 + 50 * (at - 11);
+      told.add(AttackTimeTest.told(unit(7, 0, 0, 0, state), timer, 900, 400));
+    }
+    assertThat(windUpTicks(told)).containsExactly(0, 18);
+  }
+
+  @Test
+  @DisplayName("an attack clip shows the battle's timer through a retarget and a speed buff")
+  void attackClipFollowsTheToldTimer() {
+    Scene.Units units = units();
+    // Back to attacking after a retarget, the battle's timer kept at 700: frame 8 of the wind-up,
+    // where a timer restarted at the load time would show frame 2.
+    TickFrame back = tick(6, AttackTimeTest.told(unit(7, 0, 0, 0, EntityState.ATTACKING), 700, 900, 400));
+    units.tick(back, 0);
+    assertThat(first(null, back, 1f, units).frame()).isEqualTo(8).isEqualTo(ClipClock.attackFrame(700, 900, 1000, 24, 14));
+    // A buffed timer crossing the hit at 960 on the tick after: the clip is past its label as the
+    // battle hits, where 50 ms a tick would still be winding up.
+    TickFrame hit = tick(7, AttackTimeTest.told(unit(7, 0, 0, 0, EntityState.ATTACKING), 960, 900, 400));
+    units.tick(hit, 0);
+    assertThat(first(back, hit, 1f, units).frame()).isEqualTo(15);
+  }
+
   /**
    * The ticks a footstep shows on, for a unit told on each tick from 0, its run clip two frames at
    * 20 fps, one a tick, each a label, so every tick of a run passes one. Both directions show it.

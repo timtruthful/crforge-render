@@ -48,7 +48,7 @@ Each rule's source and version is a [provenance](../provenance/audio.md) entry. 
 | Moment | Rule | Tag |
 |---|---|---|
 | `SpawnEffect` | On an entity's first tick, for troops and buildings | Known (code, 16.402.20) for the path. The client's other two paths, and its row test, are not modelled |
-| `AttackStartEffect` | Each cycle when the timer reaches `P - u` (W-05) | Known (code, 16.402.20). The timer is derived, as in `attack-timer`. Once a cycle is **Believed**: W-05 did not trace the latch |
+| `AttackStartEffect` | Each cycle when the timer reaches `P - u` (W-05) | Known (code, 16.402.20). The timer is the battle's, told on the frame (`attack-timer`), followed on every tick whatever the state. Once a cycle is **Believed**: W-05 did not trace the latch |
 | `MoveEffect` | When the run clip passes `action_frame1` or `action_frame2` | Known (code, 16.402.20). The clip runs at its own rate from the state's start |
 | An effect's later component | The first tick at or past its `Time`, nested times adding | Known (code, 16.402.20, W-16) |
 | Crown taken | `sound_get_star_player` or `_enemy` on the tick the count rises | Known (code, 16.402.20) for the sound. **Believed** for binding it to the count (W-05 G3), and the flight's clip is not drawn |
@@ -59,7 +59,7 @@ Each rule's source and version is a [provenance](../provenance/audio.md) entry. 
 
 Sample choice is a draw from a value of (tick, entity, event, part), so it needs no call order and a step back gets the same draws. W-18's limit stands: the client's own draws cannot be matched.
 
-**Checked against the trace (Known).** On `archer-duel`, wind-ups fall at ticks 321, 339 and 357, and `alignment.txt` has arrows at 330 and 348. So the sound leads each arrow by 9 ticks, which is the 525 ms lead rounded to the tick clock. This is the same rule twice, so it shows consistency and not correctness.
+**Checked against the trace (Known).** On `archer-duel`, side 0's wind-ups fall at ticks 321, 338 and 356, and `alignment.txt` has arrows at 330 and 348. The first leads its arrow by 9 ticks, as an Archer's first tick attacking already has its timer at 450 ms, 75 into the 525 ms stretch; the next leads by 10, the 525 ms lead on the tick clock. Until the timer was the battle's (`w22-attack-timer`) the derived audio timer counted no step on the attack's first tick, so these fell a tick later (339, 357) than the visual wind-up. This is the same rule twice, so it shows consistency and not correctness.
 
 ## Shots, hits and deaths (W-05 gap G6)
 

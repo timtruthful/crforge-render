@@ -147,23 +147,28 @@ class Actor3dTest {
     assertThat(Actors3d.state(actor(), giantling(1, 0, EntityState.DEPLOYING, true, 0, 1))).isEqualTo("Idle");
   }
 
+  /** The attack time of a frame that tells none, derived from the ticks in state. */
+  private static AttackTime derived(Actor3d actor, int ticksInState) {
+    return AttackTime.derived(actor.loadTimeMs, actor.hitSpeedMs, ticksInState);
+  }
+
   @Test
   void aLoopingStateWrapsAtItsLastKeysTime() {
     Actor3d actor = actor();
     Actor3d.State walk = actor.states.get("Walk");
     // 1.5 frames a tick at 30 fps, over 4 frames' length.
-    assertThat(Actors3d.frame(actor, walk, "run1", 0)).isZero();
-    assertThat(Actors3d.frame(actor, walk, "run1", 1)).isEqualTo(1);
-    assertThat(Actors3d.frame(actor, walk, "run1", 2)).isEqualTo(3);
-    assertThat(Actors3d.frame(actor, walk, "run1", 3)).isZero();
+    assertThat(Actors3d.frame(actor, walk, "run1", 0, derived(actor, 0))).isZero();
+    assertThat(Actors3d.frame(actor, walk, "run1", 1, derived(actor, 1))).isEqualTo(1);
+    assertThat(Actors3d.frame(actor, walk, "run1", 2, derived(actor, 2))).isEqualTo(3);
+    assertThat(Actors3d.frame(actor, walk, "run1", 3, derived(actor, 3))).isZero();
   }
 
   @Test
   void aStateWithNoLoopPlaysOnceAndHolds() {
     Actor3d actor = actor();
     Actor3d.State idle = actor.states.get("Idle");
-    assertThat(Actors3d.frame(actor, idle, "idle1", 1)).isEqualTo(1);
-    assertThat(Actors3d.frame(actor, idle, "idle1", 40)).isEqualTo(2);
+    assertThat(Actors3d.frame(actor, idle, "idle1", 1, derived(actor, 1))).isEqualTo(1);
+    assertThat(Actors3d.frame(actor, idle, "idle1", 40, derived(actor, 40))).isEqualTo(2);
   }
 
   @Test
@@ -171,8 +176,20 @@ class Actor3dTest {
     Actor3d actor = actor();
     Actor3d.State attack = actor.states.get("Attack");
     // The timer starts at the load time and counts a tick in the tick it starts: 900 + 16 * 50 = 1700.
-    assertThat(Actors3d.frame(actor, attack, "attack1", 15)).isEqualTo(13);
-    assertThat(Actors3d.frame(actor, attack, "attack1", 0)).isZero();
+    assertThat(Actors3d.frame(actor, attack, "attack1", 15, derived(actor, 15))).isEqualTo(13);
+    assertThat(Actors3d.frame(actor, attack, "attack1", 0, derived(actor, 0))).isZero();
+  }
+
+  @Test
+  void anAttackFollowsTheToldTimerNotTheTicksInState() {
+    Actor3d actor = actor();
+    Actor3d.State attack = actor.states.get("Attack");
+    // The battle's timer at the hit, told on the attack's first tick (kept through a retarget):
+    // the action frame shows now, where the derived timer would show the rest frame.
+    assertThat(Actors3d.frame(actor, attack, "attack1", 0, new AttackTime(1700, actor.hitSpeedMs)))
+        .isEqualTo(13);
+    assertThat(Actors3d.frame(actor, attack, "attack1", 15, new AttackTime(900, actor.hitSpeedMs)))
+        .isZero();
   }
 
   @Test

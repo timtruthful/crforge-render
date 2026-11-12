@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
@@ -96,7 +97,7 @@ public final class CueRules {
     EntityKind kind;
     int side;
     int attackTicks = -1;
-    int lastWindUpCycle = -1;
+    int attackTimerMs = -1;
     int runTicks = -1;
     boolean continuing;
     EntityState state;
@@ -426,12 +427,14 @@ public final class CueRules {
     track.state = entity.state();
     if (entity.state() == EntityState.ATTACKING) {
       track.attackTicks++;
-      if (windUp(row, track) && told) {
+      if (windUp(row, track, entity) && told) {
         moment(tick, entity, "AttackStartEffect", cues);
       }
     } else {
       track.attackTicks = -1;
-      track.lastWindUpCycle = -1;
+      // The battle's timer is followed on every tick, so a retarget it keeps the timer through is
+      // no new attack; a derived one starts again.
+      track.attackTimerMs = entity.attack().hitSpeedMs() > 0 ? entity.attack().timerMs() : -1;
     }
     if (isRunning(entity.state())) {
       track.runTicks++;
@@ -454,27 +457,41 @@ public final class CueRules {
   }
 
   /**
-   * Whether a wind-up starts on this tick: W-05's `t >= P - u`, once a cycle. The timer is derived
-   * from the state's start with the load time credited, since the API tells no timer.
+   * Whether a wind-up starts on this tick: W-05's `t >= P - u`, once a cycle, where the timer enters
+   * that stretch from the tick before, or on the entity's first tick told if it is already in it.
+   * The timer and the period are the battle's own, told on the entity's frame after the tick
+   * (docs/parity/README.md, attack-timer), so the stretch follows a retarget and a speed buff as the
+   * battle's hits do. Only a frame built without attack timing has the timer derived, from the
+   * state's start with the load time credited and the tick's step taken, as the battle does for an
+   * attack that starts afresh, and winds up on an attack's first tick if it is in the stretch.
    */
-  static boolean windUp(Row row, Track track) {
-    if (row.attackFrames() <= 0 || row.hitSpeedMs() <= 0 || row.attackFps() <= 0) {
+  static boolean windUp(Row row, Track track, EntityFrame entity) {
+    int previous = track.attackTimerMs;
+    track.attackTimerMs = -1;
+    AttackFrame attack = entity.attack();
+    boolean toldTimer = attack.hitSpeedMs() > 0;
+    int period = toldTimer ? attack.hitSpeedMs() : row.hitSpeedMs();
+    if (row.attackFrames() <= 0 || period <= 0 || row.attackFps() <= 0) {
       return false;
     }
-    int timer = row.loadTimeMs() + track.attackTicks * TICK_MS;
-    int period = row.hitSpeedMs();
-    int cycle = timer / period;
-    if (cycle == track.lastWindUpCycle || timer % period < period - lead(row)) {
+    int timer = toldTimer ? attack.timerMs() : row.loadTimeMs() + (track.attackTicks + 1) * TICK_MS;
+    track.attackTimerMs = timer;
+    int start = period - lead(row, period);
+    if (timer % period < start) {
       return false;
     }
-    track.lastWindUpCycle = cycle;
-    return true;
+    return previous < 0 || previous % period < start || previous / period != timer / period;
+  }
+
+  /** W-05's `u` at the row's hit speed. */
+  static int lead(Row row) {
+    return lead(row, row.hitSpeedMs());
   }
 
   /** W-05's `u`: the time from the clip's start to its action frame, the clip squeezed into P. */
-  static int lead(Row row) {
+  static int lead(Row row, int periodMs) {
     int duration = row.attackFrames() * 1000 / row.attackFps();
-    int window = Math.min(row.hitSpeedMs(), duration);
+    int window = Math.min(periodMs, duration);
     return Math.max(1, window * row.attackLabel() / row.attackFrames());
   }
 
