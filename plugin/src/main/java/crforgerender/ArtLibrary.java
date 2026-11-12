@@ -110,7 +110,8 @@ interface ArtLibrary {
       try (InputStream in = Baked.class.getResourceAsStream(path)) {
         if (in == null) {
           throw new IllegalStateException(
-              "no baked art at " + path + ": run the bake, ./gradlew :plugin:bake");
+              "no baked art at " + path + ": the jar carries the art committed under plugin/baked"
+                  + " (git lfs pull downloads it); to regenerate it, run the bake, ./gradlew :plugin:bake");
         }
         return in.readAllBytes();
       } catch (IOException e) {

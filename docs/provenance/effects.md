@@ -15,7 +15,7 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - version: 16.635.3
 - method: run on the package; `tools/bake/test_bake_effects.py`; a second bake gave all 91 outputs identical, and a changed lock was refused with nothing written.
 - confidence: Known.
-- notes: 338 rows, 637 effects, 882 emitters, 265 MB, no reference left unresolved. The manifest's `notDrawn` sizes each gap. Not committed, as the roster's bake is not: `committed-assets` covers it.
+- notes: 338 rows, 637 effects, 882 emitters, 265 MB, no reference left unresolved. The manifest's `notDrawn` sizes each gap. Committed under `plugin/baked/effects/` via git-lfs (`committed-assets`).
 
 ### effects-spawner: the logic-side spawn
 - decision: logic-fired effects are those reaching the world's effect listener.

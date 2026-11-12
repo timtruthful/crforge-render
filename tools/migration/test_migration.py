@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """The migration tools' rules. Usage: python3 -I tools/migration/test_migration.py (no game data needed)."""
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -12,6 +14,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import committed
 import ledger
 import pins
 import rehearse
@@ -365,6 +368,72 @@ class Rehearse(unittest.TestCase):
         self.assertEqual(sorted(baseline["bakes"]), sorted(rehearse.BAKES))
         for name, bake in baseline["bakes"].items():
             self.assertEqual(bake["tree"], rehearse.tree_sha(bake["files"]), name)
+
+
+class Committed(unittest.TestCase):
+    """committed-assets: what a clone loads is held to the bakes' baseline, pointers included."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        with open(os.path.join(self.root, pins.VERSION), "w", encoding="utf-8") as f:
+            f.write("dataVersion=9.9.9\ncontentSha=abc\npackage=x.xapk\ninnerApk=split_9.apk\n")
+        for spec in rehearse.BAKES.values():
+            for path in spec["code"]:
+                full = os.path.join(self.root, path)
+                os.makedirs(os.path.dirname(full) or self.root, exist_ok=True)
+                if not os.path.exists(full):
+                    with open(full, "w", encoding="utf-8") as f:
+                        f.write(path)
+        self.baseline = {"dataVersion": "9.9.9", "bakes": {}}
+        for name in rehearse.BAKES:
+            self.put(name, "a.png", b"art of " + name.encode())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.baseline = committed.write(self.root, self.baseline, list(rehearse.BAKES))
+
+    def put(self, name, relative, data):
+        path = os.path.join(committed.folder(self.root, name, "9.9.9"), relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def test_a_folder_written_to_the_baseline_checks_clean(self):
+        self.assertEqual(committed.check(self.root, self.baseline), [])
+
+    def test_a_pointer_is_held_by_the_sha_it_names(self):
+        sha = hashlib.sha256(b"art of hud").hexdigest()
+        self.put("hud", "a.png", committed.LFS_POINTER + ("oid sha256:%s\nsize 10\n" % sha).encode())
+        self.assertEqual(committed.check(self.root, self.baseline), [])
+        self.put("hud", "a.png", committed.LFS_POINTER + ("oid sha256:%s\nsize 10\n" % ("0" * 64)).encode())
+        self.assertEqual(len(committed.check(self.root, self.baseline)), 1)
+
+    def test_changed_extra_and_missing_files_are_each_named(self):
+        self.put("roster", "a.png", b"other")
+        self.put("roster", "sc/new.png", b"new")
+        os.remove(os.path.join(committed.folder(self.root, "audio", "9.9.9"), "a.png"))
+        problems = committed.check(self.root, self.baseline)
+        self.assertTrue(any("roster" in p and "a.png differs" in p for p in problems), problems)
+        self.assertTrue(any("sc/new.png is not in the baseline" in p for p in problems), problems)
+        self.assertTrue(any("audio" in p and "a.png is missing" in p for p in problems), problems)
+
+    def test_a_bake_whose_code_moved_since_its_output_is_stale(self):
+        with open(os.path.join(self.root, rehearse.BAKES["effects"]["lock"]), "a", encoding="utf-8") as f:
+            f.write("moved")
+        problems = committed.check(self.root, self.baseline)
+        self.assertTrue(any(p.startswith("effects:") and "write --only effects" in p for p in problems), problems)
+
+    def test_another_version_is_refused(self):
+        self.baseline["dataVersion"] = "1.0.0"
+        self.assertTrue(any("version.properties" in p for p in committed.check(self.root, self.baseline)))
+
+    def test_every_held_bake_has_a_committed_folder(self):
+        self.assertEqual(sorted(committed.FOLDERS), sorted(rehearse.BAKES))
+
+    def test_the_repository_holds_its_committed_assets_to_the_baseline(self):
+        with open(rehearse.BASELINE, encoding="utf-8") as f:
+            baseline = json.load(f)
+        self.assertEqual(committed.check(ROOT, baseline), [])
 
 
 if __name__ == "__main__":

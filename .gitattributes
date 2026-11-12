@@ -1,7 +1,22 @@
-# Processed renderer assets are large binaries tracked via git-lfs.
-# Install git-lfs before committing anything under assets/.
+# The baked assets the renderer loads are committed as git-lfs objects (vision principle 10): the
+# art, effects, 3D actors and HUD under plugin/baked/, the sound under audio/baked/. The bakes write
+# them there (tools/bake, tools/audio). Install git-lfs before cloning or committing them; a clone
+# without it holds pointer files, and the viewer says to run `git lfs pull`.
 # (Raw source under assets-src/ stays git-ignored; see .gitignore.)
-assets/** filter=lfs diff=lfs merge=lfs -text
+/plugin/baked/** filter=lfs diff=lfs merge=lfs -text
+/audio/baked/** filter=lfs diff=lfs merge=lfs -text
+
+# crforge's game tables for the version under work, committed in plain git (small JSON, diffable).
+# Kept byte for byte on every platform: no line-ending conversion.
+/tables/** -text
+
+# The bakes' scripts, locks and pins are hashed (tools/migration: a bake's code sha), so they keep
+# the same bytes on every platform, Git for Windows' core.autocrlf included.
+/tools/** text eol=lf
+/version.properties text eol=lf
+# The traces' cue logs and scene hashes are compared byte for byte against what a run writes, with \n line ends.
+/traces/** text eol=lf
 
 /run.sh text eol=lf
 /gradlew text eol=lf
+/run.bat -text

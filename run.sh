@@ -8,18 +8,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 CALLER_DIR="$PWD"
 
 # The game version under work, named once in version.properties (docs/migration.md): the data
-# version the harness defaults to and the replay is recorded on, and the raw game package the bake
-# defaults to and its lock is for.
+# version the committed art, sound and tables are for, and the replay is recorded on.
 version_field() { sed -n "s/^$1=//p" "$ROOT/version.properties"; }
 DATA_VERSION="$(version_field dataVersion)"
-XAPK_NAME="$(version_field package)"
-[ -n "$DATA_VERSION" ] && [ -n "$XAPK_NAME" ] || { echo "ERROR: $ROOT/version.properties names no dataVersion or package" >&2; exit 1; }
+[ -n "$DATA_VERSION" ] || { echo "ERROR: $ROOT/version.properties names no dataVersion" >&2; exit 1; }
 # Modest on purpose: WSL's memory is shared with whatever else is building.
 GRADLE_JVM_ARGS="-Xmx1g -XX:MaxMetaspaceSize=384m -Dfile.encoding=UTF-8"
-BAKED_DIR="$ROOT/plugin/build/baked"
-BAKED_HUD_DIR="$ROOT/plugin/build/baked-hud"
-BAKED_EFFECTS_DIR="$ROOT/plugin/build/baked-effects"
-BAKE_VENV="$ROOT/build/bake-venv"
+# The baked art and sound the viewer loads, committed via git-lfs (README, "The committed assets").
+BAKED_FOLDERS=(plugin/baked/roster plugin/baked/hud plugin/baked/effects plugin/baked/3d audio/baked)
 
 step() { printf '\n==> %s\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
@@ -40,10 +36,12 @@ Opens crforge's replay viewer, drawn by the plugin, on the bundled replay.
 
   --check                       do every step except opening the window; needs no display
   -Pcrforge.fork=<dir>          the crforge fork (or CRFORGE_FORK; default ../crforge-fork)
-  -Pcrforge.xapk=<file>         the raw game package (default assets-src/$XAPK_NAME)
-  -Pcrforge.python=<python>     a Python with tools/bake/requirements.txt, for the bake
-  -Pcrforge.gameTables=<dir>    crforge's built tables (default ~/.crforge/tables/$DATA_VERSION)
-  -Pcrforge.assetSource=<src>   where to build absent tables from: cdn, or a file: URI
+  -Pcrforge.gameTables=<dir>    crforge's built tables (default the committed tables/$DATA_VERSION)
+  -Pcrforge.assetSource=<src>   where to build absent tables from, for -Pcrforge.gameTables: cdn,
+                                or a file: URI
+
+It reads the art, sound and tables committed in this repository: no game package, no Python and no
+sound decoder. The bakes that regenerate the art and sound are separate (README, "The bake").
 
 Do not run it alongside a heavy build: it starts Gradle and a JVM, and WSL's memory is shared.
 EOF
@@ -61,8 +59,6 @@ absolute() {
 
 CHECK_ONLY=0
 FORK="${CRFORGE_FORK:-}"
-XAPK=""
-PYTHON=""
 TABLES=""
 ASSET_SOURCE=""
 PASS_THROUGH=()
@@ -71,11 +67,11 @@ for arg in "$@"; do
     -h | --help) usage; exit 0 ;;
     --check) CHECK_ONLY=1 ;;
     -Pcrforge.fork=*) FORK="${arg#*=}" ;;
-    -Pcrforge.xapk=*) XAPK="$(absolute "${arg#*=}")" ;;
     -Pcrforge.python=*)
-      PYTHON="${arg#*=}"
-      # A bare name is looked up on PATH; a path is the caller's, and the script changes directory.
-      [[ "$PYTHON" == */* ]] && PYTHON="$(absolute "$PYTHON")"
+      # Optional: the migration checks' Python. A path is the caller's, and the script changes directory.
+      python="${arg#*=}"
+      [[ "$python" == */* ]] && python="$(absolute "$python")"
+      PASS_THROUGH+=("-Pcrforge.python=$python")
       ;;
     -Pcrforge.gameTables=*) TABLES="$(absolute "${arg#*=}")" ;;
     -Pcrforge.assetSource=*) ASSET_SOURCE="${arg#*=}" ;;
@@ -193,7 +189,10 @@ step "2/5 crforge fork"
 FORK="$(absolute "${FORK:-$ROOT/../crforge-fork}")"
 if [[ ! -d "$FORK/presentation-api" ]]; then
   die "no crforge fork with a presentation-api at $FORK." \
-    "Clone it beside this checkout as crforge-fork, or name it:" \
+    "The fork goes beside this checkout as crforge-fork (git lfs install first):" \
+    "  git clone https://github.com/timtruthful/crforge-render.git" \
+    "  git clone https://github.com/timtruthful/crforge.git crforge-fork" \
+    "or name it:" \
     "  ./run.sh -Pcrforge.fork=<dir>      or      CRFORGE_FORK=<dir> ./run.sh"
 fi
 FORK="$(cd "$FORK" && pwd -P)"
@@ -205,80 +204,28 @@ gradle_common=(
   "-Dorg.gradle.jvmargs=$GRADLE_JVM_ARGS"
 )
 
-# --- 3. The baked art -------------------------------------------------------------------------
+# --- 3. The committed art and sound -----------------------------------------------------------
 
-# All three bakes are done: the plugin refuses to start without any of them.
-is_baked() {
-  [[ -n "$(find "$BAKED_DIR" -name manifest.json -print -quit 2>/dev/null)" ]] &&
-    [[ -n "$(find "$BAKED_HUD_DIR" -name hud-manifest.json -print -quit 2>/dev/null)" ]] &&
-    [[ -n "$(find "$BAKED_EFFECTS_DIR" -name effects-manifest.json -print -quit 2>/dev/null)" ]]
-}
-
-has_bake_modules() { "$1" -I -c 'import PIL, texture2ddecoder, zstandard' >/dev/null 2>&1; }
-
-# Sets PYTHON to an existing Python with the bake's modules; fails when there is none.
-find_bake_python() {
-  if [[ -n "$PYTHON" ]]; then
-    has_bake_modules "$PYTHON"
-    return
-  fi
-  local candidate
-  for candidate in "$BAKE_VENV/bin/python" python3; do
-    if command -v "$candidate" >/dev/null 2>&1 && has_bake_modules "$candidate"; then
-      PYTHON="$candidate"
-      return 0
-    fi
+# A clone made without git-lfs holds small pointer files where the art is.
+lfs_pointers() {
+  local folder
+  for folder in "${BAKED_FOLDERS[@]}"; do
+    find "$ROOT/$folder" -type f -size -1024c -exec grep -l -m1 '^version https://git-lfs.github.com/spec/v1' {} + 2>/dev/null || true
   done
-  return 1
 }
 
-# Makes the local, git-ignored environment the bake runs in, from the pinned requirements.
-make_bake_venv() {
-  local requirements="$ROOT/tools/bake/requirements.txt" uv
-  uv="$(command -v uv || echo "$HOME/.local/bin/uv")"
-  note "installing the pinned bake modules into build/bake-venv (local, git-ignored)"
-  if [[ -x "$uv" ]]; then
-    "$uv" venv --quiet --clear "$BAKE_VENV"
-    "$uv" pip install --quiet --python "$BAKE_VENV/bin/python" -r "$requirements"
-  elif python3 -m venv --clear "$BAKE_VENV" >/dev/null 2>&1; then
-    "$BAKE_VENV/bin/python" -m pip install --quiet -r "$requirements"
-  else
-    return 1
-  fi
-  PYTHON="$BAKE_VENV/bin/python"
-  has_bake_modules "$PYTHON"
-}
-
-step "3/5 unit art"
-# Named even when already baked: the path is one of the bake's inputs, so Gradle must see the same one.
-XAPK="${XAPK:-$ROOT/assets-src/$XAPK_NAME}"
-if is_baked; then
-  # Gradle re-bakes on the launch below if the bake's inputs have changed since; give it the Python.
-  find_bake_python || true
-  note "already baked under plugin/build; skipping the bake"
-  if [[ ! -f "$XAPK" ]]; then
-    # Nothing to bake from, and the path is a bake input: without this, Gradle would try and fail.
-    note "the raw game package is not here, so the baked art and sound are used as they are"
-    note "with no sound baked under audio/build, the viewer is silent"
-    PASS_THROUGH+=(-x :plugin:bake)
-  fi
-else
-  if [[ ! -f "$XAPK" ]]; then
-    die "the art is not baked, and the raw game package $XAPK is not there." \
-      "The bake reads it. Put it there (assets-src/ stays git-ignored), or name where it is:" \
-      "  ./run.sh -Pcrforge.xapk=<file>"
-  fi
-  if ! find_bake_python; then
-    if [[ -n "$PYTHON" ]]; then
-      die "$PYTHON cannot import the bake's modules." \
-        "Install them with: $PYTHON -m pip install -r tools/bake/requirements.txt"
-    fi
-    make_bake_venv || die "could not make a Python environment for the bake." \
-      "Get uv (https://docs.astral.sh/uv/) or python3-venv (sudo apt install python3-venv), or make one and name it:" \
-      "  python3 -m venv <dir> && <dir>/bin/pip install -r tools/bake/requirements.txt" \
-      "  ./run.sh -Pcrforge.python=<dir>/bin/python"
-  fi
+step "3/5 baked art and sound"
+for folder in "${BAKED_FOLDERS[@]}"; do
+  [[ -d "$ROOT/$folder" ]] || die "no committed baked assets at $folder." \
+    "This checkout is missing them; a full clone of the repository has them."
+done
+pointer_count="$(lfs_pointers | wc -l)"
+if [[ "$pointer_count" -gt 0 ]]; then
+  die "$pointer_count committed art and sound files are git-lfs pointers, not the files themselves." \
+    "Download them, once: git lfs install && git lfs pull" \
+    "(git-lfs: https://git-lfs.com, or sudo apt install git-lfs)"
 fi
+note "committed under plugin/baked and audio/baked"
 
 # --- 4. crforge's game tables -----------------------------------------------------------------
 
@@ -292,7 +239,7 @@ configured_asset_source() {
 }
 
 step "4/5 game tables"
-TABLES="${TABLES:-$HOME/.crforge/tables/$DATA_VERSION}"
+TABLES="${TABLES:-$ROOT/tables/$DATA_VERSION}"
 if tables_are_built "$TABLES"; then
   note "$TABLES"
 else
@@ -327,25 +274,10 @@ gradle_args=(
   "${gradle_common[@]}"
   "-Pcrforge.fork=$FORK"
   "-Pcrforge.gameTables=$TABLES"
-  "-Pcrforge.xapk=$XAPK"
 )
-[[ -n "$PYTHON" ]] && gradle_args+=("-Pcrforge.python=$PYTHON")
 gradle_args+=(${PASS_THROUGH[@]+"${PASS_THROUGH[@]}"})
 
 cd "$ROOT"
-
-if ! is_baked; then
-  note ""
-  note "baking the unit art from the game package; this runs once"
-  ./gradlew "${gradle_args[@]}" :plugin:bake || die "the bake failed; see the output above."
-fi
-
-if [[ -f "$XAPK" ]]; then
-  note ""
-  note "baking the battle's sound from the game package, unless it is baked already"
-  ./gradlew "${gradle_args[@]}" :audio:bake \
-    || warn "the battle's sound could not be baked (the reason is above): the viewer plays the sound baked before, if any, and is otherwise silent."
-fi
 
 if ((CHECK_ONLY)); then
   step "5/5 build and task wiring (--check: no window is opened)"
@@ -359,5 +291,4 @@ fi
 step "5/5 opening the replay viewer (close the window to finish)"
 note "DISPLAY=${DISPLAY:-} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}"
 ./gradlew "${gradle_args[@]}" :harness:runWindow || die "the viewer did not run to completion; see the output above." \
-  "If the bake failed after an update, delete plugin/build/baked and run again: its prerequisites are then set up." \
   "If no window could be created: docs/running-on-windows.md."

@@ -24,10 +24,11 @@ root (below).
 | The 2D forms | `formCounts` in `roster.lock.json` | The roster bake |
 | The sound's output | `output_sha256` in `audio.lock.json` | The audio bake |
 | Every bake's output, file by file | [`tools/migration/outputs.json`](../tools/migration/outputs.json) | Staging's validation, with `rehearse.py --refresh` ([`staging.md`](staging.md)): a bake whose scripts, lock and modules are unchanged must reproduce it, and one whose scripts or lock changed has its entry rewritten for review. Not the 3D bake (`3d-migration`) |
+| The committed baked assets | `plugin/baked/{roster,hud,effects,3d}/crforge-render/<dataVersion>/` and `audio/baked/crforge-render-audio/<dataVersion>/` (git-lfs) | `committed.py check`, in `:harness:test` and on staging: each held bake's committed folder is its `outputs.json` entry, file by file, and its code sha is current. Not the 3D bake (`3d-migration`) |
 | The sound decoder | `decoder` in `audio.lock.json`: vgmstream r2168 by SHA-256 | The audio bake, as it fetches it |
 | The 3D bake's glTF converter | `converter` in `3d.lock.json`: gltf-combiner `ca6f0bb` by the SHA-256 of its source archive, with its modules in [`tools/bake/requirements-3d.txt`](../tools/bake/requirements-3d.txt) | The 3D bake, as it fetches it. `rehearse.py` does not run the 3D bake yet (`3d-migration`) |
 | The bake's Python modules | [`tools/bake/requirements.txt`](../tools/bake/requirements.txt), and `environment` in `outputs.json` | `rehearse.py` reports a different environment. Nothing refuses one |
-| crforge's tables | `~/.crforge/tables/<dataVersion>` by default (`harness/build.gradle.kts`). Their `build.properties` names `content_sha`, `data_version` and `client_version` | `:harness:checkPins` (`pins.py check --tables`): `data_version` and `content_sha` must be `version.properties`'. crforge also refuses a trace whose `content_sha` is not the tables' (VM-04). `client_version` is crforge's label for the content set and is not compared |
+| crforge's tables | Committed under `tables/<dataVersion>`, read there by default (`harness/build.gradle.kts`). Their `build.properties` names `content_sha`, `data_version` and `client_version` | `:harness:checkTables` (no Python) and `:harness:checkPins` (`pins.py check --tables`): `data_version` and `content_sha` must be `version.properties`'. crforge also refuses a trace whose `content_sha` is not the tables' (VM-04). `client_version` is crforge's label for the content set and is not compared |
 | crforge itself | `crforge-data.lock` in the fork: `version` and `compatible` | `:harness:checkPins` (`pins.py check --fork`): the data version must be among `compatible`, a version crforge plays (VM-02) |
 | The traces | `content_sha` in each of the 27 files under [`traces/`](../traces/) | crforge, as above |
 | Client code | The ledger's `libg` entries name 16.402.20 | By hand: a new capture, re-read (the client note atop [`parity/effects.md`](parity/effects.md), `audio-version-gap` in [`parity/audio.md`](parity/audio.md)) |
@@ -39,7 +40,7 @@ root (below).
 | Reader | What it takes |
 |---|---|
 | The root `build.gradle.kts` | All four keys, refusing a file that lacks one. It generates `GameVersion.DATA_VERSION` for `:plugin` (`crforgerender`) and `:audio` (`crforgerender.audio`) |
-| `plugin/build.gradle.kts`, `audio/build.gradle.kts` | The baked folders `crforge-render/<dataVersion>` and `crforge-render-audio/<dataVersion>`, the default package `assets-src/<package>`, and the file as an input of every bake task |
+| `plugin/build.gradle.kts`, `audio/build.gradle.kts` | The committed baked folders `crforge-render/<dataVersion>` and `crforge-render-audio/<dataVersion>`, the default package `assets-src/<package>`, and the file as an input of every bake task |
 | `ArtLibrary.ROOT`, `AudioManifest.ROOT`, the harness's `RosterSheet` and `WriteRosterTraces` | `GameVersion.DATA_VERSION` |
 | `harness/build.gradle.kts` | The tables' default folder, and `checkPins` |
 | `tools/bake/bake_roster.py` (and through it the HUD, effects and 3D bakes), `tools/audio/bake_audio.py` | `DATA_VERSION`, written into each lock with its lock-writing flag, and `INNER_APK` |
@@ -121,9 +122,11 @@ tables build for it, and the fork carries it. A newer version existing does not 
    must equal the one crforge's tables will name: `pins.py check --xapk <new package>` prints it
    in its refusal, as the package is not yet the version `version.properties` names. **Rehearsed**
    on the current package only: `pins.py` reproduces `dae6c6cc…` from it.
-3. **The tables.** Build crforge's tables for the new version (`./run.sh` explains how, or
-   `:tables:dataVersionTables` in the fork). Their `build.properties` must name the content sha of
-   step 2; `pins.py` checks it once step 5 names the version. **Not rehearsed**, as the version did
+3. **The tables.** Build crforge's tables for the new version (`:tables:dataVersionTables` in the
+   fork, or `./run.sh -Pcrforge.gameTables=~/.crforge/tables/<new version> -Pcrforge.assetSource=...`),
+   copy them to `tables/<new dataVersion>/`, delete the old version's folder, and commit them. Their
+   `build.properties` must name the content sha of step 2; `pins.py` checks it once step 5 names the
+   version. **Not rehearsed**, as the version did
    not move.
 4. **The estimate.** Diff the two content fingerprints, old and new, through the ledger:
    `ledger.py diff <old fingerprint> <new fingerprint>`. It lists the files that moved, the bakes
@@ -151,7 +154,9 @@ tables build for it, and the fork carries it. A newer version existing does not 
    changed, was added or was removed. Look at the changed art and listen to the changed sound.
    Then `rehearse.py --write-baseline`, and commit `outputs.json`. (Staging's `--refresh` would
    also rewrite it, since the locks moved; doing it here puts the reviewed diff in the move's own
-   change.)
+   change.) Then run every bake's Gradle task, which writes the new version's committed folders
+   (`crforge-render/<new dataVersion>`), delete the old version's folders, and run
+   `committed.py check`: the committed assets must be the new baseline. Commit them under git-lfs.
 9. **The ledger.** Re-check each entry from steps 4 and 7 against the new data. Where it still
    holds, update its `version:` line. Where it does not, change the decision and its source, and
    the code with it. An entry that rests on `libg` stays marked with the client version it was read

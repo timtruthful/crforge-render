@@ -24,35 +24,34 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-// The roster's art, baked from the raw game package (tools/bake). Not in the repository: the jar
-// carries it once `bake` has run, and without it the plugin refuses to start. About 700 MB, of PNGs
-// that are already compressed, so the jar stores them.
-val bakedRoot = layout.buildDirectory.dir("baked")
-val bakedArt = bakedRoot.map { it.dir("crforge-render/$dataVersion") }
+// The baked art the plugin loads, committed under plugin/baked/ via git-lfs (vision principle 10:
+// a clone is usable as it is). Each bake owns one folder, a classpath root holding
+// crforge-render/<dataVersion>/: the roster's (about 700 MB, of PNGs that are already compressed, so
+// the jar stores them), the HUD's, the 2D effects' and the 3D actors'. The bakes below regenerate
+// them in place from the raw game package (tools/bake), and tools/migration/committed.py holds each
+// committed file to the bake's baseline, tools/migration/outputs.json. Without the roster's, HUD's and
+// effects' art the plugin refuses to start; without the 3D actors' it draws the 3D forms as stand-ins.
+val bakedRoot = layout.projectDirectory.dir("baked/roster")
+val bakedArt = bakedRoot.dir("crforge-render/$dataVersion")
 val bakeWork = layout.buildDirectory.dir("bake-work")
-// The effects' art and table, baked apart so that neither bake touches the other's output.
-val bakedEffectsRoot = layout.buildDirectory.dir("baked-effects")
-val bakedEffects = bakedEffectsRoot.map { it.dir("crforge-render/$dataVersion") }
+val bakedEffectsRoot = layout.projectDirectory.dir("baked/effects")
+val bakedEffects = bakedEffectsRoot.dir("crforge-render/$dataVersion")
+val bakedHudRoot = layout.projectDirectory.dir("baked/hud")
+val bakedHud = bakedHudRoot.dir("crforge-render/$dataVersion")
+val baked3dRoot = layout.projectDirectory.dir("baked/3d")
+val baked3d = baked3dRoot.dir("crforge-render/$dataVersion")
 
-// The HUD's art, baked apart: the roster's bake owns its own output folder.
-val bakedHudRoot = layout.buildDirectory.dir("baked-hud")
-val bakedHud = bakedHudRoot.map { it.dir("crforge-render/$dataVersion") }
-
-// The 3D actors' meshes, clips and textures, baked apart (tools/bake/bake_3d.py). Optional: without
-// them the plugin draws the 3D forms as stand-ins and says so.
-val baked3dRoot = layout.buildDirectory.dir("baked-3d")
-val baked3d = baked3dRoot.map { it.dir("crforge-render/$dataVersion") }
-
-sourceSets.main {
-    resources.srcDir(bakedRoot)
-    resources.srcDir(baked3dRoot)
-    resources.srcDir(bakedHudRoot)
-    resources.srcDir(bakedEffectsRoot)
-}
-
+// The jar carries the committed art; the unit tests' classpath does not, so they run as they would
+// on a clone that skipped the LFS download.
 tasks.jar {
     entryCompression = ZipEntryCompression.STORED
     isZip64 = true
+    from(bakedRoot, baked3dRoot, bakedHudRoot, bakedEffectsRoot)
+}
+
+// A bake writes its whole folder anew, so a file the new bake does not write is not left behind.
+fun Exec.clearsBeforeBaking(folder: Directory) {
+    doFirst { delete(folder) }
 }
 
 val bakeEffects = tasks.register<Exec>("bakeEffects") {
@@ -70,6 +69,7 @@ val bakeEffects = tasks.register<Exec>("bakeEffects") {
     )
     inputs.property("xapk", xapk)
     outputs.dir(bakedEffects)
+    clearsBeforeBaking(bakedEffects)
     commandLine(
         python,
         "-I",
@@ -81,7 +81,7 @@ val bakeEffects = tasks.register<Exec>("bakeEffects") {
         "--work",
         bakeWork.get().asFile.path,
         "--out",
-        bakedEffects.get().asFile.path,
+        bakedEffects.asFile.path,
     )
 }
 
@@ -100,6 +100,7 @@ tasks.register<Exec>("bake") {
     )
     inputs.property("xapk", xapk)
     outputs.dir(bakedArt)
+    clearsBeforeBaking(bakedArt)
     commandLine(
         python,
         "-I",
@@ -111,7 +112,7 @@ tasks.register<Exec>("bake") {
         "--work",
         bakeWork.get().asFile.path,
         "--out",
-        bakedArt.get().asFile.path,
+        bakedArt.asFile.path,
     )
 }
 
@@ -130,6 +131,7 @@ tasks.register<Exec>("bakeHud") {
     )
     inputs.property("xapk", xapk)
     outputs.dir(bakedHud)
+    clearsBeforeBaking(bakedHud)
     commandLine(
         python,
         "-I",
@@ -141,7 +143,7 @@ tasks.register<Exec>("bakeHud") {
         "--work",
         bakeWork.get().asFile.path,
         "--out",
-        bakedHud.get().asFile.path,
+        bakedHud.asFile.path,
     )
 }
 
@@ -166,6 +168,7 @@ tasks.register<Exec>("bake3d") {
     )
     inputs.property("xapk", xapk)
     outputs.dir(baked3d)
+    clearsBeforeBaking(baked3d)
     commandLine(
         python,
         "-I",
@@ -177,13 +180,13 @@ tasks.register<Exec>("bake3d") {
         "--work",
         bakeWork.get().asFile.path,
         "--out",
-        baked3d.get().asFile.path,
+        baked3d.asFile.path,
         "--python",
         python,
     )
 }
 
-// A build without the bake takes what is there; one that asks for it packs the fresh output.
-tasks.processResources {
+// A build without the bake packs what is committed; one that asks for it packs the fresh output.
+tasks.jar {
     mustRunAfter("bake", "bakeHud", "bake3d", bakeEffects)
 }

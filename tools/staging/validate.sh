@@ -5,8 +5,8 @@
 #
 # On staging, one job at a time: first the version pins (the package, the tables and the fork held
 # to version.properties) and the bakes' output held to tools/migration/outputs.json (rehearse.py
-# --refresh, which rewrites the entries of bakes whose scripts or lock changed, for review); then
-# each scene gate regenerates its hash, then runs again in a fresh JVM without
+# --refresh, which rewrites the entries of bakes whose scripts or lock changed, for review), and the
+# committed baked assets held to that same baseline (committed.py check); then each scene gate regenerates its hash, then runs again in a fresh JVM without
 # -Pcrforge.updateGolden to confirm it; then the simulation traces twice, held equal; then the sound
 # cue gate. A failure is
 # written as a finding naming the trace to $NO_MISTAKES_FINDINGS_FILE when that is set.
@@ -113,7 +113,7 @@ run() { # id, file, what failed, gradle args...
 
 # The package is the content version.properties names, its client-bound files are the lock's, and
 # the tables and the fork are for that version (docs/migration.md, "What pins a version").
-tables="${CRFORGE_TABLES:-$HOME/.crforge/tables/$(sed -n 's/^dataVersion=//p' version.properties)}"
+tables="${CRFORGE_TABLES:-$ROOT/tables/$(sed -n 's/^dataVersion=//p' version.properties)}"
 echo "staging validation: tools/migration/pins.py check --xapk $CRFORGE_XAPK --tables $tables --fork $CRFORGE_FORK"
 python3 -I tools/migration/pins.py check --xapk "$CRFORGE_XAPK" --tables "$tables" --fork "$CRFORGE_FORK" \
   || finding staging-pins version.properties "pins: the package, the tables or the fork is not the version version.properties names (see the gate log)"
@@ -123,6 +123,11 @@ echo "staging validation: tools/migration/rehearse.py --refresh"
 python3 -I tools/migration/rehearse.py --xapk "$CRFORGE_XAPK" --python "$CRFORGE_PYTHON" --scratch "$out/rehearse" --refresh \
   || finding staging-bake-outputs tools/migration/outputs.json "rehearse: a bake refused, or its output moved with its scripts, lock and modules unchanged (see the gate log and $out/rehearse/<bake>.log)"
 rm -rf "$out/rehearse/work"
+# What the renders below and a clone load is the committed art and sound: each held bake's committed
+# folder must be its baseline entry, file by file, so what was just reproduced is what is committed.
+echo "staging validation: tools/migration/committed.py check"
+python3 -I tools/migration/committed.py check \
+  || finding staging-committed-assets tools/migration/outputs.json "committed: the baked assets committed under plugin/baked or audio/baked are not what the bakes produce (see the gate log)"
 
 for gate in renderSlice:traces/archer-duel.json renderBattle:traces/roster-battle.json rosterSweep:traces/sweep renderActor:traces/minion-giant.json renderForms3d:traces/3d-forms.json; do
   task=${gate%%:*} trace=${gate#*:}

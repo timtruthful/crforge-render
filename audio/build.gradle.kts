@@ -25,12 +25,13 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-// The battle's sound, baked from the raw game package (tools/audio). Not in the repository: the jar
-// carries it once `bake` has run, and this module's own tests never see it. About 90 MB of WAVs, so
-// the jar stores them. A build without the bake packs what is there; one that asks for it packs the
-// fresh output.
-val bakedRoot = layout.buildDirectory.dir("baked")
-val bakedAudio = bakedRoot.map { it.dir("crforge-render-audio/$dataVersion") }
+// The battle's sound, committed under audio/baked/ via git-lfs (vision principle 10: a clone is
+// usable as it is), a classpath root holding crforge-render-audio/<dataVersion>/: about 90 MB of WAVs,
+// so the jar stores them. The jar carries it and this module's own tests never see it. `bake`
+// regenerates it in place from the raw game package (tools/audio), and tools/migration/committed.py
+// holds each committed file to the bake's baseline, tools/migration/outputs.json.
+val bakedRoot = layout.projectDirectory.dir("baked")
+val bakedAudio = bakedRoot.dir("crforge-render-audio/$dataVersion")
 
 tasks.jar {
     entryCompression = ZipEntryCompression.STORED
@@ -63,6 +64,6 @@ tasks.register<Exec>("bake") {
         "--work",
         layout.buildDirectory.dir("bake-work").get().asFile.path,
         "--out",
-        bakedAudio.get().asFile.path,
+        bakedAudio.asFile.path,
     )
 }
