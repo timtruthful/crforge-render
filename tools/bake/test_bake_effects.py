@@ -196,6 +196,32 @@ class RowTest(unittest.TestCase):
         self.assertEqual(value["numbers"], {"LoadTime": 1200, "VariableDamageTime1": 2000, "VariableDamageTime2": 2000})
         self.assertIn("effects:filter_damage_right", state.filters)
 
+    def test_a_buff_keeps_its_hit_clock_damage_and_remove_scale(self):
+        rows = {
+            ("BUFF", "Snare"): {
+                "HitEffect": "boom",
+                "RemoveEffect": "boom",
+                "RemoveEffectScale": 70,
+                "HitFrequency": 1000,
+                "DamagePerSecond": 60,
+                "CrownTowerDamagePerHit": 14,
+                "HitTickFromSource": True,
+            }
+        }
+        table, state = self.state(rows)
+        value = bake_effects.row_value(table, state, "Snare")["BUFF"]
+        self.assertEqual(value["columns"], {"HitEffect": "boom", "RemoveEffect": "boom"})
+        self.assertEqual(
+            value["numbers"],
+            {
+                "RemoveEffectScale": 70,
+                "HitFrequency": 1000,
+                "DamagePerSecond": 60,
+                "CrownTowerDamagePerHit": 14,
+                "HitTickFromSource": 1,
+            },
+        )
+
     def test_a_buff_with_only_a_filter_is_kept(self):
         table, state = self.state({("BUFF", "Freeze"): {"FilterFile": "sc/effects.sc", "FilterExportName": "f"}})
         self.assertEqual(bake_effects.row_value(table, state, "Freeze"), {"BUFF": {"filter": "effects:f"}})

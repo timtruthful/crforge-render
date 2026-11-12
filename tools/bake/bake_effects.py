@@ -63,12 +63,13 @@ COLUMNS = {
     "BUFF": ("ContinuousEffect", "PreContinuousEffect", "MarkEffect", "Effect", "HitEffect", "TopEffect", "RemoveEffect", "DeathEffectOverride"),
 }
 COLUMNS["BUILDING"] = COLUMNS["CHARACTER"]
-# A buff's numbers its effects read (docs/findings/effects.md, "Status effects").
+# A buff's numbers its effects read (docs/findings/effects.md, "Status effects"): the hit clock and
+# its damage gate for HitEffect, and RemoveEffect's scale.
 BUFF_NUMBERS = (
     "EffectScale", "ContinuousEffectScale", "PreContinuousEffectScale", "PreContinuousEffectExclusiveTime",
-    "TopEffectVerticalOffset",
+    "TopEffectVerticalOffset", "RemoveEffectScale", "HitFrequency", "DamagePerSecond", "CrownTowerDamagePerHit",
 )
-BUFF_FLAGS = ("LoopContinuousEffect",)
+BUFF_FLAGS = ("LoopContinuousEffect", "HitTickFromSource")
 # A character's numbers its effects read: the inferno's beam stages (docs/findings/effects-colour.md).
 CHARACTER_NUMBERS = ("LoadTime", "VariableDamageTime1", "VariableDamageTime2")
 # The file the client's own filters are in: a unit's hit nudge and the clone look (Believed: the client

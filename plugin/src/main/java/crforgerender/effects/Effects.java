@@ -75,6 +75,9 @@ public final class Effects {
   /** What each buff on an entity plays, by entity id and buff row: docs/findings/effects.md. */
   private final Map<Integer, Map<String, Buff>> buffs = new HashMap<>();
 
+  /** Each entity's buffs as last told, one per instance: their hits and removals are read from them. */
+  private final Map<Integer, List<StatusFrame>> toldStatuses = new HashMap<>();
+
   /** A buff's lasting effects on one entity. */
   private static final class Buff {
     final Row row;
@@ -170,7 +173,12 @@ public final class Effects {
     for (StrikeFrame strike : frame.strikes()) {
       struck(strike, now);
     }
+    Set<Integer> dying = new HashSet<>();
+    for (DeathFrame death : frame.deaths()) {
+      dying.add(death.id());
+    }
     for (EntityFrame entity : frame.entities()) {
+      buffMoments(entity, dying.contains(entity.id()));
       statuses(entity);
     }
     beams(now);
@@ -313,6 +321,7 @@ public final class Effects {
     cloned.remove(last.id());
     attackingSince.remove(last.id());
     looks.left(last.id());
+    toldStatuses.remove(last.id());
     Map<String, Buff> buffsHeld = buffs.remove(last.id());
     if (buffsHeld != null) {
       buffsHeld.values().forEach(Buff::stop);
@@ -559,6 +568,90 @@ public final class Effects {
         buff.top = lasting(entity, top, 1f, false, topLift(row));
       }
     }
+  }
+
+  /**
+   * A buff's moments (16.402.20's logic buff, docs/findings/effects.md "A buff's moments"): its
+   * HitEffect at the carrier on each hit of its damage over time, and its RemoveEffect at the carrier,
+   * by RemoveEffectScale, as an instance goes, unless the carrier died. Instances are told one by one,
+   * so each counts. The API tells neither moment: a hit is derived from the instance's time, and a
+   * removal is an instance told last tick and not now. At a battle's first tick told, neither fires.
+   */
+  private void buffMoments(EntityFrame entity, boolean dying) {
+    List<StatusFrame> before = toldStatuses.getOrDefault(entity.id(), List.of());
+    toldStatuses.put(entity.id(), entity.statuses());
+    if (first) {
+      return;
+    }
+    Map<String, Integer> gone = new TreeMap<>();
+    for (StatusFrame status : before) {
+      gone.merge(status.name(), 1, Integer::sum);
+    }
+    for (StatusFrame status : entity.statuses()) {
+      gone.merge(status.name(), -1, Integer::sum);
+      Row row = table.row(status.name(), "BUFF");
+      if (row != null && hitDue(row, entity.kind(), status, 0)) {
+        start(row.columns().get("HitEffect"), entity, entity, entity.x(), entity.y(), 0, 0, Options.NONE);
+      }
+    }
+    if (dying) {
+      return;
+    }
+    for (Map.Entry<String, Integer> name : gone.entrySet()) {
+      Row row = table.row(name.getKey(), "BUFF");
+      if (name.getValue() <= 0 || row == null) {
+        continue;
+      }
+      // The visit that spends an instance's time still hits before the instance goes.
+      int spent = 0;
+      for (StatusFrame last : before) {
+        if (last.name().equals(name.getKey())
+            && last.remainingMs() > 0
+            && last.remainingMs() <= TICK_MS
+            && hitDue(row, entity.kind(), last, 1)) {
+          spent++;
+        }
+      }
+      for (int i = 0; i < Math.min(spent, name.getValue()); i++) {
+        start(row.columns().get("HitEffect"), entity, entity, entity.x(), entity.y(), 0, 0, Options.NONE);
+      }
+      String remove = row.columns().get("RemoveEffect");
+      for (int i = 0; remove != null && i < name.getValue(); i++) {
+        start(remove, entity, entity, entity.x(), entity.y(), 0, 0, percent(row, "RemoveEffectScale"), Options.NONE);
+      }
+    }
+  }
+
+  /**
+   * Whether a buff instance hits on the visit {@code ahead} visits after the one told, by 16.402.20's
+   * buff tick: each visit steps its time by 50 ms then counts toward a hit, and a hit comes as the
+   * count reaches HitFrequency over 50, the count starting again; a negative HitFrequency hits once,
+   * on the first visit. The visits are the time it has run, which a refresh keeps. Only a row with a
+   * HitEffect and damage plays one. A row whose hits follow their source (HitTickFromSource) counts
+   * from the source's age, which is not told, and one that never runs out tells no time: neither
+   * plays.
+   *
+   * @param row the buff's row
+   * @param kind the carrier's kind: a crown tower's damage is its per-hit column
+   * @param status the instance as told
+   * @param ahead visits after the one told
+   * @return whether it hits then
+   */
+  static boolean hitDue(Row row, EntityKind kind, StatusFrame status, int ahead) {
+    if (row.columns().get("HitEffect") == null || row.number("HitTickFromSource") != 0 || status.totalMs() < 0) {
+      return false;
+    }
+    boolean damage =
+        row.number("DamagePerSecond") > 0 || (kind == EntityKind.TOWER && row.number("CrownTowerDamagePerHit") > 0);
+    int visit = (status.totalMs() - status.remainingMs()) / TICK_MS + ahead;
+    int frequency = row.number("HitFrequency");
+    if (!damage || visit < 1 || frequency == 0) {
+      return false;
+    }
+    if (frequency < 0) {
+      return visit == 1;
+    }
+    return visit % Math.max(frequency / TICK_MS, 1) == 0;
   }
 
   private void advance(EntityFrame entity, Buff buff) {
