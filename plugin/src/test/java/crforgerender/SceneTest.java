@@ -414,6 +414,15 @@ class SceneTest {
   }
 
   @Test
+  @DisplayName("a projectile turns to its heading in game units, as the client's atan2 of logic positions does")
+  void projectileTurnInGameUnits() {
+    // dx = dy is 45 degrees up the screen in side 0's view, not the 38.7 it runs at on screen
+    // (docs/findings/aim-angles.md).
+    assertThat(ProjectilePose.screenDegrees(100, 100, 0)).isEqualTo(315f);
+    assertThat(ProjectilePose.screenDegrees(100, 100, 1)).isEqualTo(135f);
+  }
+
+  @Test
   @DisplayName("an ordinary export's frame is the slope: level in the middle, rising later, falling earlier")
   void slopeFrames() {
     assertThat(ProjectilePose.slopeFrame(0, 8)).isEqualTo(4);

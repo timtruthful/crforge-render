@@ -32,9 +32,9 @@ So with the chain at 1, one of the clip's units is `Scale` / 100 of the layer's 
 - **The 3D route for the ground:** when a settings test (`FUN_00c8fec8`) passes and the layer holds a 3D scene (`+0x110`), the same export is handed to a 3D object, and `FUN_009578e4` gives that object the same 15 and 12 (`FUN_008c3bc0`). How that object draws it was not read. **Believed** that it keeps the 2D route's proportions, as it is given the same factors. The renderer follows the 2D route.
 - **The layer's parent and the screen:** the replay framing scales the whole layer to the stage (`hud-020`), ground and units together, so it changes no proportion between them.
 
-### Aim angles, a lead (**Known** for the helper, not its use)
+### Aim angles (**Known** on 16.402.20; issue #74)
 
-`FUN_0094f314` takes two game positions, maps both through the layer's mapping, and returns the angle between the two **screen** points, plus 90, modulo 360. So the client works out at least this angle on screen, where the renderer works aims out in game units (`camera`'s aim-angle note). Its callers were not read, so which aims use it is not known: issue #74.
+`FUN_0094f314` takes two game positions, maps both through the layer's mapping, and returns the angle between the two **screen** points, plus 90, modulo 360. Its three callers only aim a timed action pose. A unit's facing, a `turret` child and a projectile's turn take their angles in game units, as the renderer does: [`aim-angles.md`](aim-angles.md).
 
 ## What the renderer does
 

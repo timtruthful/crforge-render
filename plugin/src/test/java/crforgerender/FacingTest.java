@@ -1,6 +1,7 @@
 package crforgerender;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.util.SplittableRandom;
 import org.junit.jupiter.api.DisplayName;
@@ -58,6 +59,19 @@ class FacingTest {
     assertThat(facing.clip()).isEqualTo(0);
     facing.update(100, 0, 0, Facing.CHANGE_LIMIT_TICKS);
     assertThat(facing.clip()).isEqualTo(4);
+  }
+
+  @Test
+  @DisplayName("the angle is the heading's in game units, as the client's, not the one it runs at on screen")
+  void angleInGameUnits() {
+    // The client takes the logic object's own angle (FUN_00944f78, docs/findings/aim-angles.md),
+    // with no screen mapping, so a game unit counts the same both ways.
+    assertThat(Facing.angle(100, 100, 0) % 360).isCloseTo(45.0, within(1e-9));
+    assertThat(Facing.angle(100, -100, 0) % 360).isCloseTo(135.0, within(1e-9));
+    // 1000 across and 1280 along is 52 degrees off the arena's width: angle 38, bucket 1 of 18 at 9
+    // directions. Taken on screen (0.03 across, 0.024 along) it would run 45.7 degrees off the
+    // width, angle 44.3, bucket 2.
+    assertThat(Facing.bucket(Facing.angle(1000, 1280, 0), 9)).isEqualTo(1);
   }
 
   @Test
