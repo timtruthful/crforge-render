@@ -76,20 +76,20 @@ class ArenaCameraTest {
   @DisplayName("at 720 by 1280 the replay framing draws the arena inside the view, 250 art units below the top")
   void arenaInsideTheView() {
     ArenaProjection bottom = ArenaCamera.of(REPLAY, WIDTH, LENGTH, 720, 1280, 0).projection();
-    // 1280 pixels show 1200 art units: the arena's 536.4 across at 0.0298 an art unit are 572.2
-    // pixels, centred; its far edge is 250 art units (266.7 pixels) below the top, and its 772
-    // along at 0.024125 are 823.5 pixels. docs/parity/README.md, hud-layout: x 74 to 646, y 190 to
-    // 1013 from the bottom.
-    assertThat(bottom.pixelX(0)).isCloseTo(73.92f, within(0.05f));
-    assertThat(bottom.pixelX(WIDTH)).isCloseTo(646.08f, within(0.05f));
+    // 1280 pixels show 1200 art units: the arena's 540 across at 0.03 an art unit are 576 pixels,
+    // centred; its far edge is 250 art units (266.7 pixels) below the top, and its 768 along at
+    // 0.024 are 819.2 pixels, leaving the client's 182 below. docs/parity/README.md, hud-layout:
+    // x 72 to 648, y 194 to 1013 from the bottom.
+    assertThat(bottom.pixelX(0)).isCloseTo(72f, within(0.05f));
+    assertThat(bottom.pixelX(WIDTH)).isCloseTo(648f, within(0.05f));
     assertThat(bottom.pixelY(LENGTH)).isCloseTo(1280 - 250 * 1280 / 1200f, within(0.05f));
-    assertThat(bottom.pixelY(0)).isCloseTo(189.87f, within(0.05f));
+    assertThat(bottom.pixelY(0)).isCloseTo(182 * 1280 / 1200f, within(0.05f));
     assertThat(bottom.x(360)).isCloseTo(9000f, within(1f));
 
     ArenaProjection top = ArenaCamera.of(REPLAY, WIDTH, LENGTH, 720, 1280, 1).projection();
     // Side 1's view is half a turn round: its own corner is at the bottom left, the far edge y 0.
-    assertThat(top.pixelX(WIDTH)).isCloseTo(73.92f, within(0.05f));
-    assertThat(top.pixelY(LENGTH)).isCloseTo(189.87f, within(0.05f));
+    assertThat(top.pixelX(WIDTH)).isCloseTo(72f, within(0.05f));
+    assertThat(top.pixelY(LENGTH)).isCloseTo(182 * 1280 / 1200f, within(0.05f));
     assertThat(top.pixelY(0)).isCloseTo(1280 - 250 * 1280 / 1200f, within(0.05f));
     assertThat(top.scaleX()).isNegative();
     assertThat(top.scaleY()).isNegative();

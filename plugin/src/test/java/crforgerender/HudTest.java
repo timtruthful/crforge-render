@@ -312,8 +312,8 @@ class HudTest {
     assertThat(HudData.barRow(null, EntityKind.BUILDING)).isEqualTo("Medium");
   }
 
-  /** The fitted art units a game unit, along and across (docs/parity/README.md, camera). */
-  private static final float ART_ALONG = 0.024125f;
+  /** The camera's art units a game unit along the arena (docs/parity/README.md, camera). */
+  private static final float ART_ALONG = ArenaCamera.ART_PER_UNIT_Y;
 
   @Test
   void theFarKingsBarSitsOnItsArtAndClearOfTheTopPanel() {

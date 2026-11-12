@@ -74,7 +74,7 @@ W-16 left how a particle moves unread. **Known (code, 16.402.20)**, in the const
 
 | What | Rule |
 |---|---|
-| Space | Scene units, 500 game units each. The client's screen is `x × 15`, `(y − z / 2) × 12` pixels. That agrees with the plugin's 40 game units a clip unit, chosen by eye earlier, within its straight-down camera |
+| Space | Scene units, 500 game units each. The client's screen is `x × 15`, `(y − z / 2) × 12` pixels. The plugin's camera now takes the same 15 and 12 (`camera`, [`unit-art-scale.md`](unit-art-scale.md)); its scene counts 40 game units a clip unit, which that camera turns into one art unit |
 | Direction | `ParticleRandomAngle`: min plus a draw. Otherwise evenly by spawn index over the range. **Plus the spawn's angle, always**: 0 for a unit's death, the hit's direction for `DamageEffect`, the flight for a projectile's `HitEffect` or `DeathEffect`, the attacker's heading for `ProjectileEffect`. Graphics-side spawns take 0 here, as their angle was not read. **Plus the owner's facing only for a row with `ParticleAngleRelativeToParent`**: a projectile's flight, else the unit's heading. The owner is taken as the entity the effect is placed at |
 | Speed | `ParticleMinSpeed` plus a draw × the effect's scale. **Falls by `Inertia × dt × 0.001`, and stops at 0** |
 | Position | Starts at radius `(min + draw) / 2` along the direction, plus `ParticleStartX × 0.1` and an area offset. Moves by `speed × direction × dt × 0.0001` |

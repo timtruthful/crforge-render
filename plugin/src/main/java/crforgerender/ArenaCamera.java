@@ -28,14 +28,15 @@ record ArenaCamera(
     int bottomSide) {
 
   /**
-   * Art units per game unit, across and along the arena: the ground's 18 by 32 grid, fitted by eye
-   * on {@code goblin_bgr} (docs/parity/README.md, camera). A clip's art shows at one art unit to a
-   * clip unit, as the ground's does, so the two stay in proportion. The client's battle layer takes
-   * 0.03 and 0.024 of its units a game unit (docs/findings/hud.md, replay framing), within 1 percent.
+   * Art units per game unit, across and along the arena: the client's battle layer, 15 and 12 of its
+   * units for every 500 game units (16.402.20, read; docs/findings/hud.md, replay framing). The
+   * ground's clip sits in that layer at scale 1 and a unit's at its row's {@code Scale}, so a clip
+   * unit is an art unit (docs/findings/arena-towers.md, unit art scale). The ground's 18 by 32 grid,
+   * fitted by eye on {@code goblin_bgr}, gave 0.0298 and 0.024125, within 1 percent of these.
    */
-  static final float ART_PER_UNIT_X = 0.0298f;
+  static final float ART_PER_UNIT_X = 15f / 500;
 
-  static final float ART_PER_UNIT_Y = 0.024125f;
+  static final float ART_PER_UNIT_Y = 12f / 500;
 
   /**
    * The camera for a view. With no location the arena fills the view. A location's is framed as the
