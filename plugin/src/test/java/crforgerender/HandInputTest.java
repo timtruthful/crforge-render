@@ -90,12 +90,12 @@ class HandInputTest {
   }
 
   @Test
-  @DisplayName("a tap on the selected card lets it go; a press on it that drags away still plays it")
-  void tapSelectedDeselects() {
+  @DisplayName("a tap on the selected card keeps it selected, as the client's; a press on it that drags away plays it")
+  void tapSelectedKeepsIt() {
     HandInput input = new HandInput();
     assertThat(input.command(CELLS, PROJECTION, 0, 2, 400, 100, false))
         .isEqualTo(new CardCommand.Select(0, 2));
-    assertThat(input.command(CELLS, PROJECTION, 0, 2, 410, 90, true)).isEqualTo(new CardCommand.Deselect());
+    assertThat(input.command(CELLS, PROJECTION, 0, 2, 410, 90, true)).isNull();
     input.command(CELLS, PROJECTION, 0, 2, 400, 100, false);
     assertThat(input.command(CELLS, PROJECTION, 0, 2, ARENA_X, ARENA_Y, true))
         .isInstanceOf(CardCommand.Play.class);

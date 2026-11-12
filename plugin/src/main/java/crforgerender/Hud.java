@@ -178,18 +178,35 @@ record Hud(
    * @param progress how far along, 0 to 1
    */
   static float settle(float from, float to, float progress) {
+    return move(from, to, progress, SETTLE_REACH, Math.abs(to - from) * SETTLE_OVERSHOOT, SETTLE_SWING);
+  }
+
+  /**
+   * The client's move between two values, {@code FUN_01533fb0} of 16.402.20: {@code from} before the
+   * start; over the first {@code reach} of the way it runs linearly to past {@code to} by {@code
+   * overshoot}, signed as {@code to - from}; over the next {@code swing} it swings back about {@code
+   * to} on a sine of a quarter turn per {@code reach} of the way, its reach falling linearly to
+   * nothing; then it rests on {@code to}.
+   *
+   * @param from where it starts
+   * @param to where it settles
+   * @param progress how far along, 0 to 1
+   * @param reach the share of the way spent reaching past {@code to}
+   * @param overshoot how far past {@code to} it reaches, unsigned
+   * @param swing the share of the way spent swinging back
+   */
+  static float move(float from, float to, float progress, float reach, float overshoot, float swing) {
     if (progress < 0) {
       return from;
     }
-    float reach = Math.abs(to - from) * SETTLE_OVERSHOOT;
-    float over = to - from >= 0 ? reach : -reach;
-    if (progress < SETTLE_REACH) {
-      return from + (to - from + over) * progress / SETTLE_REACH;
+    float over = to - from >= 0 ? overshoot : -overshoot;
+    if (progress < reach) {
+      return from + (to - from + over) * progress / reach;
     }
-    if (progress < SETTLE_REACH + SETTLE_SWING) {
-      float past = progress - SETTLE_REACH;
-      float wave = (float) Math.sin(past * (Math.PI / 2) / SETTLE_REACH + Math.PI / 2);
-      return to + wave * (1 - past / SETTLE_SWING) * over;
+    if (progress < reach + swing) {
+      float past = progress - reach;
+      float wave = (float) Math.sin(past * (Math.PI / 2) / reach + Math.PI / 2);
+      return to + wave * (1 - past / swing) * over;
     }
     return to;
   }

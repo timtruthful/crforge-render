@@ -56,11 +56,10 @@ final class HudPainter {
   private static final float BADGE_MIDDLE = 61;
 
   /**
-   * How far the selected hand card is raised towards the arena, as a share of its cell's height. Not
-   * read: the client's selected-card look was not found, so this is chosen (docs/parity/README.md,
-   * hand-input).
+   * How far each hand card stands raised towards the arena: the client's move for a selected card, in
+   * the panel's units (docs/parity/README.md, hand-input).
    */
-  static final float SELECTED_RAISE = 0.15f;
+  private final CardRaise raised = new CardRaise(System::nanoTime);
 
   private final ArtLibrary library;
 
@@ -762,13 +761,12 @@ final class HudPainter {
       if ("cardArea".equals(name)) {
         List<CardFrame> hand = panel.hand();
         float cell = (float) (field.right() - field.left()) / Math.max(hand.size(), 1);
-        float height = field.bottom() - field.top();
         for (int i = 0; i < hand.size(); i++) {
           float left = field.left() + i * cell;
           // The cell the viewer presses is the slot's place, raised or not.
           float[] pixels = cellPixels(matrix, left, field.top(), left + cell, field.bottom(), viewWidth, viewHeight);
           HudPainter.this.hand.add(new HandInput.Cell(panel.side(), i, pixels[0], pixels[1], pixels[2], pixels[3]));
-          float raise = i == selectedSlot ? raise(matrix, towardArena * SELECTED_RAISE * height) : 0;
+          float raise = raise(matrix, towardArena * raised.raise(panel.side(), i, hand.get(i).name(), i == selectedSlot));
           card(hand.get(i), matrix, left, field.top() + raise, left + cell, field.bottom() + raise, true);
         }
         return true;
@@ -781,11 +779,11 @@ final class HudPainter {
     }
 
     /**
-     * A move of {@code distance} marker units, signed so that it goes towards the arena on screen: the
-     * marker may be flipped, and the distance stays a fraction of the cell's own height.
+     * A move along the stage's y of {@code distance} panel units, which the panel draws at the stage's
+     * scale, in the marker's own units: the marker may be scaled or flipped.
      */
     private float raise(float[] matrix, float distance) {
-      return distance * Math.signum(matrix[3]);
+      return distance == 0 || matrix[3] == 0 ? 0 : distance / matrix[3];
     }
 
     @Override

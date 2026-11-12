@@ -12,19 +12,19 @@ import org.crforge.presentation.PresentContext;
  * command under its own rules and refuses what they refuse: the plugin only asks.
  *
  * <ul>
- *   <li>A press on a hand card selects it.
+ *   <li>A press on a hand card selects it, the selected one too: as the client's card item, which
+ *       selects on every press and lets a card go only when it is played or another is selected.
  *   <li>A release away from the hand after a press on a card plays it there: a drag from the card
- *       onto the arena. A release back on the hand leaves it selected.
- *   <li>A press and release on the card that was already selected lets it go.
+ *       onto the arena. A release back on the hand leaves it selected, as the client's does.
  *   <li>A press away from the hand, with a card selected, plays it at the battle position drawn
  *       under the pixel: a tap on the arena. With none selected, the press is the host's (a hover's
  *       inspect click, or nothing).
  * </ul>
  *
- * The client's own input rules were read only in part: its card item selects on a press, and starts
- * a drag 15 of its touch's units from the press, units not identified, so a release here counts as a
- * drag when it is off the hand. The other moves are the usual touch hand's, chosen; the host's rules
- * decide what plays.
+ * The client starts a drag once the pointer is 15 of its touch's units from the press, units not
+ * identified, so a release here counts as a drag when it is off the hand. That a tap on the arena
+ * plays the selected card is the client's battle screen's, read only in part. The host's rules decide
+ * what plays (docs/findings/hud.md, "Playing from the drawn hand").
  */
 final class HandInput {
 
@@ -44,9 +44,6 @@ final class HandInput {
 
   /** The card the button went down on, until it comes up, or null. */
   private Cell pressed;
-
-  /** Whether that card was the selected one when the button went down on it. */
-  private boolean pressedSelected;
 
   /** The hand card drawn at a pixel, the last such cell painted, or null. */
   static Cell cellAt(List<Cell> cells, float x, float y) {
@@ -84,25 +81,15 @@ final class HandInput {
     if (!released) {
       pressed = at;
       if (at != null) {
-        pressedSelected = selection && at.side() == selectedSide && at.slot() == selectedSlot;
         return new CardCommand.Select(at.side(), at.slot());
       }
       return selection ? play(projection, x, y) : null;
     }
     Cell from = pressed;
-    boolean wasSelected = pressedSelected;
     pressed = null;
-    pressedSelected = false;
-    if (from == null) {
-      return null;
-    }
-    if (at != null) {
-      // Back on the hand: a tap on the card already selected lets it go; otherwise it stays selected.
-      return wasSelected && at.side() == from.side() && at.slot() == from.slot()
-          ? new CardCommand.Deselect()
-          : null;
-    }
-    return play(projection, x, y);
+    // A release back on the hand leaves the card selected; one away from it after a press on a card
+    // is a drag that plays it there.
+    return from == null || at != null ? null : play(projection, x, y);
   }
 
   /** A play at the battle position drawn under a pixel, or null with no camera reported yet. */

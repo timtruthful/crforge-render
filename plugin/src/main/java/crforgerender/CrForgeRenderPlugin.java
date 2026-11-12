@@ -260,9 +260,9 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   /**
    * What a press or release on the drawn hand or arena asks of the host's hand, so the hand the HUD
    * draws plays cards (docs/parity/README.md, hand-input): a press on a card selects it, a release on
-   * the arena after it plays it there, a tap on the arena plays the selected card, and a tap on the
-   * selected card lets it go. The host checks and carries out each command under its own rules. The
-   * pixel is counted as for {@link #entityAt}.
+   * the arena after it plays it there, and a tap on the arena plays the selected card; as the
+   * client's, a tap on the selected card keeps it selected. The host checks and carries out each
+   * command under its own rules. The pixel is counted as for {@link #entityAt}.
    */
   @Override
   public CardCommand cardCommandAt(float pixelX, float pixelY, boolean released) {
