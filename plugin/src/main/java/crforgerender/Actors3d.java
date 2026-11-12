@@ -31,12 +31,13 @@ final class Actors3d {
     SplittableRandom random;
 
     /**
-     * The step of the row's attack sequence whose state an attack shows: 0 when the actor is made
-     * (where the client first sets it is not read), then the battle's step from the tick its clip
-     * starts its wind-up (docs/findings/3d-more-actors.md, "Attack sequences"). Kept across
-     * states, as the client keeps it.
+     * The step of the row's attack sequence whose state an attack shows: the battle's step from the
+     * tick its clip starts its wind-up, held until another is taken, and {@link
+     * AttackClips#NO_STEP} outside an attack, which the client sets on any update outside one
+     * (docs/findings/3d-more-actors.md, "Attack sequences"). While none is held, the battle's step
+     * is drawn ({@link AttackClips#drawnStep}).
      */
-    int shownStep;
+    int shownStep = AttackClips.NO_STEP;
 
     /** The last heading the battle told, in the arena: x along the width, y towards side 1. */
     int headingX;
@@ -94,13 +95,15 @@ final class Actors3d {
         track.draws.clear();
       }
       int step = entity.attack().sequenceIndex();
-      if (step != track.shownStep
+      String token = Scene.Units.action(entity);
+      if (!token.equals("attack1")) {
+        track.shownStep = AttackClips.NO_STEP;
+      } else if (step != track.shownStep
           && switchesStep(
               actor,
               step,
-              Scene.Units.action(entity),
-              AttackTime.of(
-                  entity, actor.loadTimeMs, actor.hitSpeedMs, frame.tick() - track.stateTick))) {
+              token,
+              AttackTime.of(entity, actor.loadTimeMs, actor.hitSpeedMs, frame.tick() - track.stateTick))) {
         track.shownStep = step;
       }
       if (entity.headingX() != 0 || entity.headingY() != 0) {
@@ -283,7 +286,11 @@ final class Actors3d {
     Shown shown =
         shown(
             actor,
-            shownState(actor, track.state, token, track.shownStep),
+            shownState(
+                actor,
+                track.state,
+                token,
+                AttackClips.drawnStep(actor.attackSequence, track.shownStep, entity.attack().sequenceIndex())),
             token,
             ticksInState,
             AttackTime.of(entity, actor.loadTimeMs, actor.hitSpeedMs, ticksInState),

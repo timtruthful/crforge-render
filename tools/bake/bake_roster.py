@@ -759,6 +759,62 @@ def character_hiding(row):
     return {"hideTimeMs": number(row, "HideTimeMs"), "upTimeMs": number(row, "UpTimeMs")}
 
 
+# AttackSequenceMode by name, as client 16.402.20's loader reads it (FUN_00edfdfc); another name is 0.
+ATTACK_SEQUENCE_MODES = {"None": 0, "StaticLoop": 1, "HittimeLoop": 2, "Hittime": 3, "Manual": 4}
+
+
+def attack_order(row):
+    """A row's attack sequence as client 16.402.20's loader builds it: (order, mode, entries).
+
+    The order is the AttackSequence column, whose mode is AttackSequenceMode's, 1 for none named.
+    Without that column, the order is a single 0; and for a row without an AttackSequenceList, while
+    the last entry has a variable damage time the next numbered entry joins it (`VariableDamageTime1`,
+    then `VariableDamageTime2`), the first of them making the mode 3 (`Hittime`). The entries are
+    the list's, or else the row's own columns, in order (docs/findings/attack-clips.md).
+    """
+    order = row.get("AttackSequence")
+    order = [order] if isinstance(order, int) else list(order or [])
+    listed = row.get("AttackSequenceList") or []
+    if order:
+        mode = ATTACK_SEQUENCE_MODES.get(row.get("AttackSequenceMode") or "StaticLoop", 0)
+    else:
+        order, mode = [0], 0
+        if not listed and number(row, "VariableDamageTime1") >= 1:
+            order, mode = [0, 1], 3
+            if number(row, "VariableDamageTime2") >= 1:
+                order.append(2)
+    if listed:
+        entries = [entry if isinstance(entry, dict) else {} for entry in listed]
+    else:
+        entries = [{"VisualHitSpeed": number(row, "VisualHitSpeed")}]
+        entries += [{"VisualHitSpeed": number(row, "VisualHitSpeed%d" % n)} for n in (2, 3)]
+    return [int(step) for step in order], mode, entries
+
+
+def character_attack(row, name, gaps):
+    """The columns that pick a row's attack clip (docs/findings/attack-clips.md),
+    or None for a row whose attack always shows `attack1` by them."""
+    attack = {}
+    if number(row, "AttackStateCount") >= 2:
+        attack["stateCount"] = number(row, "AttackStateCount")
+        attack["finishTimeMs"] = number(row, "AttackFinishTime")
+    order, mode, entries = attack_order(row)
+    if len(order) > 1:
+        steps = [entries[step] if 0 <= step < len(entries) else {} for step in order]
+        if any(truthy(step.get("DisableAttackAnimationFrameMatching")) for step in steps):
+            # The client plays such a step's clip at its own rate, a rule the plugin does not draw.
+            gaps.append({"row": name, "why": "an attack sequence step disables attack animation frame matching"})
+            return attack or None
+        attack["sequence"] = order
+        attack["sequenceMode"] = mode
+        first = number(steps[0], "VisualHitSpeed")
+        if first > 0:
+            attack["visualHitSpeedMs"] = first
+    if truthy(row.get("ResetHitTimerWhenNoTarget")):
+        attack["resetHitTimerWhenNoTarget"] = True
+    return attack or None
+
+
 def character_shadow(row, name, gaps):
     """The columns of a row's silhouette, or None if the row does not draw one
     (docs/findings/character-shadow.md)."""
@@ -804,6 +860,10 @@ def row_art(rows, name, kind, row, load_sc, gaps):
         hiding = character_hiding(row)
         if hiding:
             entry["hiding"] = hiding
+        if kind == "CHARACTER":
+            attack = character_attack(row, name, gaps)
+            if attack:
+                entry["attack"] = attack
         shadow = character_shadow(row, name, gaps)
         if shadow:
             entry["shadow"] = shadow

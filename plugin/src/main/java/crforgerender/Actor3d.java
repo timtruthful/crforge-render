@@ -347,7 +347,7 @@ final class Actor3d {
    * {@code Attack2} to {@code Attack4}, and otherwise the attack's own slot 2.
    */
   static int sequenceSlot(int entry) {
-    return entry >= 1 && entry <= 3 ? entry + 5 : 2;
+    return AttackClips.stepSlot(entry);
   }
 
   /** The ASM state of a step of {@link #attackSequence}, through the remapping; null if it names none. */

@@ -367,6 +367,20 @@ final class Scene {
 
       int hideTick;
 
+      /**
+       * The attack sequence step whose clip an attack shows, held across ticks as the client holds
+       * it, and {@link AttackClips#NO_STEP} outside an attack (docs/findings/attack-clips.md).
+       */
+      int heldStep = AttackClips.NO_STEP;
+
+      /** The token an attack shows this tick, by {@link AttackClips}; null outside an attack. */
+      String attackToken;
+
+      /** The attack clip shown last tick, and its frame (-1 where not scheduled), while attacking. */
+      String lastAttackToken;
+
+      int lastAttackFrame = -1;
+
       Unit(int directions, int firstTick, SplittableRandom random) {
         this.firstTick = firstTick;
         facing = new Facing(directions);
@@ -377,6 +391,8 @@ final class Scene {
     private static final int RUN_PHASE_TICKS = 20;
 
     private static final String IDLE = "idle1";
+
+    private static final String ATTACK = "attack1";
 
     /** Game units a clip's unit covers: docs/parity/README.md, placement-scale. */
     static final float GAME_UNITS_PER_CLIP_UNIT = 40f;
@@ -432,6 +448,7 @@ final class Scene {
           unit.stateTick = frame.tick();
         }
         unit.facing.update(entity.headingX(), entity.headingY(), bottomSide, frame.tick());
+        unit.attackToken = attackToken(row, unit, entity, frame.tick());
         if (row.hiding() != null) {
           hide(unit, row.hiding(), entity, frame.tick(), fresh);
         }
@@ -439,6 +456,111 @@ final class Scene {
       }
       units.clear();
       units.putAll(kept);
+    }
+
+    /** A row's clips and export for an entity: its side's, or its shield's while one holds. */
+    private record BodyArt(Roster.ClipSet clips, String export) {}
+
+    private BodyArt bodyArt(Roster.Row row, EntityFrame entity) {
+      boolean blue = entity.side() == bottomSide;
+      Roster.ClipSet clips = clips(row, blue);
+      String export = blue ? row.blue() : row.red();
+      // The shield's art while the battle says one holds: docs/parity/README.md, shield-art.
+      Roster.ClipSet shield = blue ? row.blueShieldClips() : row.redShieldClips();
+      if (entity.shield() > 0 && !shield.tokens().isEmpty()) {
+        clips = shield;
+        export = blue ? row.blueShield() : row.redShield();
+      }
+      return new BodyArt(clips, export);
+    }
+
+    /**
+     * The attack token an attacking unit shows this tick, by the client's rule ({@link
+     * AttackClips}), holding the sequence step it shows from tick to tick; null outside an attack,
+     * which lets go of the step held, as any update of the client's outside an attack does. A slot
+     * whose clip the row lacks shows {@code attack1} (the client reports it as an error).
+     */
+    private String attackToken(Roster.Row row, Unit unit, EntityFrame entity, int tick) {
+      if (!action(entity).equals(ATTACK)) {
+        unit.heldStep = AttackClips.NO_STEP;
+        unit.lastAttackToken = null;
+        return null;
+      }
+      Roster.Attack attack = row.attack();
+      BodyArt look = bodyArt(row, entity);
+      int clips = AttackClips.count(look.clips());
+      AttackClips.Rule rule = AttackClips.rule(attack, clips);
+      // A first step with a VisualHitSpeed takes another frame rule, and lets go of the step held on
+      // every update: not drawn, it shows attack1 (docs/findings/attack-clips.md).
+      if (rule == AttackClips.Rule.ONE || rule != AttackClips.Rule.CYCLE && attack.visualHitSpeedMs() > 0) {
+        return null;
+      }
+      AttackTime time = AttackTime.of(entity, row.loadTimeMs(), row.hitSpeedMs(), tick - unit.stateTick);
+      int slot =
+          rule == AttackClips.Rule.CYCLE
+              ? AttackClips.cycleSlot(time.timerMs(), time.periodMs(), attack.finishTimeMs(), clips)
+              : sequenceSlot(row, unit, entity, look, time, rule == AttackClips.Rule.SEQUENCE_RESET);
+      String token = AttackClips.token(slot);
+      token = look.clips().has(token) ? token : ATTACK;
+      if (rule == AttackClips.Rule.SEQUENCE_RESET) {
+        // What the reset switch compares the step held against on the next tick.
+        unit.lastAttackToken = token;
+        unit.lastAttackFrame = attackClipFrame(attackClip(row, unit, look, token), time.timerMs(), time.periodMs());
+      }
+      return token;
+    }
+
+    /**
+     * The slot of a row drawn by its attack sequence: the battle's step is taken once its clip, timed
+     * on the attack timer within its cycle as a first attack is, shows a frame past 0, its wind-up
+     * begun; with {@code ResetHitTimerWhenNoTarget}, also once the step held has played its clip to
+     * the end. Until then the step held shows, timed on the whole timer.
+     */
+    private int sequenceSlot(Roster.Row row, Unit unit, EntityFrame entity, BodyArt look, AttackTime time, boolean reset) {
+      List<Integer> sequence = row.attack().sequence();
+      int battle = entity.attack().sequenceIndex();
+      int timer = time.timerMs();
+      int hitSpeed = time.periodMs();
+      if (unit.heldStep != battle && AttackClips.inSequence(sequence, battle) && hitSpeed > 0) {
+        int entry = sequence.get(battle);
+        int taken = reset ? AttackClips.switchSlot(entry) : AttackClips.stepSlot(entry);
+        boolean starts =
+            attackClipFrame(attackClip(row, unit, look, AttackClips.token(taken)), timer % hitSpeed, hitSpeed) > 0;
+        boolean ends = false;
+        if (reset && unit.heldStep != AttackClips.NO_STEP) {
+          String held = AttackClips.token(AttackClips.stepSlot(sequence.get(unit.heldStep)));
+          ScArt.Clip clip = attackClip(row, unit, look, held);
+          ends =
+              held.equals(unit.lastAttackToken)
+                  && AttackClips.playedOut(attackClipFrame(clip, timer, hitSpeed), unit.lastAttackFrame, clip.frameCount());
+        }
+        if (starts || ends) {
+          unit.heldStep = battle;
+          return taken;
+        }
+      }
+      return AttackClips.stepSlot(sequence.get(AttackClips.drawnStep(sequence, unit.heldStep, battle)));
+    }
+
+    /** A unit's attack clip of a token in its facing; {@code attack1}'s where the row lacks the token. */
+    private ScArt.Clip attackClip(Roster.Row row, Unit unit, BodyArt look, String token) {
+      String shown = look.clips().has(token) ? token : ATTACK;
+      int[] digits = look.clips().tokens().get(shown);
+      int index = Math.min(unit.facing.clip(), digits.length - 1);
+      return library.art(row.sc()).export(look.export() + "_" + shown + "_" + digits[index]);
+    }
+
+    /**
+     * The frame an attack clip shows at an attack timer, by W-05's schedule, or -1 for a clip the
+     * schedule does not time (no label past frame 0), as {@link #tokenSprite} draws it.
+     */
+    static int attackClipFrame(ScArt.Clip clip, int timerMs, int hitSpeedMs) {
+      int label = clip.label("action_frame");
+      label = label >= 0 ? label : clip.label("action_frame1");
+      if (hitSpeedMs <= 0 || label <= 0) {
+        return -1;
+      }
+      return ClipClock.attackFrame(timerMs, hitSpeedMs, clip.durationMs(), clip.frameCount(), label);
     }
 
     /**
@@ -654,19 +776,17 @@ final class Scene {
         EntityFrame previous,
         float share) {
       boolean blue = entity.side() == bottomSide;
-      Roster.ClipSet clips = clips(row, blue);
-      String export = blue ? row.blue() : row.red();
-      // The shield's art while the battle says one holds: docs/parity/README.md, shield-art.
-      Roster.ClipSet shield = blue ? row.blueShieldClips() : row.redShieldClips();
-      if (entity.shield() > 0 && !shield.tokens().isEmpty()) {
-        clips = shield;
-        export = blue ? row.blueShield() : row.redShield();
-      }
+      BodyArt body = bodyArt(row, entity);
+      Roster.ClipSet clips = body.clips();
+      String export = body.export();
       ScArt art = library.art(row.sc());
       float scale = GAME_UNITS_PER_CLIP_UNIT * row.scalePercent() / 100f;
       float alpha = entity.hidden() ? HIDDEN_ALPHA : 1f;
       int lift = lift(entity);
       String token = token(entity, clips);
+      if (ATTACK.equals(token) && unit.attackToken != null) {
+        token = unit.attackToken;
+      }
       if (token != null) {
         return tokenSprite(row, unit, entity, tick, x, y, clips, export, token, art, scale, lift, alpha);
       }
@@ -854,7 +974,7 @@ final class Scene {
       }
       return switch (entity.state()) {
         case MOVING, SPAWN_PATHFIND, INGAME_PATHFIND, ROUTE_FOLLOWING_ALTERNATE -> "run1";
-        case ATTACKING -> "attack1";
+        case ATTACKING -> ATTACK;
         case DEPLOYING, WAITING_TO_DEPLOY -> "deploy1";
         case DASHING -> "dash1";
         case JUMPING -> "jump1";
