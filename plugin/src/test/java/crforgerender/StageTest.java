@@ -425,18 +425,18 @@ class StageTest {
   }
 
   @Test
-  @DisplayName("a tower's bar is anchored at the top of its side's art, rounded up, as the client reads it")
+  @DisplayName("a tower with a troop anchors its bar at the top of its side's art, rounded up; one with none at its place")
   void barAnchorIsTheTopOfTheSidesArt() {
-    // KingTower_blue's and KingTower_red's tops on 16.635.3: -80.75 and -75.
+    // KingTower_blue's and KingTower_red's tops on 16.635.3: -80.75 and -75; StarTower_base_blue's -65.
     String sc =
         """
         {"exports":{"king_b":1,"king_r":2,"base":3},
          "matrices":[1,0,0,1,0,0],"colors":[],"atlases":{},
-         "shapes":{"100":[[0,0,-80.75,0,0,0,50,0,0]],"101":[[0,0,-75,0,0,0,53,0,0]]},
+         "shapes":{"100":[[0,0,-80.75,0,0,0,50,0,0]],"101":[[0,0,-75,0,0,0,53,0,0]],"102":[[0,0,-65,0,0,0,40,0,0]]},
          "clips":{
           "1":{"fps":30,"labels":{},"children":[100],"blend":[0],"frames":[[0,0,0]]},
           "2":{"fps":30,"labels":{},"children":[101],"blend":[0],"frames":[[0,0,0]]},
-          "3":{"fps":30,"labels":{},"children":[],"blend":[],"frames":[[]]}}}
+          "3":{"fps":30,"labels":{},"children":[102],"blend":[0],"frames":[[0,0,0]]}}}
         """;
     ScArt art = ScArt.parse(sc);
     ArtLibrary library =
@@ -452,12 +452,15 @@ class StageTest {
           }
         };
     Stage tops = new Stage(Arena.parse(ARENA), library);
+    // A tower whose row has a troop (AttachedCharacter) reads its side's clip.
+    assertThat(tops.barAnchor(princess(3, 0), 0)).isEqualTo(-65f);
+    assertThat(tops.barAnchor(princess(3, 0), 1)).isEqualTo(-65f);
+    // KingTower has none: the client reads no clip, whatever its art's bounds, on either side.
     EntityFrame own = king(100, false, 0, 0);
-    // The viewer's own side shows the blue clip, the other side the red one.
-    assertThat(tops.barAnchor(own, 0)).isEqualTo(-80f);
-    assertThat(tops.barAnchor(own, 1)).isEqualTo(-75f);
+    assertThat(tops.barAnchor(own, 0)).isZero();
+    assertThat(tops.barAnchor(own, 1)).isZero();
     // Art with no bounds anchors at the tower's place; what is not a tower this stage draws, too.
-    assertThat(tops.barAnchor(princess(3, 0), 0)).isZero();
+    assertThat(stage.barAnchor(princess(3, 0), 0)).isZero();
     EntityFrame troop =
         new EntityFrame(
             5, EntityKind.TROOP, 0, "KingTower", 0, 0, 500, 10, 10, 0, 0, false, false,

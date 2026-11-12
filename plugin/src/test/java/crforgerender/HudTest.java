@@ -316,19 +316,25 @@ class HudTest {
   private static final float ART_ALONG = 0.024125f;
 
   @Test
-  void theFarKingsBarSitsAboveItsArtAndClearOfTheTopPanel() {
-    // The far King on side 1 seen from side 0, at y 29000: KingTower_red's top -75 and
-    // HealthBarOffsetYRed -30 put the bar 105 clip units up the screen from the tower's place.
+  void theFarKingsBarSitsOnItsArtAndClearOfTheTopPanel() {
+    // KingTower has no AttachedCharacter, so the client reads no clip and its anchor is 0
+    // (docs/findings/hud.md, tower bars). The far King on side 1 seen from side 0, at y 29000:
+    // HealthBarOffsetYRed -30 puts the bar 30 clip units up the screen from the tower's place.
     float along = 1 / ART_ALONG / Scene.Units.GAME_UNITS_PER_CLIP_UNIT;
-    Scene.Bar far = new Scene.Bar(1, "KingTower", EntityKind.TOWER, 1, 9000, 29000, 0, -75, 2400, 2400, 11);
+    Scene.Bar far = new Scene.Bar(1, "KingTower", EntityKind.TOWER, 1, 9000, 29000, 0, 0, 2400, 2400, 11);
     float y = SceneRenderer.towerBarY(far, 0, -30, along);
-    assertThat((y - 29000) * ART_ALONG).isCloseTo(105f, within(0.01f));
-    // The own King at y 3000: KingTower_blue's top -80 and HealthBarOffsetYBlue 170 put it 90 down.
-    Scene.Bar own = new Scene.Bar(2, "KingTower", EntityKind.TOWER, 0, 9000, 3000, 0, -80, 2400, 2400, 11);
-    assertThat((3000 - SceneRenderer.towerBarY(own, 0, 170, along)) * ART_ALONG).isCloseTo(90f, within(0.01f));
+    assertThat((y - 29000) * ART_ALONG).isCloseTo(30f, within(0.01f));
+    // The own King at y 3000: HealthBarOffsetYBlue 170 puts it 170 down, below the arena's near edge.
+    Scene.Bar own = new Scene.Bar(2, "KingTower", EntityKind.TOWER, 0, 9000, 3000, 0, 0, 2400, 2400, 11);
+    float ownY = SceneRenderer.towerBarY(own, 0, 170, along);
+    assertThat((3000 - ownY) * ART_ALONG).isCloseTo(170f, within(0.01f));
+    assertThat(ownY).isLessThan(0);
     // Seen from side 1 the screen is turned: the far King is side 0's, and up the screen is -y.
-    Scene.Bar turned = new Scene.Bar(2, "KingTower", EntityKind.TOWER, 0, 9000, 3000, 0, -75, 2400, 2400, 11);
-    assertThat((3000 - SceneRenderer.towerBarY(turned, 1, -30, along)) * ART_ALONG).isCloseTo(105f, within(0.01f));
+    Scene.Bar turned = new Scene.Bar(2, "KingTower", EntityKind.TOWER, 0, 9000, 3000, 0, 0, 2400, 2400, 11);
+    assertThat((3000 - SceneRenderer.towerBarY(turned, 1, -30, along)) * ART_ALONG).isCloseTo(30f, within(0.01f));
+    // A princess tower has a troop and reads its clip: StarTower_base_red's top -65 and -12 put it 77 up.
+    Scene.Bar princess = new Scene.Bar(3, "PrincessTower", EntityKind.TOWER, 1, 3500, 25500, 0, -65, 1400, 1400, 11);
+    assertThat((SceneRenderer.towerBarY(princess, 0, -12, along) - 25500) * ART_ALONG).isCloseTo(77f, within(0.01f));
     // In the replay window at 9:16, the far bar's place is 250 - (y - 32000) art units below the top,
     // a share of the view's 1200; Replay_HUD_enermy_topMiddle reaches 151 stage units down from the
     // top (sc/ui.sc, 16.635.3), a share of the stage's height at the chosen width of 640.

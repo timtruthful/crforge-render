@@ -363,11 +363,13 @@ final class Stage {
    * The point of a tower's art its bar is put at, before the row's offsets, in clip units down the
    * screen from the tower's place: the top of the bounds of the clip its side shows (the row's
    * BlueExportName for the viewer's side, RedExportName for the other), rounded up, as the client
-   * reads it when it makes the bar (docs/findings/hud.md, tower bars). 0 for art with no bounds.
+   * reads it when it makes the bar (docs/findings/hud.md, tower bars). The client fills that clip
+   * only for a building whose row has an AttachedCharacter; for one with none, such as KingTower,
+   * it reads no clip and the anchor is the tower's place, 0. 0 too for art with no bounds.
    */
   float barAnchor(EntityFrame entity, int view) {
     Arena.Tower row = row(entity);
-    if (row == null) {
+    if (row == null || row.troop() == null) {
       return 0;
     }
     float top = library.art(row.sc()).top(entity.side() == view ? row.blue() : row.red());
