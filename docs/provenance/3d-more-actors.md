@@ -205,3 +205,21 @@ Findings: [`../findings/3d-more-actors.md`](../findings/3d-more-actors.md). Buil
     - asset: the overrides of `actor3d-112`
 - method: decompiling the functions named, from the strings `MaterialOverride` and `Geometries` and the `.rmat` type's callers.
 - confidence: Known (code) that an `uber_pbr` override is laid over the embedded material, textures and unset values alike, and that blend mode 4 is `opaque`; approximated for 16.635. Believed that the block at `0x01b36580` is zero (in zero-filled data, nothing found writing it). Not read: the shader name a child `.rmat` that names none carries in the client (the bake takes the chain's, `actor3d-111`); what field 6 of a `.rmat` is (`actor3d-109`); and how the instance's other values are drawn, which the stand-in shading does not do anyway (`3d-shading`).
+
+## The attack sequences' trace (#104)
+
+### actor3d-123: the attack sequences' trace
+- decision: `traces/3d-sequences.json`, a fixed script, written as `actor3d-107`'s, with ability taps added to the script: side 1's deck has `Berserker` and `Bowler` in hero slots; it plays the Bowler and the Berserker in the right lane from tick 200, taps the Berserker's ability from 400 and the Bowler's from 500. Side 0 plays Skeletons in the right lane from 500. The trace ends on 1000. A new staging gate, `renderSequences3d`, renders it.
+- source:
+    - table: `characters` rows `BerserkerHero` and `BerserkerHero_BearForm` (`OnStartingAction` `ActionBerserk`, `Ability` `BerserkerHeroAbility`), `BowlerHero` (`OnStartingAttackAction` `BowlerHero_select_siege_attack`, `Ability` `BowlerHeroAbility`); `actions` `BerserkerHero_ability_group` (the bear form for 3500 ms), `BowlerHero_ability_activation_group` and `BowlerHero_select_siege_attack` (`target_in_range(3000)` picks the close roll, else the far one, while `BowlerHero_is_playing_ability > 0`); `character_buffs` `BerserkerHero_buff` (`HitSpeedMultiplier` 300, `UNKILLABLE`)
+    - code: `harness/src/main/java/crforgerender/harness/WriteActorTrace.java`; crforge's `BattleSession.useAbility` and `abilityView` @ `a8877a5f`
+- method: `:harness:writeActorTrace`, which also wrote `traces/minion-giant.json`, `traces/3d-forms.json` and `traces/3d-random.json` again, byte for byte the same; the cue log by `:harness:audioReplay -Pcrforge.updateGolden`, which moved no other log. Then a replay on the battle core alone with a throwaway probe outside the repository, printing each change of the rows' state and the sequence index the presentation API tells (`EntityView.attack().sequenceIndex()`): as the table in the findings (The attack sequences' trace).
+- confidence: Known.
+
+### actor3d-124: the evolved Giant is refused by the battle core
+- decision: the trace has no evolved Giant. With the Giant in side 0's evolution slot, the battle halts on tick 638, as the evolved Giant would be made: `UnsupportedOperationException: Giant_EV1 sets columns the battle does not model: [AttackSequenceList]`.
+- source:
+    - table: `characters` row `Giant_EV1`: `AttackSequenceList`'s fourth entry is `{DamageEffect: vfx_giant_evo_rage_explosion, CustomOnKillDeathEffectOverride: ""}`
+    - crforge: `core/.../battle/data/UnitRecords.java` @ `a8877a5f`: `unreadEntryField` adds `AttackSequenceList` to a row's unmodelled columns for an entry field in neither `SEQUENCE_ENTRY_FIELDS` nor `PRESENTATION_SEQUENCE_ENTRY_FIELDS`; `CustomOnKillDeathEffectOverride` is in neither
+- method: `:harness:writeActorTrace`'s deal search with the Giant in the evolution slot, run outside the repository, twice (once while writing the trace, once again to confirm), each time stopping with `java.lang.IllegalStateException: the battle stopped on tick 638: UnsupportedOperationException: Giant_EV1 sets columns the battle does not model: [AttackSequenceList]`. Tracked as [#114](https://github.com/timtruthful/crforge-render/issues/114).
+- confidence: Known (for crforge @ `a8877a5f` and data 16.635.3).
