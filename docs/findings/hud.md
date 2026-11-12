@@ -41,7 +41,7 @@ From `sc/ui.sc`: 2,091 exports, 4,896 clips, 6 atlases (`ui_0.sctx` to `ui_5.sct
 | Crowns | `HUD_rightMiddle` | `crowns_blue` (`starPlayer`, `scorePlayer`), `crowns_red` (`starEnemy`, `scoreEnemy`), `cheer_button_blue`, `cheer_button_red` |
 | Opponent's name | `HUD_topLeft` | `enemyName`, `enemyClan`, `enemyTrophies`, `enemyRankedRating`, `enemyRankedLeague`, `clan_icon`, `darken` |
 
-**Elixir bar.** `elixir_bar` holds `bar_bg`, `ghost`, `bar_end`, `bar_body`, `elixirBarLeft`, `elixirBarLeftNumbers`, `elixirRequirementBar` (11 frames), dividers `d1` to `d9` and, in the player's version, `bar_refund`. The replay version also holds `bar_tip` (25 frames) and `bar_flow` (30 frames). The player's and replay's bars are different clips with different widths. In the replay bar, **Known** for the frames: `bar_tip` fades out over frames 0 to 23, its art left of its origin, and frame 24 is empty. `bar_flow` crosses the whole bar over its 30 frames. `elixirRequirementBar`'s frame 0 is empty and frame n reaches n elixir. What drives the three is under [Unknown](#unknown). `elixir_warning` holds the text field `TID_MANA_BAR_FULL_NOTIFICATION_vcenter`.
+**Elixir bar.** `elixir_bar` holds `bar_bg`, `ghost`, `bar_end`, `bar_body`, `elixirBarLeft`, `elixirBarLeftNumbers`, `elixirRequirementBar` (11 frames), dividers `d1` to `d9` and, in the player's version, `bar_refund`. The replay version also holds `bar_tip` (25 frames) and `bar_flow` (30 frames). The player's and replay's bars are different clips with different widths. In the replay bar, **Known** for the frames: `bar_tip` fades out over frames 0 to 23, its art left of its origin, and frame 24 is empty. `bar_flow` crosses the whole bar over its 30 frames. `elixirRequirementBar`'s frame 0 is empty and frame n reaches n elixir. `ghost` is placed under `bar_end` and `bar_body` and draws the body's shape. What drives them is under [How the client drives it](#how-the-client-drives-it). `elixir_warning` holds the text field `TID_MANA_BAR_FULL_NOTIFICATION_vcenter`.
 
 **Banners.** Exports `print_60secondsLeft_overtime` (71 frames), `print_30secondsLeft` (80), `print_elixir_speed` (80), `print_extra_time` (139), `print_60secondsLeft`, `print_endTimer`, `print_tiebreaker`, all at 30 frames a second. Their words are text fields named for `texts.csv` rows: `TID_60` "60", `TID_30` "30", `TID_SECONDS` "Seconds", `TID_LEFT` "Left", and `TID_ELIXIR_MULTIPLIER` "X<num> Elixir" for the rate's `txt`. **Known** for the clips and rows.
 
@@ -115,13 +115,19 @@ Label text comes from `csv_client/texts.csv`: `TID_TIME_LEFT` "Time left:", `TID
 | Multiplier | `elixirRegen` is hidden at a rate value of 10 or below. Otherwise its `elixir` text is `x%d` of the value over 10, or `x%d.%d` for a fraction, and the clip plays from frame 0 to its last, once |
 | Rate value | `ElixirRateVisible` in `csv_logic/battle_timelines.csv`: 10, 20, 30 on `Default` (**Known data**). So 3x is shown, as `x3` |
 | Health bar frame | `(1 - hp / max) * (frames - 1)`, clamped, so frame 0 is full. `hpNumber` shows the hit points |
-| Elixir bar | The body keeps its origin and scales its width to `(bar - end) * share`. The end sits at the body's right edge |
+| Elixir bar | The body keeps its origin and scales its width to `(bar - end) * share`. The end sits at the body's right edge. `ghost` scales to `bar * share` and has no end |
+| The bar's motion | `ghost`'s share is the elixir in whole hundredths over the most, so it follows the elixir. The body's share moves only when the whole elixir changes: for 0.255 s it runs from `(n - 1) / 10` to `n / 10`, with `n` the new whole elixir, whether elixir was gained or spent. Over the first quarter of that time it runs linearly to past `n / 10` by a fifth of a step. Over the rest it swings back about `n / 10` on a cosine of a quarter turn per quarter of the time, its reach falling linearly to nothing, and rests there. The number's x scale is `1 + 0.08 sin(3 pi t / 0.255)` and its y scale `1 - 0.08 sin(3 pi t / 0.255)`, `t` the time left. So the body steps from whole number to whole number with a bounce, and the `ghost` fills between them |
+| `bar_tip` | At each change of the whole elixir, its x is set to the whole elixir's share of the bar from the body's x, plus 2, and it plays once from frame 0. Before the first change it is hidden |
+| `bar_flow` | Hidden until the elixir in hundredths reaches the most. It is then shown and plays from frame 0, in place, while `elixir_warning` plays once. Hidden again when the elixir falls below the most |
+| `elixirRequirementBar` | Hidden in a replay. Outside one, the panel shows it from a value (`FUN_009db660`) that was not read |
 
 **Sections (Known data, Known crforge).** On `Default`, section 0 is 180 s `Normal` and section 1 is 120 s `Overtime`, so the API's `sectionLeftMs` is the clock the HUD prints. `RampUp` has the same two section lengths.
 
 **Believed:**
 
-- The bar's share is the elixir over 10. The setter was read, and its caller was not.
+- The API's `wholeElixir` is the client's whole elixir. The client's subtracts a value (`FUN_01099808`) that was not read.
+- `bar_flow` loops once played: it is started by setting its play state, not a frame range.
+- The number's two scale calls are its x and y scales. They are virtual calls whose targets were not read.
 - `d1` to `d9` are placed at tenths of the bar. Their authored positions span about 45 units of a bar over 400 wide, so they are moved at run time, but that code was not read.
 - Text is vertically centred in its box, and the `align` byte's low bits mean 0 left, 1 right, 2 centre. The flag's bit 2 means outlined.
 
@@ -162,7 +168,7 @@ On this data the anchors are, in clip units down the screen: own King 0 + 170 = 
 - **Where the rate's banner goes, and every banner's scale.** The 60 and 30 seconds' banners are placed at the arena's middle (above) with a scale from a field not read. The rate's banner is made with no placement in the code read. The renderer puts all three at the stage's middle, centred along x on what each draws, at scale 1.
 - **`print_endTimer`, `print_tiebreaker`, `finalScore`.** The final count's frame follows the time left past a threshold read from a field not resolved, and its show and hide depend on two battle flags not identified. Not drawn.
 - **The level badge's gold restyle.** Its condition is a field of the entity the API does not carry.
-- **What drives `bar_tip`, `bar_flow` and `elixirRequirementBar`.** The renderer's choices are in the parity list, `hud-elixir`.
+- **What else drives the elixir bar.** The panel shows the body and `ghost` only while a player field at `0x2fc` is above 0, which was not identified. A gain of more than 1 elixir at once plays `bar_refund` and another clip, neither in the replay's export. Where the client's stored whole elixir starts was not read. The parity list, `hud-elixir`, says what the renderer does instead.
 - **When a bar shows for a hidden or deploying unit.** The renderer draws the bar by the same rule as any other, see `health-bar` in the parity list.
 - **When a bar shows.** Which of a row's clips shows when a unit is undamaged is inferred from its column names.
 - **The client's text rasterizer,** outlines included.

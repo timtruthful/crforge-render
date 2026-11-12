@@ -1,7 +1,9 @@
 package crforgerender;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.ToIntFunction;
 import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.SideFrame;
@@ -20,6 +22,8 @@ import org.crforge.presentation.TickFrame;
  *     clips follows
  * @param banner the screen banner playing, or null
  * @param panels the side at the bottom of the view, then the other
+ * @param subTick how far the refresh is from this tick to the next, 0 to 1: the client runs the
+ *     elixir bar's motion on its frame time, not the battle's ticks
  */
 record Hud(
     int tick,
@@ -29,10 +33,41 @@ record Hud(
     int rateAgeTicks,
     int overtimeAgeTicks,
     Banner banner,
-    List<Panel> panels) {
+    List<Panel> panels,
+    float subTick) {
 
   /** The most elixir a bar holds, in the frame's ten-thousandths. */
   static final int FULL_ELIXIR = 100_000;
+
+  /** The most whole elixir a bar holds. */
+  static final int MAX_WHOLE = FULL_ELIXIR / 10_000;
+
+  /** The ten-thousandths in the client's elixir bar unit, a hundredth of an elixir. */
+  private static final int HUNDREDTH = 100;
+
+  /** A battle tick in seconds. */
+  static final float TICK_SECONDS = ClipClock.TICK_MS / 1000f;
+
+  /**
+   * How long the bar's fill and number move after the whole elixir changes, in seconds (a code read
+   * of 16.402.20: the constant 0.255).
+   */
+  static final float SETTLE_SECONDS = 0.255f;
+
+  /** The share of the move spent reaching past the new whole number. */
+  private static final float SETTLE_REACH = 0.25f;
+
+  /** The share of the move spent swinging back to it. */
+  private static final float SETTLE_SWING = 0.75f;
+
+  /** How far past the new whole number the fill reaches, as a share of one whole number's step. */
+  private static final float SETTLE_OVERSHOOT = 0.2f;
+
+  /** How much the number stretches while the fill moves. */
+  private static final float PULSE = 0.08f;
+
+  /** Not full: the bar has no age as full. */
+  static final int NOT_FULL = -1;
 
   /** The client's HUD clips run at 30 frames a second, against 50 ms a tick. */
   static final float CLIP_FRAMES_A_TICK = 1.5f;
@@ -73,13 +108,100 @@ record Hud(
    * @param crowns the crowns the side has taken
    * @param hand the hand's slots, {@link CardFrame#NONE} for an empty one
    * @param next the card that refills the hand next
+   * @param wholeAgeTicks how many ticks ago the whole elixir last changed, {@link #LONG_AGO} when
+   *     this run has seen no change
+   * @param fullAgeTicks how many ticks ago the bar became full, or {@link #NOT_FULL}
    */
-  record Panel(int side, int elixir, int wholeElixir, int crowns, List<CardFrame> hand, CardFrame next) {
+  record Panel(
+      int side,
+      int elixir,
+      int wholeElixir,
+      int crowns,
+      List<CardFrame> hand,
+      CardFrame next,
+      int wholeAgeTicks,
+      int fullAgeTicks) {
 
-    /** The share of the bar that is full, 0 to 1. */
-    float fill() {
-      return Math.clamp((float) elixir / FULL_ELIXIR, 0f, 1f);
+    /**
+     * The share of the bar the `ghost` covers: the elixir in whole hundredths over the bar's (a code
+     * read of 16.402.20), 0 to 1. It moves with the elixir.
+     */
+    float ghostShare() {
+      return (float) (Math.clamp(elixir, 0, FULL_ELIXIR) / HUNDREDTH) / (FULL_ELIXIR / HUNDREDTH);
     }
+
+    /**
+     * The share of the bar the body covers. The client moves it only when the whole elixir changes:
+     * for {@link #SETTLE_SECONDS} it runs from one whole number below the new one, past the new one
+     * by a fifth of a step, and swings back to settle on it (a code read of 16.402.20, {@link
+     * #settle}). It is not clamped, so the move to 0 starts below the bar's left end.
+     *
+     * @param subTick how far the refresh is towards the next tick, 0 to 1
+     */
+    float bodyShare(float subTick) {
+      int whole = Math.clamp(wholeElixir, 0, MAX_WHOLE);
+      float to = (float) whole / MAX_WHOLE;
+      float from = (float) (whole - 1) / MAX_WHOLE;
+      return settle(from, to, Math.min(1f, settled(subTick) / SETTLE_SECONDS));
+    }
+
+    /**
+     * The number's stretch while the body moves: its x scale is 1 plus this and its y scale 1 minus
+     * it, a sine over one and a half turns of the time left (a code read of 16.402.20).
+     *
+     * @param subTick how far the refresh is towards the next tick, 0 to 1
+     */
+    float pulse(float subTick) {
+      float left = Math.max(0f, SETTLE_SECONDS - settled(subTick)) / SETTLE_SECONDS;
+      return (float) Math.sin(left * 3 * Math.PI) * PULSE;
+    }
+
+    /** Whether the bar is full. */
+    boolean full() {
+      return isFull(elixir);
+    }
+
+    /** Seconds since the whole elixir changed, capped past the move's end. */
+    private float settled(float subTick) {
+      return wholeAgeTicks >= LONG_AGO ? SETTLE_SECONDS : Math.min(SETTLE_SECONDS, (wholeAgeTicks + subTick) * TICK_SECONDS);
+    }
+  }
+
+  /**
+   * The client's move between two values (16.402.20): over the first quarter of the way it runs
+   * linearly to past {@code to} by {@code |to - from|} times {@link #SETTLE_OVERSHOOT}, then over the
+   * other three quarters swings back about {@code to} on a cosine of a quarter turn per quarter of the
+   * way, its reach falling linearly to nothing, and rests on {@code to}.
+   *
+   * @param from where it starts
+   * @param to where it settles
+   * @param progress how far along, 0 to 1
+   */
+  static float settle(float from, float to, float progress) {
+    if (progress < 0) {
+      return from;
+    }
+    float reach = Math.abs(to - from) * SETTLE_OVERSHOOT;
+    float over = to - from >= 0 ? reach : -reach;
+    if (progress < SETTLE_REACH) {
+      return from + (to - from + over) * progress / SETTLE_REACH;
+    }
+    if (progress < SETTLE_REACH + SETTLE_SWING) {
+      float past = progress - SETTLE_REACH;
+      float wave = (float) Math.sin(past * (Math.PI / 2) / SETTLE_REACH + Math.PI / 2);
+      return to + wave * (1 - past / SETTLE_SWING) * over;
+    }
+    return to;
+  }
+
+  /** Whether elixir in ten-thousandths fills the bar, in the client's hundredths (16.402.20). */
+  static boolean isFull(int elixir) {
+    return elixir / HUNDREDTH >= FULL_ELIXIR / HUNDREDTH;
+  }
+
+  /** This HUD at a refresh between this tick and the next. */
+  Hud at(float subTickShare) {
+    return new Hud(tick, secondsLeft, overtime, elixirRate, rateAgeTicks, overtimeAgeTicks, banner, panels, subTickShare);
   }
 
   /** A clock as the client prints it: minutes, then seconds in two digits. */
@@ -125,6 +247,10 @@ record Hud(
           .append(panel.wholeElixir)
           .append(' ')
           .append(panel.crowns)
+          .append(" age ")
+          .append(panel.wholeAgeTicks)
+          .append(' ')
+          .append(panel.fullAgeTicks)
           .append(' ')
           .append(panel.next.name());
       for (CardFrame card : panel.hand) {
@@ -165,6 +291,15 @@ record Hud(
 
     private boolean ratePending;
 
+    /** Each side's whole elixir, the tick it last changed, and the tick its bar became full. */
+    private final Map<Integer, int[]> bars = new HashMap<>();
+
+    private static final int WHOLE = 0;
+
+    private static final int WHOLE_AT = 1;
+
+    private static final int FULL_AT = 2;
+
     /** @param clipFrames a banner clip's frame count, from which it is known to have played out */
     Tracker(ToIntFunction<String> clipFrames) {
       this.clipFrames = clipFrames;
@@ -183,12 +318,16 @@ record Hud(
       int seconds = Math.ceilDiv(frame.sectionLeftMs(), 1000);
       if (frame.tick() != lastTick) {
         follow(frame, seconds);
+        for (SideFrame side : frame.sides()) {
+          followBar(side, frame.tick());
+        }
         lastTick = frame.tick();
       }
       List<Panel> panels = new ArrayList<>(frame.sides().size());
       for (int want : new int[] {bottomSide, 1 - bottomSide}) {
         for (SideFrame side : frame.sides()) {
           if (side.side() == want) {
+            int[] bar = bars.get(side.side());
             panels.add(
                 new Panel(
                     side.side(),
@@ -196,7 +335,9 @@ record Hud(
                     side.wholeElixir(),
                     side.crowns(),
                     side.hand(),
-                    side.next()));
+                    side.next(),
+                    bar == null ? LONG_AGO : age(frame.tick(), bar[WHOLE_AT]),
+                    bar == null || bar[FULL_AT] == NOT_FULL ? NOT_FULL : age(frame.tick(), bar[FULL_AT])));
           }
         }
       }
@@ -210,7 +351,37 @@ record Hud(
           age(frame.tick(), changedAt),
           age(frame.tick(), overtimeAt),
           playing,
-          List.copyOf(panels));
+          List.copyOf(panels),
+          0f);
+    }
+
+    /**
+     * Follows a side's bar. A change of the whole elixir starts the body's move and the tip's play,
+     * and the bar becoming full starts the flow (a code read of 16.402.20). The first frame is no
+     * change: what it shows is settled, not arriving. A step back to before a change settles it too.
+     */
+    private void followBar(SideFrame side, int tick) {
+      boolean full = isFull(side.elixir());
+      int[] bar = bars.get(side.side());
+      if (bar == null) {
+        bars.put(side.side(), new int[] {side.wholeElixir(), Integer.MIN_VALUE, full ? Integer.MIN_VALUE : NOT_FULL});
+        return;
+      }
+      if (tick < bar[WHOLE_AT]) {
+        bar[WHOLE_AT] = Integer.MIN_VALUE;
+      }
+      if (bar[FULL_AT] != NOT_FULL && tick < bar[FULL_AT]) {
+        bar[FULL_AT] = Integer.MIN_VALUE;
+      }
+      if (side.wholeElixir() != bar[WHOLE]) {
+        bar[WHOLE] = side.wholeElixir();
+        bar[WHOLE_AT] = tick;
+      }
+      if (!full) {
+        bar[FULL_AT] = NOT_FULL;
+      } else if (bar[FULL_AT] == NOT_FULL) {
+        bar[FULL_AT] = tick;
+      }
     }
 
     private void follow(TickFrame frame, int seconds) {

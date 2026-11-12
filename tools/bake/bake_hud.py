@@ -76,8 +76,9 @@ UI_EXPORTS = (
     "print_elixir_speed",
 )
 # Children with no value to show or that the client only shows for a button. Their clips are left
-# out, which also keeps the scaling grids under the cheer buttons out of the bake.
-UI_SKIP = {"cheer_button_blue", "cheer_button_red", "clan_icon", "elixir_warning", "bar_refund", "ghost"}
+# out, which also keeps the scaling grids under the cheer buttons out of the bake. The elixir bar's
+# `ghost` is kept: the client scales it to the elixir in hundredths (docs/findings/hud.md).
+UI_SKIP = {"cheer_button_blue", "cheer_button_red", "clan_icon", "elixir_warning", "bar_refund"}
 # Summoner's clip holds a mask, which the plugin does not draw (docs/parity/README.md, hud-gaps).
 BAR_ROWS = ("Small", "Medium", "High", "Tower")
 CARD_TABLES = ("spells_characters", "spells_buildings", "spells_other", "spells_evolved", "spells_hero_form")

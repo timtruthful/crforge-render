@@ -94,7 +94,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - libg: the panel setup holding `bar_body`, `bar_end`, `bar_bg`, and the bar helper it constructs. Answered how a share becomes a width.
 - version: 16.402.20
 - method: decompile read.
-- confidence: Known for the geometry; Believed for the share being the elixir over 10.
+- confidence: Known for the geometry. The share is set by `hud-023`.
 
 ### hud-011: Which bar a unit takes
 - decision: a row's `HealthBar` names the bar and `HealthBarOffsetY` moves it, and rows not baked fall back by size. A row with an offset and no `HealthBar`, such as `BombTower` and `Tesla`, keeps its offset and takes `Medium`.
@@ -114,8 +114,8 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - method: `bake_hud.py`; `hud-manifest.json` lists the cards with no such export.
 - confidence: Known for the columns and exports; Believed for the default file, since the rows that leave it empty resolve there.
 
-### hud-013: The elixir bar's tip, flow and requirement clips run by chosen rules
-- decision: `bar_tip` sits with its right edge on the fill's end, narrowed to stay on the bar. `bar_flow` is scaled from the bar's left end to the share the fill covers. Both loop on their own clocks. `elixirRequirementBar` shows the frame of the cost of the hand's cheapest card.
+### hud-013: The elixir bar's tip, flow and requirement clips (rules replaced by `hud-023`)
+- decision: superseded by `hud-023`, which read the client's rules. Until then, `bar_tip` sat with its right edge on the fill's end, narrowed to stay on the bar, `bar_flow` was scaled to the share the fill covers, both looped on their own clocks, and `elixirRequirementBar` showed the cost of the hand's cheapest card. The frames below still stand.
 - source:
     - asset: sc/ui.sc, the clip `elixir_bar` of `Replay_HUD_player_bottomMiddle`, children `bar_tip`, `bar_flow` and `elixirRequirementBar`, read frame by frame
     - crforge: presentation-api/src/main/java/org/crforge/presentation/CardFrame.java:13 (`cost`)
@@ -223,3 +223,17 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - version: code 16.402.20; data 16.635.3
 - method: decompile read.
 - confidence: Known for what reads it and that it is an alpha; Believed for the condition's meaning.
+
+### hud-023: How the elixir bar moves
+- decision: the body moves only when the whole elixir changes. For 0.255 s it runs from one whole number below the new one to the new one, past it by a fifth of a step, and swings back to rest on it. The `ghost` under it scales to the elixir in hundredths over the bar, with no end. The number stretches across and squashes down while the body moves. `bar_tip` plays once from its first frame at each change of the whole elixir, at that whole number's place plus 2. `bar_flow` plays from its first frame when the bar becomes full, in place, and is hidden otherwise. `elixirRequirementBar` is hidden. The bake keeps `ghost`.
+- source:
+    - libg: the panel picker `FUN_009d9d30` (ELF vaddr `0x8d9d30`): in a replay, side 0 takes `Replay_HUD_player_bottomMiddle` and side 1 `Replay_HUD_enermy_topMiddle`; otherwise `HUD_player` or a 2v2 variant
+    - libg: that panel's update, `FUN_009dbebc` (`0x8dbebc`, called from `FUN_009db8e0`). Each frame the `ghost`'s helper gets `FUN_010a1d10` over the most elixir times 100, and `elixirRequirementBar` is shown only when the replay test `FUN_009ce3f8`, the same test that picks the replay's exports, is false and a value from `FUN_009db660` (not read) is above 0. When the whole elixir `FUN_010a1c84(player, 1)` differs from the one stored at `0x260`, the number is set, the timer at `0x218` is set to 0.255 (`0x3e828f5c`), and `bar_tip`'s x is set to the bar's length times the whole elixir over the most, plus the body's x, plus 2, played from frame 0 to its last (`FUN_01341f50`). While the timer is above 0 it falls by the frame's time, the body's helper gets `FUN_01533fb0((n - 1) / max, n / max, 1 - t / 0.255, 0.25, |step| * 0.2, 0.75)`, and the number's two virtual scale calls (slots `0x38` and `0x40`) take `1 + 0.08 sin(36.96 t)` and `1 - 0.08 sin(36.96 t)`, which is 3 pi over 0.255. The clip at `0x1d8` is shown and played from frame 0, with `elixir_warning`, when the elixir in hundredths reaches the most
+    - libg: the two-player panel's update, `FUN_009df150` (`0x8df150`, called from `FUN_009d1e6c`), the class whose setup holds `elixir_bar`, `elixir_bar_2`, `ghost`, `bar_tip`, `bar_flow`, `elixirRequirementBar` and `elixirAmount` (from `0x009de0d4`). It runs the same rule with the timer's length read from `0x0043c864`, which holds 0.255, and the sine as `sin(3 pi t / 0.255)`. It hides `elixirRequirementBar` on every frame, and it names the full-bar clip: `bar_flow`, the setup's field after `bar_tip`
+    - libg: the move `FUN_01533fb0(from, to, p, a, r, d)`: `from` while `p < 0`; while `p < a`, `from + (to - from + s) p / a`, with `s` = `r` signed as `to - from`; while `p < a + d`, `to + sin((p - a) (pi / 2) / a + pi / 2) (1 - (p - a) / d) s`; then `to`
+    - libg: the bar helper (vtable `0x01997770`, made by `FUN_009b2368(length, clip, end)`): `FUN_009b2490(share)` sets the clip's x scale to `(length - end width) * share * scale / width` and puts the end at the clip's right edge; the `ghost`'s helper is made with no end
+    - libg: `FUN_010a1c84` (the whole elixir: the player's `0x2f8` over 10000, less `FUN_01099808`, clamped to 0 and the most) and `FUN_010a1d10` (the same in hundredths, clamped)
+    - asset: sc/ui.sc, `elixir_bar` (clip 1599): `ghost` (clip 1587) is placed under `bar_end` and `bar_body`, on the same shape as the body; `elixirAmount` is placed at scale 1
+- version: code 16.402.20; art 16.635.3
+- method: Ghidra queries over a private copy of the analysed project (FIND on the child names, XREFS, DECOMPILE, VTBL on the helper, PTRS on `0x01a7f388` and `0x0043c860`); the asset through `bake_hud.py`'s SC reader.
+- confidence: Known for the move, its length, the `ghost`'s share, the tip's place and play, the flow's trigger and that the requirement bar is hidden in a replay. Believed: that `bar_flow` loops once played (it is started by setting the play state to 0, not by a frame range), that slots `0x38` and `0x40` are the x and y scales, that the API's `wholeElixir` is the client's `FUN_010a1c84` (`FUN_01099808` was not read), and that a replay's 1v1 panels take the first update's class (both read classes give the same rules here). Not followed: the panel update shows the body and `ghost` only while a player field at `0x2fc` is above 0, which was not identified, and they are always drawn; when the elixir rises by more than 1 at once, it plays `bar_refund` and a clip at `0x1f0`, neither in the replay's export; when a field it reads exceeds the most elixir it takes the whole elixir unclamped; the client starts the move on the frame after the change and the renderer at the change's tick; and where the client's stored whole elixir starts was not read, so a run's first frame is taken as settled.

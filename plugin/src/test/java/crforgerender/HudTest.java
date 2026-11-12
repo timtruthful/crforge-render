@@ -153,11 +153,111 @@ class HudTest {
     assertThat(bottomOne.panels()).extracting(Hud.Panel::side).containsExactly(1, 0);
   }
 
+  private static TickFrame elixir(int tick, int bottom, int top) {
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(), false, 1,
+        List.of(side(0, bottom, 0), side(1, top, 0)), 0, 1000, 0, 0, 0);
+  }
+
   @Test
-  void elixirFillsItsShareOfTheBar() {
-    Hud hud = tracker().of(frame(0, 1000, 1, false), 0);
-    assertThat(hud.panels().get(0).fill()).isEqualTo(0.5f);
-    assertThat(hud.panels().get(1).fill()).isEqualTo(1f);
+  void ghostFollowsTheElixirInHundredths() {
+    Hud hud = tracker().of(elixir(0, 50_099, 100_000), 0);
+    assertThat(hud.panels().get(0).ghostShare()).isEqualTo(0.5f);
+    assertThat(hud.panels().get(1).ghostShare()).isEqualTo(1f);
+    assertThat(tracker().of(elixir(0, 123_456, -5), 0).panels())
+        .extracting(Hud.Panel::ghostShare)
+        .containsExactly(1f, 0f);
+  }
+
+  @Test
+  void bodyRestsOnTheWholeElixirWhenNothingChanged() {
+    Hud.Tracker tracker = tracker();
+    Hud first = tracker.of(elixir(0, 57_000, 100_000), 0);
+    assertThat(first.panels().get(0).wholeAgeTicks()).isEqualTo(Hud.LONG_AGO);
+    assertThat(first.panels().get(0).bodyShare(0.5f)).isEqualTo(0.5f);
+    assertThat(first.panels().get(1).bodyShare(0)).isEqualTo(1f);
+    assertThat(first.panels().get(0).pulse(0)).isZero();
+    // Elixir that does not cross a whole number leaves the body where it is.
+    Hud later = tracker.of(elixir(1, 59_000, 100_000), 0);
+    assertThat(later.panels().get(0).bodyShare(0)).isEqualTo(0.5f);
+  }
+
+  @Test
+  void bodyMovesPastTheNewWholeNumberAndSettlesOnIt() {
+    Hud.Tracker tracker = tracker();
+    tracker.of(elixir(0, 59_000, 0), 0);
+    Hud.Panel changed = tracker.of(elixir(1, 60_000, 0), 0).panels().get(0);
+    assertThat(changed.wholeAgeTicks()).isZero();
+    assertThat(changed.bodyShare(0)).isCloseTo(0.5f, within(1e-6f));
+    Hud.Panel moving = tracker.of(elixir(2, 61_000, 0), 0).panels().get(0);
+    // 0.05 s of 0.255 s: within the first quarter, the run to 0.62, past 0.6 by a fifth of a step.
+    assertThat(moving.bodyShare(0)).isCloseTo(0.5f + 0.12f * (0.05f / 0.255f) / 0.25f, within(1e-5f));
+    assertThat(moving.bodyShare(0.2755f)).isCloseTo(0.62f, within(1e-4f));
+    Hud.Panel done = tracker.of(elixir(7, 62_000, 0), 0).panels().get(0);
+    assertThat(done.bodyShare(0)).isEqualTo(0.6f);
+    assertThat(done.pulse(0)).isZero();
+  }
+
+  @Test
+  void settleRunsPastThenSwingsBackAndRests() {
+    assertThat(Hud.settle(0.4f, 0.5f, -1)).isEqualTo(0.4f);
+    assertThat(Hud.settle(0.4f, 0.5f, 0)).isEqualTo(0.4f);
+    assertThat(Hud.settle(0.4f, 0.5f, 0.25f)).isCloseTo(0.52f, within(1e-6f));
+    // A quarter turn of the swing later it crosses the whole number.
+    assertThat(Hud.settle(0.4f, 0.5f, 0.5f)).isCloseTo(0.5f, within(1e-6f));
+    // A half turn: below it, by the reach left, two thirds of the fifth.
+    assertThat(Hud.settle(0.4f, 0.5f, 0.75f)).isCloseTo(0.5f - 0.02f / 3, within(1e-6f));
+    assertThat(Hud.settle(0.4f, 0.5f, 1)).isEqualTo(0.5f);
+    // Downwards the reach is below the target.
+    assertThat(Hud.settle(0.5f, 0.4f, 0.25f)).isCloseTo(0.38f, within(1e-6f));
+  }
+
+  @Test
+  void bodyStartsOneWholeNumberBelowTheNewOneEvenWhenElixirIsSpent() {
+    Hud.Tracker tracker = tracker();
+    tracker.of(elixir(0, 70_000, 0), 0);
+    Hud.Panel spent = tracker.of(elixir(1, 30_000, 0), 0).panels().get(0);
+    assertThat(spent.bodyShare(0)).isCloseTo(0.2f, within(1e-6f));
+    Hud.Panel empty = tracker.of(elixir(2, 0, 0), 0).panels().get(0);
+    assertThat(empty.bodyShare(0)).isCloseTo(-0.1f, within(1e-6f));
+  }
+
+  @Test
+  void aStepBackToBeforeAChangeSettlesTheBar() {
+    Hud.Tracker tracker = tracker();
+    tracker.of(elixir(0, 59_000, 99_000), 0);
+    tracker.of(elixir(10, 60_000, 100_000), 0);
+    Hud.Panel back = tracker.of(elixir(5, 60_000, 100_000), 0).panels().get(0);
+    assertThat(back.wholeAgeTicks()).isEqualTo(Hud.LONG_AGO);
+    assertThat(back.bodyShare(0)).isEqualTo(0.6f);
+    assertThat(tracker.of(elixir(5, 60_000, 100_000), 0).panels().get(1).fullAgeTicks()).isEqualTo(Hud.LONG_AGO);
+    assertThat(HudPainter.onceFrame(-3, 0, 25)).isZero();
+    assertThat(HudPainter.loopFrame(-3, 0, 30)).isBetween(0, 29);
+  }
+
+  @Test
+  void numberStretchesAlongAndSquashesWhileTheBodyMoves() {
+    Hud.Tracker tracker = tracker();
+    tracker.of(elixir(0, 59_000, 0), 0);
+    Hud.Panel changed = tracker.of(elixir(1, 60_000, 0), 0).panels().get(0);
+    // A sixth of the way is half a turn of the sine left from 1.5 turns: sin(2.5 pi) = 1.
+    float sixth = 0.255f / 6 / Hud.TICK_SECONDS;
+    assertThat(changed.pulse(sixth)).isCloseTo(0.08f, within(1e-5f));
+    assertThat(changed.pulse(0)).isCloseTo(0, within(1e-6f));
+  }
+
+  @Test
+  void flowStartsWhenTheBarFillsAndStopsWhenItIsSpent() {
+    Hud.Tracker tracker = tracker();
+    Hud first = tracker.of(elixir(0, 99_000, 100_000), 0);
+    assertThat(first.panels().get(0).fullAgeTicks()).isEqualTo(Hud.NOT_FULL);
+    assertThat(first.panels().get(1).fullAgeTicks()).isEqualTo(Hud.LONG_AGO);
+    Hud filled = tracker.of(elixir(1, 99_990, 100_000), 0);
+    assertThat(filled.panels().get(0).fullAgeTicks()).isEqualTo(Hud.NOT_FULL);
+    filled = tracker.of(elixir(2, 100_000, 100_000), 0);
+    assertThat(filled.panels().get(0).fullAgeTicks()).isZero();
+    assertThat(tracker.of(elixir(5, 100_000, 100_000), 0).panels().get(0).fullAgeTicks()).isEqualTo(3);
+    assertThat(tracker.of(elixir(6, 40_000, 100_000), 0).panels().get(0).fullAgeTicks()).isEqualTo(Hud.NOT_FULL);
   }
 
   @Test
@@ -187,48 +287,28 @@ class HudTest {
     assertThat(HudPainter.cardTint(unplayable, false)).startsWith(255, 255, 255, 255);
   }
 
-  @Test
-  void requirementBarReachesTheCheapestCardInHand() {
-    List<CardFrame> hand = List.of(card("Golem", 8, false), CardFrame.NONE, card("Knight", 3, true));
-    assertThat(HudPainter.requirementFrame(hand, 11)).isEqualTo(3);
-    assertThat(HudPainter.requirementFrame(List.of(CardFrame.NONE), 11)).isZero();
-    assertThat(HudPainter.requirementFrame(List.of(card("Dear", 12, false)), 11)).isEqualTo(10);
-  }
-
-  /** The replay panel's bar_tip: its art from -53.99 to -0.01 in its own units, placed at 111.75. */
-  private static final float[] TIP = {0.8f, 0, 0, 0.558f, 111.75f, 0.5f};
-
-  private static final float[] TIP_REACH = {0.8f * -53.99f + 111.75f, 0, 0.8f * -0.01f + 111.75f, 0};
-
   private static final float BAR_LEFT = -1.45f;
 
   @Test
-  void barTipsRightEdgeSitsOnTheFillsEnd() {
-    float[] local = TIP.clone();
-    HudPainter.placeTip(local, TIP_REACH, BAR_LEFT, 300);
-    assertThat(local[0]).isEqualTo(0.8f);
-    assertThat(local[0] * -0.01f + local[4]).isCloseTo(BAR_LEFT + 300, within(0.01f));
-    assertThat(local[5]).isEqualTo(0.5f);
+  void barTipGoesTwoPastTheWholeElixirsPlace() {
+    assertThat(HudPainter.tipX(BAR_LEFT, 400, 6)).isCloseTo(BAR_LEFT + 240 + 2, within(1e-4f));
+    assertThat(HudPainter.tipX(BAR_LEFT, 400, 0)).isCloseTo(BAR_LEFT + 2, within(1e-4f));
+    assertThat(HudPainter.tipX(BAR_LEFT, 400, 12)).isCloseTo(BAR_LEFT + 402, within(1e-4f));
   }
 
   @Test
-  void barTipNarrowsToStayOnTheBarWhenTheFillIsShorterThanIt() {
-    float[] local = TIP.clone();
-    HudPainter.placeTip(local, TIP_REACH, BAR_LEFT, 10);
-    assertThat(local[0] * -0.01f + local[4]).isCloseTo(BAR_LEFT + 10, within(0.01f));
-    assertThat(local[0] * -53.99f + local[4]).isCloseTo(BAR_LEFT, within(0.01f));
+  void barTipPlaysOnceAndHoldsItsLastFrame() {
+    assertThat(HudPainter.onceFrame(0, 0, 25)).isZero();
+    assertThat(HudPainter.onceFrame(2, 0.5f, 25)).isEqualTo(3);
+    assertThat(HudPainter.onceFrame(Hud.LONG_AGO, 0.9f, 25)).isEqualTo(24);
   }
 
   @Test
-  void barFlowCrossesOnlyTheFilledShareOfTheBar() {
-    float[] full = {1.021f, 0, 0, 0.8f, 38.8f, 1};
-    HudPainter.placeFlow(full, BAR_LEFT, 1);
-    assertThat(full).containsExactly(1.021f, 0, 0, 0.8f, 38.8f, 1);
-    float[] half = {1.021f, 0, 0, 0.8f, 38.8f, 1};
-    HudPainter.placeFlow(half, BAR_LEFT, 0.5f);
-    assertThat(half[0]).isEqualTo(0.5105f);
-    assertThat(half[4]).isCloseTo(BAR_LEFT + (38.8f - BAR_LEFT) / 2, within(0.001f));
-    assertThat(half[3]).isEqualTo(0.8f);
+  void barFlowLoopsFromItsFirstFrame() {
+    assertThat(HudPainter.loopFrame(0, 0, 30)).isZero();
+    assertThat(HudPainter.loopFrame(20, 0, 30)).isZero();
+    assertThat(HudPainter.loopFrame(21, 0, 30)).isEqualTo(1);
+    assertThat(HudPainter.loopFrame(Hud.LONG_AGO, 0.5f, 30)).isBetween(0, 29);
   }
 
   private static String font(String atlas, float advance) {

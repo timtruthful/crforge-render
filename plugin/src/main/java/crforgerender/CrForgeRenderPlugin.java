@@ -177,8 +177,9 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     if (latest == null) {
       return;
     }
+    float subTick = clock.alpha();
     Scene scene =
-        Scene.of(previous, latest, clock.alpha(), units, stage, actors, context.bottomSide(), effects);
+        Scene.of(previous, latest, subTick, units, stage, actors, context.bottomSide(), effects);
     ArenaCamera camera =
         ArenaCamera.of(
             scene.location() != null ? hudData.replayFraming() : null,
@@ -196,7 +197,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       if (renderer == null) {
         renderer = new SceneRenderer(library, hudData, roster.shadowLook, actorRows);
       }
-      renderer.paint(scene, hud, camera);
+      renderer.paint(scene, hud == null ? null : hud.at(subTick), camera);
     }
   }
 
