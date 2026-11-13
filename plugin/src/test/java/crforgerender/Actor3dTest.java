@@ -274,7 +274,60 @@ class Actor3dTest {
     assertThat(actor.parts)
         .containsExactly(new Actor3d.Part("body", 0, 3, 0), new Actor3d.Part("eye", 3, 3, 1));
     assertThat(actor.textures.get(actor.parts.get(1).texture()))
-        .isEqualTo(new Actor3d.Texture("Giantling_1_diffuse.png", false));
+        .isEqualTo(new Actor3d.Texture("Giantling_1_diffuse.png", false, null));
+  }
+
+  /** The eye's material as a vfx_mask2 effect, as the bake writes the hero Wizard's wings. */
+  private static final String EFFECT =
+      """
+      {"file":"Giantling_1_mainTex.png","srgb":false,"material":"wings",
+       "effect":{"blend":"%s",
+        "keywords":{"colorAsAlpha":false,"distortion":true,"dissolve":true,"mask2Dissolve":%s},
+        "uniforms":{"mainTex_UV":[0.9,1,0.15,0.1],"main_speedxy":[0,0],"mainColor":[1,1,1,1],
+         "maskTex_UV":[1,1.25,-0.1,0.05],"mask_speedxy_pow_mul":[0,0,1,1],"mask_rgba_selector":[0,0,0,1],
+         "distortionTex_UV":[0.6,1,0,0],"dist_speedxy_wmain_wmask":[0.5,0,0.1,0.1],
+         "dist_rgba_selector":[0,0,1,0],"dissolveTex_UV":[0.4,1,0,0],"disv_speedxy":[1,0.005],
+         "disv_rgba_selector":[0,1,0,0],"disv_amount":[0.435],"disv_edge_hardness":[0.261]},
+        "textures":{"mainTex":{"file":"Giantling_1_mainTex.png"},"maskTex":{"file":"Giantling_1_maskTex.png"},
+         "distortionTex":{"file":"Giantling_1_distortionTex.png"},
+         "dissolveTex":{"file":"Giantling_1_dissolveTex.png"}%s}}}
+      """;
+
+  private static Actor3d effectActor(String blend, boolean mask2, String extraTexture) {
+    String effect = EFFECT.formatted(blend, mask2, extraTexture).strip();
+    return Actor3d.parse(ACTOR.replace("{\"file\":\"Giantling_1_diffuse.png\",\"srgb\":false}", effect));
+  }
+
+  @Test
+  void anEffectMaterialCarriesItsBlendKeywordsUniformsAndTheTexturesItsVariantSamples() {
+    Actor3d actor = effectActor("additive_alpha", true, ",\"maskTex2\":{\"file\":\"Giantling_1_maskTex2.png\"}");
+    Actor3d.Effect effect = actor.textures.get(actor.parts.get(1).texture()).effect();
+    assertThat(effect.additive()).isTrue();
+    assertThat(effect.colorAsAlpha()).isFalse();
+    assertThat(effect.distortion() && effect.dissolve() && effect.mask2Dissolve()).isTrue();
+    assertThat(effect.uniforms().get("disv_amount")).containsExactly(0.435f);
+    assertThat(effect.uniforms().get("mask_rgba_selector")).containsExactly(0f, 0f, 0f, 1f);
+    assertThat(effect.textures())
+        .containsEntry("maskTex2", "Giantling_1_maskTex2.png")
+        .containsEntry("mainTex", "Giantling_1_mainTex.png")
+        .hasSize(5);
+    assertThat(actor.textures.get(actor.parts.get(0).texture()).effect()).isNull();
+    assertThat(effectActor("alpha", false, "").textures.get(1).effect().additive()).isFalse();
+  }
+
+  @Test
+  void anEffectWithABlendNotDrawnOrTexturesNotItsVariantsIsRefused() {
+    assertThatThrownBy(() -> effectActor("screen", false, "")).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> effectActor("alpha", true, "")).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> effectActor("alpha", false, ",\"maskTex2\":{\"file\":\"m.png\"}"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> Actor3d.parse(effectActorJson().replace("\"disv_amount\":[0.435],", "")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private static String effectActorJson() {
+    return ACTOR.replace(
+        "{\"file\":\"Giantling_1_diffuse.png\",\"srgb\":false}", EFFECT.formatted("alpha", false, "").strip());
   }
 
   @Test

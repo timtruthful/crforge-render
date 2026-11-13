@@ -230,17 +230,20 @@ final class SceneRenderer implements AutoCloseable {
    * A 3D actor: drawn offscreen, then its image laid with its centre at the actor's place, lifted as
    * a 2D flyer is, and its up the viewer's up whichever side is at the bottom. Its size is set across
    * the arena; along it the image keeps its own proportions on screen, as a 2D clip does under the
-   * location's camera.
+   * location's camera. The image's colour is premultiplied by its alpha, so it is laid as such
+   * ({@link ArtBatch#PREMULTIPLIED}), and faded by scaling all four channels.
    */
   private void actor(Scene.Actor shown, Scene scene, float pixelsPerGameUnit) {
     Actor3d actor = actors.get(shown.name());
-    Texture image = actorPainter.paint(shown, actor, pixelsPerGameUnit);
+    float seconds = scene.tick() * (ClipClock.TICK_MS / 1000f);
+    Texture image = actorPainter.paint(shown, actor, pixelsPerGameUnit, seconds);
     float halfAcross = ActorPainter.halfSide(actor) * ActorPainter.GAME_UNITS_PER_MODEL_UNIT;
     float halfAlong = halfAcross * along(scene) / across(scene);
     float toScreen = scene.bottomSide() == 0 ? 1 : -1;
     float x = shown.x();
     float y = shown.y() + toScreen * shown.lift();
-    float mul = Color.toFloatBits(255, 255, 255, Math.round(255 * shown.alpha()));
+    int fade = Math.round(255 * shown.alpha());
+    float mul = Color.toFloatBits(fade, fade, fade, fade);
     float add = Color.toFloatBits(0, 0, 0, 255);
     float[][] corners = {{-1, -1, 0, 0}, {1, -1, 1, 0}, {-1, 1, 0, 1}, {1, 1, 1, 1}};
     for (int i = 0; i < 4; i++) {
@@ -254,10 +257,10 @@ final class SceneRenderer implements AutoCloseable {
         drawn.extend(quad[6 * i], quad[6 * i + 1]);
       }
     }
-    Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     batch.begin(projection);
-    batch.strip(image, 0, quad, 4);
+    batch.strip(image, ArtBatch.PREMULTIPLIED, quad, 4);
     batch.flush();
+    Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
   }
 
   private void ground(int width, int height) {

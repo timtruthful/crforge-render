@@ -19,6 +19,7 @@ from bake_3d import (
     attack_sequence,
     check_hides,
     check_override,
+    effect_material,
     overlay_textures,
     environment,
     face_direction,
@@ -163,10 +164,18 @@ def flatbuffer(root):
     return bytes(out)
 
 
-def rmat(parent=None, shader=None, blend=None, textures=(), floats=()):
-    """A .rmat as the package writes one: textures and floats are (name, value) pairs."""
+def f32(value):
+    return ("u32", struct.unpack("<I", struct.pack("<f", value))[0])
+
+
+def rmat(parent=None, shader=None, blend=None, textures=(), floats=(), vectors=(), bools=()):
+    """A .rmat as the package writes one: textures, floats and bools are (name, value) pairs, and
+    vectors (name, {component: value}) of 4 floats, or (name, {component: value}, size), which leave
+    out the components they do not state."""
     variables = [{0: ("str", name), 1: ("u8", 6), 2: ("table", {0: ("str", path)})} for name, path in textures]
-    variables += [{0: ("str", name), 1: ("u8", 1), 2: ("table", {0: ("u32", struct.unpack("<I", struct.pack("<f", v))[0])})} for name, v in floats]
+    variables += [{0: ("str", name), 1: ("u8", 1), 2: ("table", {0: f32(v)})} for name, v in floats]
+    variables += [{0: ("str", v[0]), 1: ("u8", v[2] if len(v) > 2 else 4), 2: ("table", {i: f32(x) for i, x in v[1].items()})} for v in vectors]
+    variables += [{0: ("str", name), 1: ("u8", 7), 2: ("table", {0: ("u8", int(v))} if v else {})} for name, v in bools]
     root = {0: ("u32", 1), 2: ("tables", variables)}
     if parent is not None:
         root[1] = ("str", parent)
@@ -321,8 +330,18 @@ class Ktx2(unittest.TestCase):
 class Materials(unittest.TestCase):
     def test_a_rmat_gives_its_parent_shader_field_6_and_texture_paths(self):
         material = read_rmat(rmat(parent="sc3d/base.rmat", blend=5, textures=[("maskTex", "m.ktx"), ("diffuseTex", "")], floats=[("fr_IOR", 1.5)]))
-        self.assertEqual(material, {"parent": "sc3d/base.rmat", "shader": None, "blend": 5, "textures": {"diffuseTex": "", "maskTex": "m.ktx"}})
+        self.assertEqual(
+            material,
+            {"parent": "sc3d/base.rmat", "shader": None, "blend": 5, "textures": {"diffuseTex": "", "maskTex": "m.ktx"}, "values": {"fr_IOR": 1.5}},
+        )
         self.assertEqual(read_rmat(BASE_PBR)["shader"], "uber_pbr")
+
+    def test_a_rmat_gives_its_vectors_with_the_components_it_leaves_out_as_0_and_its_bools(self):
+        material = read_rmat(rmat(vectors=[("mask_rgba_selector", {3: 1.0}), ("mainTex_UV", {0: 0.9, 1: 1.0, 2: 0.15, 3: 0.1})], bools=[("enableDissolve", True), ("color_as_alpha", False)]))
+        self.assertEqual(
+            material["values"],
+            {"color_as_alpha": False, "enableDissolve": True, "mainTex_UV": [0.9, 1.0, 0.15, 0.1], "mask_rgba_selector": [0.0, 0.0, 0.0, 1.0]},
+        )
 
     def test_bytes_that_are_not_a_rmat_are_refused(self):
         for data in (b"", b"\x40\0\0\0", rmat(shader="s")[:12]):
@@ -332,7 +351,17 @@ class Materials(unittest.TestCase):
     def test_the_nearest_rmat_that_declares_a_slot_gives_its_texture(self):
         read, reads = package({"assets/eyes.rmat": rmat(parent="base.rmat", textures=[("diffuseTex", "eye.ktx")]), "assets/base.rmat": BASE_PBR})
         resolved = resolve_rmat("assets/eyes.rmat", read)
-        self.assertEqual(resolved, {"chain": ["assets/eyes.rmat", "assets/base.rmat"], "shader": "uber_pbr", "blends": [], "textures": {"diffuseTex": "eye.ktx", "normalTex": ""}})
+        self.assertEqual(
+            resolved,
+            {
+                "chain": ["assets/eyes.rmat", "assets/base.rmat"],
+                "shader": "uber_pbr",
+                "blends": [],
+                "blend": None,
+                "textures": {"diffuseTex": "eye.ktx", "normalTex": ""},
+                "values": {"emissiveStrength": 1.0},
+            },
+        )
         self.assertEqual(reads, ["assets/eyes.rmat", "assets/base.rmat"])
         check_override(resolved)
 
@@ -343,14 +372,17 @@ class Materials(unittest.TestCase):
 
     def test_an_override_with_another_shader_or_a_field_6_is_refused(self):
         files = {
+            # The blend mode is the override's own field 6, not its base's: none is opaque.
             "assets/wings.rmat": rmat(parent="vfx.rmat", textures=[("mainTex", "r.ktx")]),
             "assets/vfx.rmat": rmat(shader="vfx_mask2", blend=6),
+            "assets/screen.rmat": rmat(parent="vfx.rmat", blend=3),
+            "assets/fresnel.rmat": rmat(shader="vfx_fresnel_simple", blend=5),
             "assets/glass.rmat": rmat(parent="base.rmat", blend=5, textures=[("diffuseTex", "g.ktx")]),
             "assets/normal.rmat": rmat(parent="base.rmat", textures=[("normalTex", "n.ktx")]),
             "assets/base.rmat": BASE_PBR,
         }
         read, _ = package(files)
-        for path in ("assets/wings.rmat", "assets/glass.rmat"):
+        for path in ("assets/wings.rmat", "assets/screen.rmat", "assets/fresnel.rmat", "assets/glass.rmat"):
             with self.assertRaises(Refused, msg=path):
                 check_override(resolve_rmat(path, read))
         # No diffuse of its own is drawn: the override is laid over the embedded material.
@@ -364,8 +396,83 @@ class Materials(unittest.TestCase):
         embedded = {"diffuseTex": "body.ktx#repeat", "normalTex": "body_n.ktx", "maskTex": ""}
         self.assertEqual(overlay_textures(resolved, embedded), {"diffuseTex": "body.ktx#repeat", "normalTex": "n.ktx"})
         # One with its own diffuse keeps it.
-        own = {"chain": ["assets/eyes.rmat"], "shader": "uber_pbr", "blends": [], "textures": {"diffuseTex": "eye.ktx", "normalTex": ""}}
+        own = {"chain": ["assets/eyes.rmat"], "shader": "uber_pbr", "blends": [], "blend": None, "textures": {"diffuseTex": "eye.ktx", "normalTex": ""}, "values": {}}
         self.assertEqual(overlay_textures(own, embedded), {"diffuseTex": "eye.ktx", "normalTex": "body_n.ktx"})
+
+    # The hero Wizard's inner wing, mat_wizard_hero_wings_inner, over vfx_mask2_base, cut down to
+    # what the tests read.
+    WING_BASE = rmat(
+        shader="vfx_mask2",
+        textures=[(slot, "") for slot in ("mainTex", "maskTex", "distortionTex", "dissolveTex", "maskTex2")],
+        vectors=[
+            ("mainTex_UV", {0: 1.0, 1: 1.0}),
+            ("main_speedxy", {}, 2),
+            ("mainColor", {0: 1.0, 1: 1.0, 2: 1.0, 3: 1.0}),
+            ("maskTex_UV", {0: 1.0, 1: 1.0}),
+            ("mask_speedxy_pow_mul", {2: 1.0, 3: 1.0}),
+            ("mask_rgba_selector", {0: 1.0}),
+            ("distortionTex_UV", {0: 1.0, 1: 1.0}),
+            ("dist_speedxy_wmain_wmask", {}),
+            ("dist_rgba_selector", {0: 1.0}),
+            ("dissolveTex_UV", {0: 1.0, 1: 1.0}),
+            ("disv_speedxy", {}, 2),
+            ("disv_rgba_selector", {0: 1.0}),
+        ],
+        floats=[("disv_amount", 0.0), ("disv_edge_hardness", 0.0)],
+        bools=[("color_as_alpha", False), ("enableDissolve", False), ("enableBillboard", False), ("enableMask2Dissolve", False)],
+    )
+
+    def wing(self, blend=6, **extra):
+        files = {
+            "assets/wing.rmat": rmat(
+                parent="base.rmat",
+                blend=blend,
+                textures=extra.get("textures", [("mainTex", "ramp.ktx"), ("maskTex", "mask.ktx"), ("dissolveTex", "noise.ktx"), ("distortionTex", "noise.ktx#repeat"), ("maskTex2", "m23.ktx")]),
+                vectors=[("mask_rgba_selector", {3: 1.0}), ("dist_speedxy_wmain_wmask", {0: 0.5, 2: 0.1, 3: 0.1})],
+                floats=[("disv_amount", 0.435)],
+                bools=extra.get("bools", [("enableDissolve", True), ("enableMask2Dissolve", True)]),
+            ),
+            "assets/base.rmat": extra.get("base", self.WING_BASE),
+        }
+        read, _ = package(files)
+        return resolve_rmat("assets/wing.rmat", read)
+
+    def test_an_effect_override_with_a_blend_mode_drawn_passes_and_another_is_refused(self):
+        for blend in (5, 6):
+            resolved = self.wing(blend)
+            self.assertEqual((resolved["shader"], resolved["blend"], resolved["blends"]), ("vfx_mask2", blend, [blend]))
+            check_override(resolved)
+        for blend in (None, 0, 3, 4):
+            with self.assertRaises(Refused, msg=blend):
+                check_override(self.wing(blend))
+
+    def test_an_effect_material_takes_its_values_from_the_nearest_rmat_and_its_keywords_from_its_bools(self):
+        effect = effect_material(self.wing())
+        self.assertEqual(effect["blend"], "additive_alpha")
+        self.assertEqual(effect["keywords"], {"colorAsAlpha": False, "distortion": True, "dissolve": True, "mask2Dissolve": True})
+        # The wing states the whole vector; the base's (1, 0, 0, 0) is not mixed in.
+        self.assertEqual(effect["uniforms"]["mask_rgba_selector"], [0.0, 0.0, 0.0, 1.0])
+        self.assertEqual(effect["uniforms"]["mask_speedxy_pow_mul"], [0.0, 0.0, 1.0, 1.0])
+        self.assertEqual(effect["uniforms"]["disv_amount"], [0.435])
+        self.assertEqual(effect["uniforms"]["disv_speedxy"], [0.0, 0.0])
+        self.assertEqual(
+            effect["textures"],
+            {"dissolveTex": "noise.ktx", "distortionTex": "noise.ktx", "mainTex": "ramp.ktx", "maskTex": "mask.ktx", "maskTex2": "m23.ktx"},
+        )
+        # Without enableDissolve neither DISSOLVE nor MASK_2_DISSOVE is set, and their slots are not sampled.
+        plain = effect_material(self.wing(5, bools=[("enableMask2Dissolve", True)], textures=[("mainTex", "r.ktx"), ("maskTex", "m.ktx")]))
+        self.assertEqual(plain["keywords"], {"colorAsAlpha": False, "distortion": False, "dissolve": False, "mask2Dissolve": False})
+        self.assertEqual(sorted(plain["textures"]), ["mainTex", "maskTex"])
+
+    def test_an_effect_that_is_a_billboard_or_lacks_a_value_or_a_texture_it_samples_is_refused(self):
+        cases = [
+            self.wing(bools=[("enableBillboard", True)]),
+            self.wing(textures=[("mainTex", "r.ktx"), ("maskTex", "m.ktx"), ("distortionTex", "n.ktx")]),
+            self.wing(base=rmat(shader="vfx_mask2")),
+        ]
+        for resolved in cases:
+            with self.assertRaises(Refused):
+                effect_material(resolved)
 
     def overridden(self, name="eye", index=1, material="eyes_override"):
         return {"geomIndex": index, "name": name, "material": material, "resolved": {"chain": ["assets/%s.rmat" % material]}}

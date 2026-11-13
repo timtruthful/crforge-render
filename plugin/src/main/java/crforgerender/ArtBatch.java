@@ -95,6 +95,12 @@ final class ArtBatch implements AutoCloseable {
 
   private int blend = -1;
 
+  /**
+   * Not a clip's blend value: an image whose colour is already premultiplied by its alpha, laid with
+   * {@code ONE, ONE_MINUS_SRC_ALPHA} (a 3D actor's offscreen image, {@link ActorPainter}).
+   */
+  static final int PREMULTIPLIED = -2;
+
   ArtBatch() {
     if (!artShader.isCompiled()) {
       throw new IllegalStateException("the art shader failed: " + artShader.getLog());
@@ -157,6 +163,7 @@ final class ArtBatch implements AutoCloseable {
       return;
     }
     switch (value) {
+      case PREMULTIPLIED -> Gdx.gl.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
       case 3 -> Gdx.gl.glBlendFunc(GL20.GL_DST_COLOR, GL20.GL_ONE_MINUS_SRC_ALPHA);
       case 4 -> Gdx.gl.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_COLOR);
       case 8 -> Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE);

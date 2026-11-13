@@ -25,6 +25,12 @@ import java.util.Map;
  * vertex set. The shading is a stand-in for the game's {@code uber_pbr}: the diffuse texture lit by the
  * environment's main light, a Lambert term, and its ambient colour (docs/parity/README.md,
  * 3d-shading).
+ *
+ * <p>An effect material's mesh ({@code vfx_mask2}, the hero Wizard's wings) is drawn after the opaque
+ * ones, by the game's own shader's sums, blended by the material's blend mode as client 16.402.20
+ * maps it, depth-tested against the opaque meshes but not writing depth (docs/findings/3d-more-actors.md,
+ * "The hero Wizard's wings"). The target holds colour premultiplied by its alpha, so a part added
+ * onto nothing still shows when the image is laid over the arena.
  */
 final class ActorPainter implements AutoCloseable {
 
@@ -75,9 +81,82 @@ final class ActorPainter implements AutoCloseable {
       }
       """;
 
+  /**
+   * The fragment shader of {@code sc3d/shaders/vfx_mask2.frag.shader}, its sixteen variants as one:
+   * each keyword is a uniform switch, and each sum is the game's, in the same order. Its time is
+   * the battle's, in seconds (approximated: the game's {@code u_lightDirectionTime.w} is not read).
+   */
+  static final String EFFECT_FRAGMENT =
+      """
+      #ifdef GL_ES
+      precision highp float;
+      #endif
+      varying vec2 v_uv;
+      uniform sampler2D u_mainTex;
+      uniform sampler2D u_maskTex;
+      uniform sampler2D u_distortionTex;
+      uniform sampler2D u_dissolveTex;
+      uniform sampler2D u_maskTex2;
+      uniform vec4 mainTex_UV;
+      uniform vec2 main_speedxy;
+      uniform vec4 mainColor;
+      uniform vec4 maskTex_UV;
+      uniform vec4 mask_speedxy_pow_mul;
+      uniform vec4 mask_rgba_selector;
+      uniform vec4 distortionTex_UV;
+      uniform vec4 dist_speedxy_wmain_wmask;
+      uniform vec4 dist_rgba_selector;
+      uniform vec4 dissolveTex_UV;
+      uniform vec2 disv_speedxy;
+      uniform vec4 disv_rgba_selector;
+      uniform float disv_amount;
+      uniform float disv_edge_hardness;
+      uniform float u_time;
+      uniform float u_colorAsAlpha;
+      uniform float u_distortion;
+      uniform float u_dissolve;
+      uniform float u_mask2Dissolve;
+      void main() {
+        float distortion = 0.0;
+        if (u_distortion > 0.5) {
+          distortion = dot(texture2D(u_distortionTex, v_uv * distortionTex_UV.xy + distortionTex_UV.zw
+              + dist_speedxy_wmain_wmask.xy * u_time), dist_rgba_selector);
+        }
+        vec4 mainTexel = texture2D(u_mainTex, v_uv * mainTex_UV.xy + mainTex_UV.zw + main_speedxy * u_time
+            + vec2(distortion * dist_speedxy_wmain_wmask.z));
+        float mask = clamp(pow(dot(texture2D(u_maskTex, v_uv * maskTex_UV.xy + maskTex_UV.zw
+            + mask_speedxy_pow_mul.xy * u_time + vec2(distortion * dist_speedxy_wmain_wmask.w)),
+            mask_rgba_selector), mask_speedxy_pow_mul.z) * mask_speedxy_pow_mul.w, 0.0, 1.0);
+        vec4 colour = mainColor;
+        if (u_colorAsAlpha > 0.5) {
+          colour.a = colour.a * mainTexel.x;
+        } else {
+          colour = mainTexel * mainColor;
+        }
+        colour.a = colour.a * mask;
+        if (u_dissolve > 0.5) {
+          float dissolve = smoothstep(disv_edge_hardness, 1.0 - disv_edge_hardness,
+              clamp((dot(texture2D(u_dissolveTex, v_uv * dissolveTex_UV.xy + dissolveTex_UV.zw
+              + disv_speedxy * u_time), disv_rgba_selector) + 1.0) - disv_amount * 2.0, 0.0, 1.0));
+          if (u_mask2Dissolve > 0.5) {
+            dissolve = mix(dissolve, 1.0, texture2D(u_maskTex2, v_uv).x);
+          }
+          colour.a = colour.a * dissolve;
+        }
+        gl_FragColor = colour;
+      }
+      """;
+
+  /** The effect shader's texture units, by slot. */
+  private static final Map<String, Integer> UNITS =
+      Map.of("mainTex", 0, "maskTex", 1, "distortionTex", 2, "dissolveTex", 3, "maskTex2", 4);
+
   private static final int FLOATS_A_VERTEX = 8;
 
   private final ShaderProgram shader = new ShaderProgram(VERTEX, FRAGMENT);
+
+  /** Compiled when an effect part is first drawn, so an actor without one never needs it. */
+  private ShaderProgram effectShader;
 
   private final ArtLibrary library;
 
@@ -142,9 +221,11 @@ final class ActorPainter implements AutoCloseable {
    *
    * @param pixelsPerGameUnit the host's pixels a game unit covers, so the image is drawn at about
    *     the size it shows
-   * @return the target's colour, the actor's origin at its centre, its up the image's up
+   * @param seconds the battle's time, which moves an effect material's textures
+   * @return the target's colour, premultiplied by its alpha, the actor's origin at its centre, its
+   *     up the image's up
    */
-  Texture paint(Scene.Actor shown, Actor3d actor, float pixelsPerGameUnit) {
+  Texture paint(Scene.Actor shown, Actor3d actor, float pixelsPerGameUnit, float seconds) {
     float half = halfSide(actor);
     int side =
         Math.max(
@@ -205,20 +286,77 @@ final class ActorPainter implements AutoCloseable {
     float[] a = actor.ambient;
     shader.setUniformf("u_ambient", a[0], a[1], a[2]);
     for (Actor3d.Part part : actor.parts) {
-      if (!state.shows(part, shown.frame())) {
+      Actor3d.Texture diffuse = actor.textures.get(part.texture());
+      if (diffuse.effect() != null || !state.shows(part, shown.frame())) {
         continue;
       }
-      Actor3d.Texture diffuse = actor.textures.get(part.texture());
       texture(diffuse.file()).bind(0);
       shader.setUniformf("u_srgb", diffuse.srgb() ? 1f : 0f);
       mesh.render(shader, GL20.GL_TRIANGLES, part.first(), part.count());
     }
+    effects(shown, actor, state, mesh, half, seconds);
 
     Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+    Gdx.gl.glDepthMask(true);
+    Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, bound.get(0));
     Gdx.gl.glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
     Gdx.gl.glEnable(GL20.GL_BLEND);
     return target.getColorBufferTexture();
+  }
+
+  /**
+   * The effect parts, in the model's order, over the opaque ones: each blended into the target by its
+   * blend mode, its colour premultiplied as the target's is (the alpha channel takes {@code ONE,
+   * ONE_MINUS_SRC_ALPHA} for {@code alpha} and is left as it is for {@code additive_alpha}).
+   */
+  private void effects(Scene.Actor shown, Actor3d actor, Actor3d.State state, Mesh mesh, float half, float seconds) {
+    boolean bound = false;
+    for (Actor3d.Part part : actor.parts) {
+      Actor3d.Effect effect = actor.textures.get(part.texture()).effect();
+      if (effect == null || !state.shows(part, shown.frame())) {
+        continue;
+      }
+      if (!bound) {
+        if (effectShader == null) {
+          effectShader = new ShaderProgram(VERTEX, EFFECT_FRAGMENT);
+          if (!effectShader.isCompiled()) {
+            throw new IllegalStateException("the actor effect shader failed: " + effectShader.getLog());
+          }
+        }
+        effectShader.bind();
+        effectShader.setUniformMatrix4fv("u_view", view(actor, half), 0, 16);
+        effectShader.setUniformf("u_time", seconds);
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glDepthMask(false);
+        bound = true;
+      }
+      if (effect.additive()) {
+        Gdx.gl.glBlendFuncSeparate(GL20.GL_SRC_ALPHA, GL20.GL_ONE, GL20.GL_ZERO, GL20.GL_ONE);
+      } else {
+        Gdx.gl.glBlendFuncSeparate(
+            GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
+      }
+      for (Map.Entry<String, String> slot : effect.textures().entrySet()) {
+        int unit = UNITS.get(slot.getKey());
+        texture(slot.getValue()).bind(unit);
+        effectShader.setUniformi("u_" + slot.getKey(), unit);
+      }
+      Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
+      for (Map.Entry<String, float[]> uniform : effect.uniforms().entrySet()) {
+        float[] v = uniform.getValue();
+        switch (v.length) {
+          case 1 -> effectShader.setUniformf(uniform.getKey(), v[0]);
+          case 2 -> effectShader.setUniformf(uniform.getKey(), v[0], v[1]);
+          default -> effectShader.setUniformf(uniform.getKey(), v[0], v[1], v[2], v[3]);
+        }
+      }
+      effectShader.setUniformf("u_colorAsAlpha", effect.colorAsAlpha() ? 1f : 0f);
+      effectShader.setUniformf("u_distortion", effect.distortion() ? 1f : 0f);
+      effectShader.setUniformf("u_dissolve", effect.dissolve() ? 1f : 0f);
+      effectShader.setUniformf("u_mask2Dissolve", effect.mask2Dissolve() ? 1f : 0f);
+      mesh.render(effectShader, GL20.GL_TRIANGLES, part.first(), part.count());
+    }
   }
 
   private static Mesh mesh(Actor3d actor) {
@@ -255,6 +393,9 @@ final class ActorPainter implements AutoCloseable {
   @Override
   public void close() {
     shader.dispose();
+    if (effectShader != null) {
+      effectShader.dispose();
+    }
     meshes.values().forEach(Mesh::dispose);
     textures.values().forEach(Texture::dispose);
     if (target != null) {
