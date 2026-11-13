@@ -11,7 +11,8 @@ anything from it. From it:
 
 Writes under <out>:
 
-  effects.json          rows' effect columns, effects, emitters; only what is drawn
+  effects.json          rows' effect columns, effects, emitters; only what is drawn; and the buffs
+                        whose Scale a carrier's body takes
   sc/fx_<file>.json     a file's clips, only what effects use. Named apart from the roster's bake,
   sc/fx_<file>_<n>.png  which it never touches, so that the two can be baked in either order
   effects-manifest.json versions, every source's hash, every output's hash, and what was not baked
@@ -361,6 +362,27 @@ def row_value(rows, bake_state, name):
     return value or None
 
 
+def buff_scales(rows):
+    """Each buff row's Scale that a carrier's body takes, by name (docs/findings/unit-art-scale.md).
+
+    16.402.20's buff list on a character's graphics multiplies its body by Scale / 100 of each buff it
+    holds, unless the row names both a FilterFile and a FilterExportName: those scale through the filter
+    instead, which is not drawn (`placement-scale` in docs/parity/README.md). A row with no Scale is
+    left out, as the client skips a Scale of 0.
+    """
+    scales = {}
+    for name in sorted(rows.by_name):
+        for section, key in rows.by_name[name]:
+            if section != "BUFF":
+                continue
+            row = rows.merged((section, key))
+            scale = number(row, "Scale")
+            filtered = bool(row.get("FilterFile")) and bool(row.get("FilterExportName"))
+            if scale and not filtered:
+                scales[name] = scale
+    return scales
+
+
 def bake(args):
     os.makedirs(args.out, exist_ok=True)
     os.makedirs(args.work, exist_ok=True)
@@ -451,6 +473,7 @@ def run_bake(args, apk):
             "filters": {name: value for name, value in sorted(state.filters.items()) if value is not None},
             "filterFile": FILTER_FILE[3:-3],
             "cloneFilter": CLONE_FILTER,
+            "buffScales": buff_scales(rows),
         },
         compact=True,
     )

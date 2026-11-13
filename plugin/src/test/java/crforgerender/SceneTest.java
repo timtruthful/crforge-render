@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.StringJoiner;
+import java.util.function.ToIntFunction;
 import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.BattleStart;
 import org.crforge.presentation.EntityFrame;
@@ -18,6 +19,7 @@ import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
 import org.crforge.presentation.PresentContext;
 import org.crforge.presentation.PresentationPlugin;
+import org.crforge.presentation.StatusFrame;
 import org.crforge.presentation.TickFrame;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -344,6 +346,37 @@ class SceneTest {
     Scene.Sprite sprite = first(null, frame, 1f, units);
     assertThat(sprite.clip()).isEqualTo("b");
     assertThat(sprite.scale()).isEqualTo(40f);
+  }
+
+  @Test
+  @DisplayName("a buff that scales its carrier multiplies the body, each instance told, and nothing else does")
+  void buffScale() {
+    ToIntFunction<String> scales = buff -> buff.equals("Pulse") ? 80 : 0;
+    Scene.Units units = new Scene.Units(Roster.parse(ROSTER), LIBRARY, scales);
+    EntityFrame plain = unit(1, 0, 0, 0, EntityState.STANDING);
+    EntityFrame pulsed = withStatuses(plain, "Pulse", "Pulse", "Rage");
+    TickFrame frame = tick(3, pulsed);
+    units.tick(frame, 0);
+    assertThat(first(null, frame, 1f, units).scale()).isCloseTo(40f * 0.87f * 0.8f * 0.8f, within(1e-4f));
+    assertThat(units.buffFactor(withStatuses(plain, "Rage"))).isEqualTo(1f);
+    EntityFrame dart = projectile("Dart", 0, 0, 0, 0, 0, 0);
+    assertThat(units.buffFactor(withStatuses(dart, "Pulse"))).isEqualTo(1f);
+    Scene.Units none = units();
+    none.tick(frame, 0);
+    assertThat(first(null, frame, 1f, none).scale()).isCloseTo(40f * 0.87f, within(1e-4f));
+  }
+
+  private static EntityFrame withStatuses(EntityFrame entity, String... buffs) {
+    List<StatusFrame> statuses = new ArrayList<>();
+    for (String buff : buffs) {
+      statuses.add(new StatusFrame(buff, 1000, 2000, entity.side()));
+    }
+    return new EntityFrame(
+        entity.id(), entity.kind(), entity.side(), entity.name(), entity.x(), entity.y(), entity.radius(),
+        entity.hitPoints(), entity.maxHitPoints(), entity.shield(), entity.maxShield(), entity.air(),
+        entity.king(), entity.state(), entity.deploying(), entity.hidden(), entity.hasTarget(),
+        entity.targetX(), entity.targetY(), entity.headingX(), entity.headingY(), entity.aimX(),
+        entity.aimY(), entity.height(), statuses, false, entity.level());
   }
 
   private static EntityFrame projectile(String name, int side, int x, int y, int aimX, int aimY, int height) {

@@ -132,7 +132,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     }
     this.battle = battle;
     audio.battleStarted(battle);
-    units = new Scene.Units(roster, library);
+    units = new Scene.Units(roster, library, effectTable::buffScalePercent);
     // The location's art is laid out for the standard arena; any other shows the stand-in ground.
     if (battle.arenaWidthUnits() == Arena.WIDTH && battle.arenaHeightUnits() == Arena.LENGTH) {
       if (arena == null) {

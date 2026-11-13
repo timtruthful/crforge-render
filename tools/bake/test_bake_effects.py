@@ -251,6 +251,18 @@ class RowTest(unittest.TestCase):
         table, state = self.state({("BUFF", "Freeze"): {"FilterFile": "sc/effects.sc", "FilterExportName": "f"}})
         self.assertEqual(bake_effects.row_value(table, state, "Freeze"), {"BUFF": {"filter": "effects:f"}})
 
+    def test_a_buff_scales_its_carrier_unless_it_scales_through_a_filter(self):
+        table = FakeRowTable(
+            {
+                ("BUFF", "Pulse"): {"Scale": 80, "EnableStacking": True},
+                ("BUFF", "Growth"): {"Scale": 130, "FilterFile": "sc/effects.sc", "FilterExportName": "filter_growth"},
+                ("BUFF", "HalfFilter"): {"Scale": 110, "FilterFile": "sc/effects.sc"},
+                ("BUFF", "Plain"): {"SpeedMultiplier": 50},
+                ("CHARACTER", "Giant"): {"Scale": 120},
+            }
+        )
+        self.assertEqual(bake_effects.buff_scales(table), {"HalfFilter": 110, "Pulse": 80})
+
 
 if __name__ == "__main__":
     unittest.main()

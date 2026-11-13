@@ -11,9 +11,11 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
+import java.util.function.ToIntFunction;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.StatusFrame;
 import org.crforge.presentation.TickFrame;
 
 /**
@@ -405,9 +407,38 @@ final class Scene {
 
     private int bottomSide;
 
+    /** The percent each buff scales its carrier's body by, 0 for none: placement-scale. */
+    private final ToIntFunction<String> buffScales;
+
     Units(Roster roster, ArtLibrary library) {
+      this(roster, library, buff -> 0);
+    }
+
+    Units(Roster roster, ArtLibrary library, ToIntFunction<String> buffScales) {
       this.roster = roster;
       this.library = library;
+      this.buffScales = buffScales;
+    }
+
+    /**
+     * What a character's body is scaled by beyond its row's Scale: 16.402.20's buff list on its
+     * graphics multiplies Scale / 100 of each buff it holds whose row scales the body
+     * (docs/findings/unit-art-scale.md, "The buff factor"). Each instance told counts, so stacked
+     * instances multiply (Believed: one list entry per instance). Projectiles and area effects hold no
+     * such list.
+     */
+    float buffFactor(EntityFrame entity) {
+      if (entity.kind() == EntityKind.PROJECTILE || entity.kind() == EntityKind.AREA_EFFECT) {
+        return 1f;
+      }
+      float factor = 1f;
+      for (StatusFrame status : entity.statuses()) {
+        int percent = buffScales.applyAsInt(status.name());
+        if (percent != 0) {
+          factor = factor * percent * 0.01f;
+        }
+      }
+      return factor;
     }
 
     /** Takes a tick: the states and facings of the entities in it. */
@@ -780,7 +811,7 @@ final class Scene {
       Roster.ClipSet clips = body.clips();
       String export = body.export();
       ScArt art = library.art(row.sc());
-      float scale = GAME_UNITS_PER_CLIP_UNIT * row.scalePercent() / 100f;
+      float scale = GAME_UNITS_PER_CLIP_UNIT * row.scalePercent() / 100f * buffFactor(entity);
       float alpha = entity.hidden() ? HIDDEN_ALPHA : 1f;
       int lift = lift(entity);
       String token = token(entity, clips);

@@ -138,6 +138,9 @@ public final class EffectTable {
 
   private final Map<String, Filter> filters = new HashMap<>();
 
+  /** Each buff's Scale its carrier's body takes, by row: docs/findings/unit-art-scale.md. */
+  private final Map<String, Integer> buffScales = new HashMap<>();
+
   /** The file the client's own filters are in, and its clone look. */
   private final String filterFile;
 
@@ -152,6 +155,12 @@ public final class EffectTable {
     }
     filterFile = root.getString("filterFile", "effects");
     cloneFilter = root.getString("cloneFilter", null);
+    JsonValue scales = root.get("buffScales");
+    if (scales != null) {
+      for (JsonValue value : scales) {
+        buffScales.put(value.name(), value.asInt());
+      }
+    }
     Set<String> ruins = new HashSet<>();
     for (JsonValue ruin : root.get("ruins")) {
       ruins.add(ruin.asString());
@@ -279,6 +288,17 @@ public final class EffectTable {
   public Row row(String name, String section) {
     Map<String, Row> sections = rows.get(name);
     return sections == null ? null : sections.get(section);
+  }
+
+  /**
+   * The percent a buff scales its carrier's body by, or 0 for a buff that does not: 16.402.20's buff
+   * list on a character's graphics (docs/findings/unit-art-scale.md, "The buff factor").
+   *
+   * @param buff the buff's row
+   * @return its Scale, or 0
+   */
+  public int buffScalePercent(String buff) {
+    return buffScales.getOrDefault(buff, 0);
   }
 
   /** A filter by its key, or null. */
