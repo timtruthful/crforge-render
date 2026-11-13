@@ -53,7 +53,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import texture2ddecoder
 from PIL import Image
 
-from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sha, unpack, write_json
+from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sha, truthy, unpack, write_json
 
 # The actors this bake draws: the first (docs/findings/3d-first-actor.md), then the forms that need
 # nothing more than several meshes on one skin and the rest-pose face rule, then the forms whose attack
@@ -602,6 +602,26 @@ def check_hides(states, model, clips):
                 hide["to"] = frames
             if hide["to"] > frames:
                 raise Refused("ASM state %s hides %s until frame %d of a clip of %d" % (name, hide["part"], hide["to"], frames))
+
+
+def actor_row(row, prefab_path, states, remap):
+    """The row's columns an actor carries."""
+    fields = {
+        "prefab": prefab_path,
+        "flyingHeight": int(number(row, "FlyingHeight")),
+        "hitSpeedMs": int(number(row, "HitSpeed")),
+        "loadTimeMs": int(number(row, "LoadTime")),
+        "deployTimeMs": int(number(row, "DeployTime")),
+    }
+    sequence = attack_sequence(row, states, remap)
+    if sequence is not None:
+        # Written only for a row the client draws by its sequence, so the other actors' bytes stay.
+        fields["attackSequence"] = sequence
+    if truthy(row.get("IngamePathfindVisible")):
+        # The client shows the run in INGAME_PATHFIND only for such a row (docs/findings/state-clips.md).
+        # Written only where set: no baked actor's row sets it, so their bytes stay.
+        fields["ingamePathfindVisible"] = True
+    return fields
 
 
 def attack_sequence(row, states, remap):
@@ -1220,17 +1240,7 @@ def bake_actor(context, name, gaps):
     forward, pairs = face_direction(model)
     reach, low, high = skinned_bounds(model, list(clips.values()))
     remap = remap_table(remapping)
-    row_fields = {
-        "prefab": prefab_path,
-        "flyingHeight": int(number(row, "FlyingHeight")),
-        "hitSpeedMs": int(number(row, "HitSpeed")),
-        "loadTimeMs": int(number(row, "LoadTime")),
-        "deployTimeMs": int(number(row, "DeployTime")),
-    }
-    sequence = attack_sequence(row, states, remap)
-    if sequence is not None:
-        # Written only for a row the client draws by its sequence, so the other actors' bytes stay.
-        row_fields["attackSequence"] = sequence
+    row_fields = actor_row(row, prefab_path, states, remap)
     actor = {
         "name": name,
         "row": row_fields,

@@ -279,6 +279,34 @@ class CueRulesTest {
     assertThat(ticks).containsExactly(5, 11);
   }
 
+  /** The ticks of the first 14 the Archer steps on, told in one state throughout. */
+  private static List<Integer> stepTicks(AudioManifest manifest, EntityState state) {
+    CueRules rules = new CueRules(manifest);
+    EntityFrame archer = unit(1, 0, "Archer", state);
+    List<Integer> ticks = new ArrayList<>();
+    for (int t = 0; t < 14; t++) {
+      for (Cue cue : rules.tick(frame(t, 100000, false, false, 0, 0, archer))) {
+        if (cue.event().equals("b/step")) {
+          ticks.add(cue.tick());
+        }
+      }
+    }
+    return ticks;
+  }
+
+  @Test
+  void onlyTheStatesThatShowTheRunStep() throws IOException {
+    // The client shows idle in these (docs/findings/state-clips.md), so its run's labels pass none.
+    for (EntityState state :
+        List.of(EntityState.SPAWN_PATHFIND, EntityState.INGAME_PATHFIND, EntityState.ROUTE_FOLLOWING_ALTERNATE)) {
+      assertThat(stepTicks(manifest(), state)).as(state.name()).isEmpty();
+    }
+    // A row with IngamePathfindVisible runs, and steps, while it pathfinds in game.
+    AudioManifest visible = AudioManifest.read(new StringReader(MANIFEST + "\npathfindvisible\tArcher"));
+    assertThat(stepTicks(visible, EntityState.INGAME_PATHFIND)).containsExactly(5, 11);
+    assertThat(stepTicks(visible, EntityState.SPAWN_PATHFIND)).isEmpty();
+  }
+
   @Test
   void aLoopingMoveEffectFiresNoSteps() throws IOException {
     CueRules rules = new CueRules(manifest());

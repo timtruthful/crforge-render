@@ -53,11 +53,11 @@ Every channel's keys sit on k/30 s, so a clip is baked as one local pose per fra
 
 | Rule | Source | Tag |
 |---|---|---|
-| The battle's state gives the 2D clip token the roster already uses (`Scene.Units.action`), and the token its clip slot by W-05's table: run 0, idle 1, attack 2, deploy 5, ability 12 | W-05 slot table | Approximated (code read on 16.402.20) |
+| The battle's state gives the 2D clip token the roster already uses (`Scene.Units.action`), and the token its clip slot by W-05's table: run 0, idle 1, attack 2, deploy 5, ability 12, ability idle 17. Since #135 the token follows the client's state table ([`state-clips.md`](state-clips.md)) | W-05 slot table | Approximated (code read on 16.402.20) |
 | The slot is looked up in the client's AnimState remapping (`VANILLA_3D_ACTOR_ANIMATION_REMAPPING`): 0 `Walk`, 1 `Idle`, 2 `Attack`, 5 `Deploy` | W-05 and W-06 read the integer as this slot number | Believed |
 | A state the ASM lacks takes its default. MinionGiant has no `Deploy`, so while deploying it shows `Idle`, as a 2D row's missing deploy clip falls back to idle | W-05: the client does this for a 2D deploy clip | Approximated |
 | `dash1` and `jump1` take `Walk`, as the 2D roster's fall back to `run1` | the roster's own choice (`state-clips`) | Approximated |
-| A clip restarts when the ASM state changes, not when the battle's state does: `MOVING` to `INGAME_PATHFIND` keeps walking | chosen | Approximated |
+| A clip restarts when the ASM state changes, not when the battle's state does: `MOVING` to `INGAME_PATHFIND` keeps walking for a row with `IngamePathfindVisible` | chosen | Approximated |
 | `Attack`: the clip's frame is scheduled to the battle's attack timer, told on the frame (`attack-timer`; derived when this was written), by `ClipClock.attackFrame`, with the ASM's `action_frame` as the label, so frame 13 shows on the tick the battle's timer reaches `HitSpeed` | W-05's 2D attack rule, applied to the ASM's marker | Approximated |
 | A `Loop` state wraps at its clip's length, the time of its last key (glTF's), so key 17 of walk is never shown on its own | glTF 2.0 time semantics | Believed |
 | A state with no `Loop` plays once and holds its last key. `Idle` has none, so a MinionGiant standing still holds its pose after 0.57 s | the ASM's data, taken at its word | Believed; the client may loop its default state (`3d-idle-loop`) |
