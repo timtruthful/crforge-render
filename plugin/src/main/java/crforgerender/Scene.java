@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.ToIntFunction;
 import org.crforge.presentation.EntityFrame;
@@ -246,7 +247,7 @@ final class Scene {
   /** The location shown, or null for the stand-in ground and the host's rectangle as the camera. */
   private final String location;
 
-  /** The King towers' poses, by entity id. */
+  /** The King towers' poses and the posed turrets of units, by entity id. */
   private final Map<Integer, Stage.KingPose> poses;
 
   /**
@@ -286,7 +287,7 @@ final class Scene {
     return location;
   }
 
-  /** How a King tower is posed, or null. */
+  /** How a King tower or a unit's turret is posed, or null. */
   Stage.KingPose pose(int id) {
     return poses.get(id);
   }
@@ -350,8 +351,9 @@ final class Scene {
 
       /**
        * A projectile's last way to its aim, in the arena, kept while it does not move (none yet:
-       * both 0); its first place, for a roll. The screen's turn is taken from it as it is drawn, so
-       * a view flipped between ticks turns it too.
+       * both 0), or the last heading told of a row whose turret is posed; its first place, for a
+       * roll. The screen's turn is taken from it as it is drawn, so a view flipped between ticks
+       * turns it too.
        */
       int headingX;
 
@@ -381,6 +383,9 @@ final class Scene {
       /** The attack clip shown last tick, and its frame (-1 where not scheduled), while attacking. */
       String lastAttackToken;
 
+      /** The tick a row whose turret is posed last fired, by {@link #shots}; -1 before any. */
+      int shotTick = -1;
+
       int lastAttackFrame = -1;
 
       Unit(int directions, int firstTick, SplittableRandom random) {
@@ -404,6 +409,12 @@ final class Scene {
     private final ArtLibrary library;
 
     private final Map<Integer, Unit> units = new TreeMap<>();
+
+    /** The projectiles the last tick told, by id. */
+    private final Set<Integer> projectiles = new TreeSet<>();
+
+    /** Whether no tick has been told yet: then nothing has just been fired. */
+    private boolean first = true;
 
     private int bottomSide;
 
@@ -478,6 +489,10 @@ final class Scene {
           unit.state = entity.state();
           unit.stateTick = frame.tick();
         }
+        if (row.turretMovement() >= 0 && (entity.headingX() != 0 || entity.headingY() != 0)) {
+          unit.headingX = entity.headingX();
+          unit.headingY = entity.headingY();
+        }
         unit.facing.update(entity.headingX(), entity.headingY(), bottomSide, frame.tick());
         unit.attackToken = attackToken(row, unit, entity, frame.tick());
         if (row.hiding() != null) {
@@ -487,6 +502,93 @@ final class Scene {
       }
       units.clear();
       units.putAll(kept);
+      shots(frame);
+    }
+
+    /**
+     * Which rows whose turret is posed fired on this tick. The client starts a turret's push as the
+     * attack's fire routine hands its new projectile to the graphics; the API does not say who fired,
+     * so a new projectile of such a row's Projectile is the nearest of its side's rows that fire it,
+     * those attacking first, as the effects' {@code projectile-launch} infers it. At the first tick
+     * told nothing has just been fired.
+     */
+    private void shots(TickFrame frame) {
+      Set<Integer> now = new TreeSet<>();
+      for (EntityFrame projectile : frame.entities()) {
+        if (projectile.kind() != EntityKind.PROJECTILE) {
+          continue;
+        }
+        now.add(projectile.id());
+        if (first || projectiles.contains(projectile.id())) {
+          continue;
+        }
+        EntityFrame owner = null;
+        long best = Long.MAX_VALUE;
+        for (EntityFrame entity : frame.entities()) {
+          Roster.Row row = row(entity);
+          if (row == null
+              || row.turretMovement() < 0
+              || entity.side() != projectile.side()
+              || !projectile.name().equals(row.projectile())) {
+            continue;
+          }
+          long dx = entity.x() - projectile.x();
+          long dy = entity.y() - projectile.y();
+          long score = dx * dx + dy * dy + (entity.state() == EntityState.ATTACKING ? 0 : 1L << 40);
+          if (score < best) {
+            best = score;
+            owner = entity;
+          }
+        }
+        if (owner != null) {
+          units.get(owner.id()).shotTick = frame.tick();
+        }
+      }
+      projectiles.clear();
+      projectiles.addAll(now);
+      first = false;
+    }
+
+    /**
+     * How the client poses a unit's {@code turret} child at a tick, or null for a row it does not
+     * pose or art with no such child: a row with HasRotationOnTimeline whose graphics hold no set of
+     * directional clips (docs/findings/aim-angles.md, the turret's rule). The angle is the last
+     * heading told, as {@code facing} takes it, or towards the other side before one; the push runs
+     * from the client's 100 s at the first tick told, and from 0 at each shot.
+     */
+    Stage.KingPose turretPose(EntityFrame entity, int tick) {
+      Roster.Row row = row(entity);
+      Unit unit = units.get(entity.id());
+      if (row == null || unit == null || row.turretMovement() < 0 || !row.hasOwnArt()) {
+        return null;
+      }
+      String export = bodyArt(row, entity).clips().exact();
+      if (export == null) {
+        return null;
+      }
+      ScArt art = library.art(row.sc());
+      ScArt.Clip clip = art.export(export);
+      int slot = clip.named("turret");
+      if (slot < 0) {
+        return null;
+      }
+      int frames = art.clips.get(clip.children()[slot]).frameCount();
+      int angle =
+          unit.headingX == 0 && unit.headingY == 0
+              ? (entity.side() == bottomSide ? 0 : 180)
+              : Turret.angle(unit.headingX, unit.headingY, bottomSide);
+      float seconds =
+          unit.shotTick >= 0
+              ? (tick - unit.shotTick) * ClipClock.TICK_MS / 1000f
+              : Turret.START_SECONDS + (tick - unit.firstTick) * ClipClock.TICK_MS / 1000f;
+      float push = Turret.push(row.turretMovement(), seconds);
+      return new Stage.KingPose(
+          Turret.frame(angle, frames),
+          Turret.mirrored(angle, frames),
+          Turret.pushX(angle, push),
+          Turret.pushY(angle, push),
+          null,
+          null);
     }
 
     /** A row's clips and export for an entity: its side's, or its shield's while one holds. */
@@ -638,7 +740,7 @@ final class Scene {
 
     /**
      * How many directions a side's art has: its token with the most. A row with a timeline only has
-     * one, as its turn comes from its frames.
+     * one: a turn, if any, comes from its turret child.
      */
     private int directions(Roster.Row row, int side) {
       return clips(row, side == bottomSide).tokens().values().stream()
@@ -855,10 +957,9 @@ final class Scene {
         scale *= ProjectilePose.heightScale(height);
         lift = Projection.lift(height);
       } else if (row.rotationOnTimeline()) {
-        double on = Facing.angle(entity.headingX(), entity.headingY(), bottomSide);
-        int full = Facing.bucket(on, clip.frameCount());
-        mirrored = full >= clip.frameCount();
-        frame = mirrored ? 2 * clip.frameCount() - 1 - full : full;
+        // The client's set-up stops such a row's clip where it is made, on its first frame, and the
+        // update poses only its turret child (turretPose; docs/findings/aim-angles.md).
+        frame = 0;
         sync = true;
       } else if (row.hiding() != null && Hiding.has(clip)) {
         // Rising and hiding by the battle's hide counter, the client's rule
@@ -1169,6 +1270,10 @@ final class Scene {
       } else if (units.hasArt(entity)) {
         Look look = overlay == null ? null : overlay.look(entity.id(), bottomSide);
         units.sprites(entity, latest.tick(), x, y, from, alpha, paint, look);
+        Stage.KingPose turret = units.turretPose(entity, latest.tick());
+        if (turret != null) {
+          poses.put(entity.id(), turret);
+        }
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {
           int lift = units.lift(entity);
           paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, Float.NaN, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));

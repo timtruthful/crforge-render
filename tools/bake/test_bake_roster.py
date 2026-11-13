@@ -465,5 +465,31 @@ class TowerTurret(unittest.TestCase):
         self.assertEqual(self.art({"HasRotationOnTimeline": True})["turretMovement"], 0)
 
 
+class UnitTurret(unittest.TestCase):
+    """A unit whose turret child the client poses carries how far a shot pushes it, and what it fires:
+    a row turning on its timeline, unless UseAnimator gives its graphics a set of directional clips."""
+
+    def art(self, columns):
+        row = dict({"FileName": "sc/building_basic_cannon.sc", "BlueExportName": "building_cannon"}, **columns)
+        return bake_roster.row_art(None, "Cannon", "BUILDING", row, lambda name: FakeSc("building_cannon"), [])
+
+    def test_a_row_turning_on_its_timeline_carries_its_turret_movement_and_projectile(self):
+        entry = self.art({"HasRotationOnTimeline": True, "TurretMovement": 15, "Projectile": "TowerCannonball"})
+        self.assertEqual((entry["turretMovement"], entry["projectile"]), (15, "TowerCannonball"))
+
+    def test_a_row_with_use_animator_carries_none(self):
+        entry = self.art(
+            {"HasRotationOnTimeline": True, "UseAnimator": True, "TurretMovement": 15, "Projectile": "TowerCannonball"}
+        )
+        self.assertTrue(entry["rotationOnTimeline"])
+        self.assertNotIn("turretMovement", entry)
+        self.assertNotIn("projectile", entry)
+
+    def test_a_row_that_does_not_turn_on_its_timeline_carries_none(self):
+        entry = self.art({"TurretMovement": 15, "Projectile": "TowerCannonball"})
+        self.assertNotIn("turretMovement", entry)
+        self.assertNotIn("projectile", entry)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -21,7 +21,8 @@ final class Stage {
 
   /**
    * A tower's pose beyond its clip: the turret's frame and mirror, how far a shot has pushed it across
-   * and down its parent clip, in that clip's units, and the ruler in its slot.
+   * and down its parent clip, in that clip's units, and the ruler in its slot. A unit whose turret is
+   * posed takes the same, with no ruler (Scene.Units#turretPose).
    */
   record KingPose(
       int turretFrame,

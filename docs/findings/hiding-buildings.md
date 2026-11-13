@@ -18,7 +18,7 @@
 
 It never attacks, and the `hidden` flag goes on once and stays on. So the battle hides it once and never raises it again. **Nothing to report against the simulation.** It has a target the whole time, a crown tower out of its range, which does not change its state.
 
-The renderer showed the 56-frame timeline at 24 fps from tick 302, a 2.33 s loop through `deploy`, `idle`, `appear_start` to `appear_end` and `hide_start` to `hide_end`: a rise and a hide every 47 ticks while the battle had it under the ground. A building whose art is known to be right shows no such thing: `Cannon` and `Xbow` take their frame from their heading (`timeline-turn`), and the Tesla's loop was its own.
+The renderer showed the 56-frame timeline at 24 fps from tick 302, a 2.33 s loop through `deploy`, `idle`, `appear_start` to `appear_end` and `hide_start` to `hide_end`: a rise and a hide every 47 ticks while the battle had it under the ground. A building whose art is known to be right shows no such thing: `Cannon` and `Xbow` took their frame from their heading (`timeline-turn`; since issue #118 they hold their clip and turn its `turret` child), and the Tesla's loop was its own.
 
 `sweep-14` and `sweep-19` hold every other case: a hidden Tesla rising to attack, going back down when its target dies, rising on through the up time after its target is gone, and `Tesla_EV1`. In all of them the counter does what `HideHandler` says (**Known**, the same run).
 

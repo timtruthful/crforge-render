@@ -52,7 +52,10 @@ final class SceneRenderer implements AutoCloseable {
   /** How far above its entity a bar sits, in game units, before the art's lift and the row's offset. */
   private static final int BAR_ABOVE = 1500;
 
-  /** The pose of the King tower being painted, or null for any other sprite. */
+  /**
+   * The pose of what is being painted, a King tower or a unit whose turret is posed, or null for
+   * anything else.
+   */
   private Stage.KingPose pose;
 
   private final ArtLibrary library;
@@ -303,7 +306,10 @@ final class SceneRenderer implements AutoCloseable {
       shape.y() + down * shape.offsetY() * along
     };
     int[] color = {255, 255, 255, (int) (255 * shape.alpha()), 0, 0, 0};
+    // The client poses the turret under its shadow holder as the body's (FUN_009455cc).
+    pose = scene.pose(shape.id());
     clip(art, id, shape.frame(), shape.timeMs(), matrix, color, 0, shape.syncChildren(), 0);
+    pose = null;
   }
 
   private void sprite(Scene.Sprite sprite, Scene scene, float[] perClipUnit) {
@@ -397,7 +403,7 @@ final class SceneRenderer implements AutoCloseable {
       float[] m = compose(parent, art.matrices, placed[i + 1] * 6);
       int[] color = compose(parentColor, art.colors, placed[i + 2] * 7);
       int blend = clip.blend(slot) != 0 ? clip.blend(slot) : parentBlend;
-      if (pose != null && depth == 0 && slot == clip.named("king_dummy")) {
+      if (pose != null && pose.rulerSc() != null && depth == 0 && slot == clip.named("king_dummy")) {
         // The ruler stands in the child's place, at the frame the tower shows.
         ScArt ruler = library.art(pose.rulerSc());
         clip(ruler, ruler.exports.get(pose.rulerExport()), frame, timeMs, m, color, blend, syncChildren, depth + 1);

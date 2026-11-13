@@ -821,7 +821,7 @@
    "tree": "1799c6b2de053ad68d3bcd1f31053310cf0b859c6a21836f2c76f88c42fb22fc"
   },
   "effects": {
-   "code": "9e1ec9c99ecfb11bc682cab785f90b08ddb00ffb6cc0553b58980817c5f52be1",
+   "code": "df39bcb8833e65403474d525112142b49a18ff342af63a627e8a0ef463c3275b",
    "files": {
     "effects-manifest.json": "89e9f3c6a9b6f756dce6e0c6663f7a373bf1fd4f20d7e9a0dfecfae962826141",
     "effects.json": "461b941cabff91e69b1fe61bea7843b175d18dc2df23e6d2d9b46ced1d339825",
@@ -923,7 +923,7 @@
    "tree": "d7b1203477d6e0b5d0e9eb814fcede133bbb1172f0771c47131e9679a90a563b"
   },
   "hud": {
-   "code": "9050cfd98057d752cc15f839c46d0dbe3b7baf0121f287a9c5a7a5fde52da770",
+   "code": "b3cf6dab31036cbc18735c645ff1d4050bfac23706b652215b6b4a14acdc4eb5",
    "files": {
     "hud-manifest.json": "f81ffa4a36ad996ed5fa3636e68175e354f32a4594dfe3933bd4ec7bc507d632",
     "hud.json": "e27f8d10a368c7b160070e37f82f136fb9ca64b1de84150dac4ade37962d3c5f",
@@ -987,11 +987,11 @@
    "tree": "75d212c2a6b223d386a360d2635268be52c960e83376cd85e12a6afb3e8cfb02"
   },
   "roster": {
-   "code": "4bd5ce96048d7eda18063af5eef93e5fcff8a5d0d07e3a1cc69ed4212986a91f",
+   "code": "1e90a45035a22bb90f567b3615630111b1ad9165daeada2b66d2ac711ba1c2cd",
    "files": {
     "arena.json": "385221a2c576fba1ef39074cdf28ec624fbed7c22da21a42c76c45bb51de3fde",
-    "manifest.json": "f3daeeafb1c83486e19c55aa25dbed94448f65cb41e8121974528056bb2fede1",
-    "roster.json": "c771bf0a6777bef76a6cf15a1bb779fbfc6aa0ba974b4ea6e6ff062ed1e6b698",
+    "manifest.json": "e0306b18fbf8b80bbd1dc0b751a9da1845c511e7f46d5ba59be9bc81bc6cb2f6",
+    "roster.json": "cb720476cc57046d3d33335264270f9722455f2f71974bcab7beee1cc970b05f",
     "sc/building_barbarian_hut.json": "9ccd5da7a7e46d697a85e3e53834ef20f753412fcdaffdb81bb69d653b2408ad",
     "sc/building_barbarian_hut_0.png": "d885e3303ed1c450ad8ff38d84b91959860cf43cda9b2331c9214a960493a8ab",
     "sc/building_basic_cannon.json": "a2458dcffac710c05e0af40eb6fe2fc6cc1689464577eb577ef721edfb179eca",
@@ -1304,7 +1304,7 @@
     "sc/vfx_autochess.json": "0edfd9c2177ec0f80b5738d8af81917bafb4569e517b37b96e4e4cc19a3a5c89",
     "sc/vfx_autochess_0.png": "cdbbb4b070348a21dda4dd14e0f5b8d745cd54d05b3f2ee601ddab8a412aa5a1"
    },
-   "tree": "471fc7edb6c7ff4bb1b223e457a36e17569b4f74fe95de64212d2637bed69e9c"
+   "tree": "90375d78976b63f3de24783efdf9f79799758d397ffded2d699a3f53253e069f"
   }
  },
  "dataVersion": "16.635.3",

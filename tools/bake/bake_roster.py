@@ -857,6 +857,14 @@ def row_art(rows, name, kind, row, load_sc, gaps):
                 "rotationOnTimeline": bool(row.get("HasRotationOnTimeline")),
             }
         )
+        # The client's unit update poses the `turret` child of a HasRotationOnTimeline row whose
+        # graphics hold no set of directional clips, which its set-up makes only for a row with
+        # UseAnimator; a shot pushes the turret back by TurretMovement (docs/findings/aim-angles.md,
+        # the turret's rule and "timeline-turn's rows").
+        if truthy(row.get("HasRotationOnTimeline")) and not truthy(row.get("UseAnimator")):
+            entry["turretMovement"] = number(row, "TurretMovement")
+            if row.get("Projectile"):
+                entry["projectile"] = row["Projectile"]
         hiding = character_hiding(row)
         if hiding:
             entry["hiding"] = hiding
