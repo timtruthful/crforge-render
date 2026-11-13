@@ -287,8 +287,16 @@ tasks.register<JavaExec>("renderSequences3d") {
     renders("traces/3d-sequences.json", "traces/3d-sequences.scenes.sha256", "render-sequences-3d")
 }
 
-// Writes traces/minion-giant.json, traces/3d-forms.json, traces/3d-random.json and
-// traces/3d-sequences.json anew: the 3D actors' fixed replays.
+// Renders the battle of the hero Wizard on the ground, whose wings are effect materials, to PNG
+// frames, with the same gates.
+tasks.register<JavaExec>("renderWings3d") {
+    group = "application"
+    description = "Renders traces/3d-wings.json to PNG frames (needs a GL context)."
+    renders("traces/3d-wings.json", "traces/3d-wings.scenes.sha256", "render-wings-3d")
+}
+
+// Writes traces/minion-giant.json, traces/3d-forms.json, traces/3d-random.json,
+// traces/3d-sequences.json and traces/3d-wings.json anew: the 3D actors' fixed replays.
 tasks.register<JavaExec>("writeActorTrace") {
     group = "application"
     description = "Plays the scripted 3D actor battles on the battle core and writes them as replays."

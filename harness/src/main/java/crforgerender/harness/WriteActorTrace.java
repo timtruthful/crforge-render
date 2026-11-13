@@ -35,6 +35,10 @@ import org.crforge.desktop.battle.BattleSession;
  *       sequence index; it taps the Berserker's ability once it attacks the tower, for its bear
  *       form, and the Bowler's once it attacks with its plain roll, for its siege rolls, the close
  *       one at the Skeletons side 0 plays beside it and the far one at the tower.
+ *   <li>{@code 3d-wings.json} (docs/findings/3d-more-actors.md): side 0 plays its hero Wizard at
+ *       the back of the left lane, whose wings are effect materials; it walks, attacks side 1's
+ *       Skeletons and the princess tower, and dies. Its ability is never tapped, so it stays on the
+ *       ground.
  * </ul>
  *
  * <p>A side's plays are given in order, each as soon as its tick has come, its card is in the hand
@@ -186,7 +190,30 @@ public final class WriteActorTrace {
               new Play(0, "Skeletons", 500, RIGHT_LANE_X, 10000)),
           1000);
 
-  static final List<Script> SCRIPTS = List.of(MINION_GIANT, FORMS, RANDOM, SEQUENCES);
+  /** Side 0: the Wizard in a hero slot. */
+  private static final List<String> WINGS_DECK_0 =
+      List.of("Wizard", "Skeletons", "IceSpirits", "Bats", "Knight", "Archer", "Arrows", "Fireball");
+
+  private static final int[] WINGS_SLOTS_0 = {MatchSide.HERO_SLOT, 0, 0, 0, 0, 0, 0, 0};
+
+  private static final List<String> WINGS_DECK_1 =
+      List.of("Knight", "Archer", "Skeletons", "IceSpirits", "Musketeer", "Arrows", "Zap", "Fireball");
+
+  static final Script WINGS =
+      new Script(
+          "3d-wings.json",
+          WINGS_DECK_0,
+          WINGS_SLOTS_0,
+          WINGS_DECK_1,
+          new int[WINGS_DECK_1.size()],
+          List.of(
+              // Its ability is never tapped, so it stays on the ground as WizardHero, never
+              // WizardHero_air, which is still a stand-in (#66).
+              new Play(0, "Wizard", 0, LEFT_LANE_X, 2500),
+              new Play(1, "Skeletons", 300, LEFT_LANE_X, 19000)),
+          700);
+
+  static final List<Script> SCRIPTS = List.of(MINION_GIANT, FORMS, RANDOM, SEQUENCES, WINGS);
 
   private static final String ARENA = "Arena1";
 
