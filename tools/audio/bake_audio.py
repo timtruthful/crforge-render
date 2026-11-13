@@ -95,12 +95,19 @@ DEATH_OVERRIDE = "DeathEffectOverride"
 BUFF_LOGIC = ("HitEffect", "RemoveEffect")
 BUFF_HIT_NUMBERS = ("HitFrequency", "DamagePerSecond", "CrownTowerDamagePerHit", "HitTickFromSource")
 # A row file's overlays: an `EXT` row names its `Base` as `<kind>.<row>`, and its columns replace
-# that row's. Only overlays of buff rows are read (audio-028); the others are a gap.
+# that row's. Each is read as a row of its own name in that kind (audio-028 for buffs, audio-029 for
+# the rest), so the evolved and hero forms the battle tells by their own names sound.
 EXT_KIND = "EXT"
 # A projectile row's one moment, as it leaves: its `DeathEffect` when it has one and sets
 # `ProjectileRange` (a flying body), else its `HitEffect` (docs/provenance/audio.md, audio-012).
 PROJECTILE_KIND = "PROJECTILE"
+# The kinds an `EXT` row can be read as: the ones the bake walks.
+OVERLAY_KINDS = ROW_KINDS + (PROJECTILE_KIND, AREA_KIND, BUFF_KIND)
 IMPACT = "ProjectileImpact"
+# A row drawn as a 3D form: its `PrefabAsset`. Which clip times its wind-up and footsteps in the
+# client was not read, so it gets no 2D clip timing and those two moments are a gap (audio-029).
+PREFAB = "PrefabAsset"
+CLIP_MOMENTS = ("AttackStartEffect", "MoveEffect")
 ROW_NUMBERS = ("HitSpeed", "LoadTime", "DeployTime")
 # The tables the bake reads, inside the package's asset folder.
 TABLES = (
@@ -470,37 +477,66 @@ def row_value(rows, kind, name, column, depth=0):
         return row[column]
     base = row.get("Base")
     if isinstance(base, str):
+        if "." in base:
+            # An overlay's parent, as `<kind>.<row>`: it may sit in another kind.
+            kind, base = base.split(".", 1)
         return row_value(rows, kind, base, column, depth + 1)
     return None
 
 
-def buff_overlays(rows):
-    """Each `EXT` row over a buff row, read as a buff of its own name whose `Base` is that row.
+def overlays(rows):
+    """Each `EXT` row, read as a row of its own name over the row its `Base` names.
 
-    A `Base` of `EXT.<row>` is followed to the overlay it names; one that ends at a buff row is a
-    buff too. The names are the ones the battle tells (the Vines snares' sizes).
+    Its kind is the one its `Base` names, through any `EXT.<row>` links, as the fork's decoded tables
+    place it: `CHARACTER.Cannon` makes a character row, though Cannon is a building. Its parent is
+    that kind's row of that name, else the overlay of that name, else a unit row of that name in the
+    other unit kind. Returns the overlays over a kind the bake walks whose parent is in no row file
+    read: they stay unread.
     """
-    def target(name, depth=0):
-        base = rows.get((EXT_KIND, name), {}).get("Base")
-        if not isinstance(base, str) or "." not in base or depth > 8:
-            return None
-        kind, parent = base.split(".", 1)
-        if kind == BUFF_KIND:
-            return parent
-        if kind == EXT_KIND and target(parent, depth + 1) is not None:
-            return parent
-        return None
+    ext = {name: row for (kind, name), row in rows.items() if kind == EXT_KIND}
+    placed = {}
 
-    for (kind, name) in sorted(rows):
-        if kind != EXT_KIND:
+    def place(name, depth=0):
+        """(kind, parent as `<kind>.<row>`), or None."""
+        if name in placed:
+            return placed[name]
+        placed[name] = None
+        base = ext[name].get("Base")
+        result = None
+        if isinstance(base, str) and "." in base and depth <= 8:
+            kind, parent = base.split(".", 1)
+            if kind == EXT_KIND:
+                above = place(parent, depth + 1) if parent in ext else None
+                if above is not None:
+                    result = (above[0], above[0] + "." + parent)
+            elif kind in OVERLAY_KINDS:
+                if (kind, parent) in rows:
+                    result = (kind, kind + "." + parent)
+                elif parent in ext:
+                    above = place(parent, depth + 1)
+                    if above is not None:
+                        result = (kind, above[0] + "." + parent)
+                elif kind in ROW_KINDS:
+                    other = next((k for k in ROW_KINDS if (k, parent) in rows), None)
+                    if other is not None:
+                        result = (kind, other + "." + parent)
+        placed[name] = result
+        return result
+
+    unread = []
+    for name in sorted(ext):
+        found = place(name)
+        if found is None:
+            base = ext[name].get("Base")
+            if isinstance(base, str) and base.split(".", 1)[0] in OVERLAY_KINDS + (EXT_KIND,):
+                unread.append((name, base))
             continue
-        parent = target(name)
-        if parent is None:
-            continue
-        row = dict(rows.get((BUFF_KIND, name), {}))
-        row.update(rows[(kind, name)])
+        kind, parent = found
+        row = dict(rows.get((kind, name), {}))
+        row.update(ext[name])
         row["Base"] = parent
-        rows[(BUFF_KIND, name)] = row
+        rows[(kind, name)] = row
+    return unread
 
 
 def read_globals(text):
@@ -783,10 +819,11 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
     for name in sorted(apk.namelist()):
         if name.startswith("assets/csv_logic/") and name.endswith(".toml"):
             read_rows(unpack(apk.read(name)).decode("utf-8"), rows)
-    buff_overlays(rows)
+    unread = overlays(rows)
 
     sounds = Sounds(read_asset)
     keys, moments, row_lines, gaps = walk_rows(rows, effects, read_asset)
+    gaps.extend(("row", name, "an EXT row whose Base %s is in no row file read" % base) for name, base in unread)
     global_lines = walk_globals(globals_table, music, sound_rows, keys)
 
     plans = OrderedDict()
@@ -923,11 +960,17 @@ def walk_rows(rows, effects, read_asset):
         if kind not in ROW_KINDS:
             continue
         found = []
+        prefab = row_value(rows, kind, name, PREFAB)
+        three_d = isinstance(prefab, str) and bool(prefab)
         for column in MOMENTS:
             effect = row_value(rows, kind, name, column)
             if not isinstance(effect, str) or not effect:
                 continue
             if column == LIMIT[0] and not row_value(rows, kind, name, LIMIT[1]):
+                continue
+            if three_d and column in CLIP_MOMENTS:
+                if effect in effects and has_sound(effects, effect):
+                    gaps.append(("moment", name + " " + column, "a 3D form: which clip times it is not read"))
                 continue
             found.extend(moment_effects(effects, name, column, effect, gaps))
         continuous = row_value(rows, kind, name, CONTINUOUS)
@@ -940,7 +983,9 @@ def walk_rows(rows, effects, read_asset):
         if not found and not held:
             continue
         hit, load, deploy = (row_value(rows, kind, name, c) for c in ROW_NUMBERS)
-        attack, run = clips_of(rows, kind, name, read_asset, clip_files, gaps)
+        attack, run = "-", "-"
+        if not three_d:
+            attack, run = clips_of(rows, kind, name, read_asset, clip_files, gaps)
         projectile = row_value(rows, kind, name, "Projectile")
         row_lines.append(
             "row\t%s\t%s\t%d\t%d\t%d\t%s\t%s\t%d\t%s"

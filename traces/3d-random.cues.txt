@@ -15,6 +15,7 @@
 219 SOUND ProjectileEffect:PrincessTower 5000005 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
 224 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
 226 SOUND ProjectileImpact:TowerPrincessProjectile 4000001 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -19.5000 -0.0600
+226 SOUND DeathEffect:GoblinHero 5000008 0 card_evolution_npc/card_evolution_npc_die once | 0 131886 samples/card_evolution_npc/0.wav -12.5000 0.0000
 235 SOUND ProjectileEffect:PrincessTower 5000005 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
 235 SOUND ProjectileImpact:TowerPrincessProjectile 4000002 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -19.5000 -0.0600
 240 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
@@ -22,6 +23,7 @@
 249 SOUND ProjectileImpact:TowerPrincessProjectile 4000004 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -19.5000 -0.0600
 251 SOUND ProjectileEffect:PrincessTower 5000005 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
 254 SOUND ProjectileImpact:TowerPrincessProjectile 4000005 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -19.5000 -0.0600
+254 SOUND DeathEffect:GoblinHero 5000009 0 card_evolution_npc/card_evolution_npc_die once | 0 131886 samples/card_evolution_npc/0.wav -12.5000 0.0000
 256 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
 263 SOUND ProjectileImpact:TowerPrincessProjectile 4000006 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -19.5000 -0.0600
 267 SOUND ProjectileEffect:PrincessTower 5000005 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
@@ -31,6 +33,7 @@
 283 SOUND ProjectileEffect:PrincessTower 5000005 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
 286 SOUND ProjectileImpact:TowerPrincessProjectile 4000009 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -19.5000 -0.0600
 286 SOUND DamageEffect:Ronin 5000004 0 card_legendary_ronin/card_legendary_ronin_atk_hit once | 0 55509 samples/card_legendary_ronin/22.wav -6.0000 0.0000
+286 SOUND DeathEffect:GoblinHero 5000007 0 card_evolution_npc/card_evolution_npc_die once | 0 131886 samples/card_evolution_npc/0.wav -12.5000 0.0000
 288 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
 293 SOUND ProjectileImpact:TowerPrincessProjectile 4000010 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -19.5000 -0.0600
 299 SOUND ProjectileEffect:PrincessTower 5000005 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
@@ -40,6 +43,7 @@
 312 SOUND DamageEffect:Ronin 5000004 0 card_legendary_ronin/card_legendary_ronin_atk_hit once | 0 55509 samples/card_legendary_ronin/1.wav -4.0000 0.0000
 315 SOUND ProjectileEffect:PrincessTower 5000005 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
 318 SOUND ProjectileImpact:TowerPrincessProjectile 4000013 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -19.5000 -0.0600
+318 SOUND DeathEffect:GoblinHero 5000010 0 card_evolution_npc/card_evolution_npc_die once | 0 131886 samples/card_evolution_npc/0.wav -12.5000 0.0000
 320 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
 321 SOUND deploy_timer_tick:enemy -1 1 ui_battle_general/ui_battle_general_enemy_deploy_timer_tick once | 0 10795 samples/ui_battle_general/15.wav -26.0000 0.0000
 321 SOUND SpawnEffect:Knight 5000012 1 card_common_knight/card_common_knight_deploy once | 0 38302 samples/card_common_knight/7.wav -7.5000 0.0000

@@ -357,9 +357,11 @@ class Tables(unittest.TestCase):
             '[EXT.Knight_EV1]\nBase = "CHARACTER.Knight"\nDeathEffect = "end"\n',
             rows,
         )
-        bake.buff_overlays(rows)
-        self.assertEqual(rows[("BUFF", "Snare_Small")]["Base"], "Snare_Base")
-        self.assertEqual(rows[("BUFF", "Snare_Tiny")]["Base"], "Snare_Small")
+        unread = bake.overlays(rows)
+        self.assertEqual(rows[("BUFF", "Snare_Small")]["Base"], "BUFF.Snare_Base")
+        self.assertEqual(rows[("BUFF", "Snare_Tiny")]["Base"], "BUFF.Snare_Small")
+        # An overlay whose parent is in no row file stays unread, and is listed.
+        self.assertEqual(unread, [("Knight_EV1", "CHARACTER.Knight")])
         self.assertNotIn(("CHARACTER", "Knight_EV1"), rows)
         self.assertNotIn(("BUFF", "Knight_EV1"), rows)
         effects = {
@@ -379,6 +381,79 @@ class Tables(unittest.TestCase):
             ],
         )
         self.assertEqual(keys, {"s/hit", "v/end"})
+
+    def test_hero_and_evolved_overlays_are_rows_of_their_own_name(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Berserker]\nSpawnEffect = "plain_deploy"\nDamageEffect = "hit"\nMoveEffect = "steps"\n'
+            'DeathEffect = "plain_die"\nHitSpeed = 600\n'
+            '[EXT.BerserkerHero]\nBase = "CHARACTER.Berserker"\nSpawnEffect = "hero_deploy"\nMoveEffect = ""\n'
+            'DeathEffect = "hero_die"\n'
+            '[EXT.BerserkerHero_BearForm]\nBase = "CHARACTER.BerserkerHero"\nDamageEffect = "claw"\n'
+            '[BUILDING.Cannon]\nDeathEffect = "plain_die"\nHitSpeed = 900\n'
+            '[EXT.Cannon_EV1]\nBase = "CHARACTER.Cannon"\n'
+            '[PROJECTILE.Ball]\nHitEffect = "hit"\n'
+            '[EXT.HeroBall]\nBase = "PROJECTILE.Ball"\nHitEffect = "claw"\n'
+            '[EXT.Graveyard_Spawn]\nBase = "ACTION.Graveyard_Spawn_Base"\n',
+            rows,
+        )
+        self.assertEqual(bake.overlays(rows), [])
+        # The kind is the one the Base names, and a parent in the other unit kind is followed.
+        self.assertEqual(rows[("CHARACTER", "Cannon_EV1")]["Base"], "BUILDING.Cannon")
+        self.assertEqual(bake.row_value(rows, "CHARACTER", "Cannon_EV1", "HitSpeed"), 900)
+        # A form over a form takes both overlays, and an empty value replaces its parent's.
+        self.assertEqual(bake.row_value(rows, "CHARACTER", "BerserkerHero_BearForm", "SpawnEffect"), "hero_deploy")
+        self.assertEqual(bake.row_value(rows, "CHARACTER", "BerserkerHero_BearForm", "HitSpeed"), 600)
+        self.assertEqual(bake.row_value(rows, "CHARACTER", "BerserkerHero", "MoveEffect"), "")
+        self.assertEqual(bake.row_value(rows, "PROJECTILE", "HeroBall", "HitEffect"), "claw")
+        # An action overlay is no kind the bake walks.
+        self.assertNotIn(("ACTION", "Graveyard_Spawn"), rows)
+        effects = {
+            name: {"RenderableComponents": [{"Sound": "soundbanks/b/" + name}]}
+            for name in ("plain_deploy", "hit", "steps", "plain_die", "hero_deploy", "hero_die", "claw")
+        }
+        with mock.patch.object(bake, "clips_of", return_value=("-", "-")):
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        side0 = [m for m in moments if m.split("\t")[3] == "0" and m.split("\t")[1].startswith("BerserkerHero")]
+        self.assertEqual(
+            side0,
+            [
+                "moment\tBerserkerHero\tSpawnEffect\t0\t0\tb/hero_deploy\t0",
+                "moment\tBerserkerHero\tDeathEffect\t0\t0\tb/hero_die\t0",
+                "moment\tBerserkerHero\tDamageEffect\t0\t0\tb/hit\t0",
+                "moment\tBerserkerHero_BearForm\tSpawnEffect\t0\t0\tb/hero_deploy\t0",
+                "moment\tBerserkerHero_BearForm\tDeathEffect\t0\t0\tb/hero_die\t0",
+                "moment\tBerserkerHero_BearForm\tDamageEffect\t0\t0\tb/claw\t0",
+            ],
+        )
+        self.assertIn("moment\tHeroBall\tProjectileImpact\t0\t0\tb/claw\t0", moments)
+        self.assertIn("Cannon_EV1", [r.split("\t")[1] for r in row_lines])
+
+    def test_a_3d_form_has_no_2d_clip_timing(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Bowler]\nFileName = "sc/chr_bowler.sc"\nBlueExportName = "bowler_blue"\n'
+            'MoveEffect = "steps"\nAttackStartEffect = "windup"\nSpawnEffect = "deploy"\n'
+            '[EXT.BowlerHero]\nBase = "CHARACTER.Bowler"\nPrefabAsset = "sc3d/bowler"\nSpawnEffect = "hero_deploy"\n',
+            rows,
+        )
+        bake.overlays(rows)
+        effects = {
+            name: {"RenderableComponents": [{"Sound": "soundbanks/b/" + name}]}
+            for name in ("steps", "windup", "deploy", "hero_deploy")
+        }
+        with mock.patch.object(bake, "clips_of", return_value=("10,5,30", "20,4,12,30")) as clips:
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        # The 2D row keeps its clips and moments; the 3D form gets neither clip nor clip moments.
+        self.assertEqual(clips.call_count, 1)
+        self.assertEqual(
+            [r.split("\t")[1:2] + r.split("\t")[6:8] for r in row_lines],
+            [["Bowler", "10,5,30", "20,4,12,30"], ["BowlerHero", "-", "-"]],
+        )
+        hero = [m.split("\t")[2] for m in moments if m.split("\t")[1] == "BowlerHero" and m.split("\t")[3] == "0"]
+        self.assertEqual(hero, ["SpawnEffect"])
+        self.assertIn(("moment", "BowlerHero AttackStartEffect", "a 3D form: which clip times it is not read"), gaps)
+        self.assertIn(("moment", "BowlerHero MoveEffect", "a 3D form: which clip times it is not read"), gaps)
 
     def test_event_keys(self):
         self.assertEqual(bake.event_key("soundbanks/card/card_x"), "card/card_x")

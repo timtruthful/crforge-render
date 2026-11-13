@@ -8,7 +8,7 @@ The renderer is released as one file, `crforge-render-plugin-<version>.jar`, att
 
 - the plugin's classes and its service file (`META-INF/services/org.crforge.presentation.PresentationPlugin`, which names `crforgerender.CrForgeRenderPlugin`);
 - the sound module's classes;
-- every committed baked file: `plugin/baked/roster`, `hud`, `effects` and `3d` (under `crforge-render/<dataVersion>/`) and `audio/baked` (under `crforge-render-audio/<dataVersion>/`). 1,319 files for 16.635.3.
+- every committed baked file: `plugin/baked/roster`, `hud`, `effects` and `3d` (under `crforge-render/<dataVersion>/`) and `audio/baked` (under `crforge-render-audio/<dataVersion>/`). 1,319 files for 16.635.3 when measured for issue #68; 1,864 committed after the tower skins (#133) and issue #116's sound files.
 
 It does not hold the presentation API or libGDX: crforge provides both, and the plugin is compiled against them without bundling them. Its entries are stored, not compressed, as the plugin's jar always was: the art is PNGs and the sound WAVs, so it is about 1.3 GB (1.19 GiB), under GitHub's 2 GiB limit for a release asset. One file was chosen over a code jar plus an asset download, because crforge's `--plugin` takes one jar and the plugin reads its art and sound from its own class path.
 
