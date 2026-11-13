@@ -224,7 +224,7 @@ class Actor3dTest {
                         + "\"Idle\":{"));
     assertThat(Actors3d.runVariants(actor)).isEqualTo(2);
     EntityFrame dashing = giantling(1, 0, EntityState.DASHING, false, 0, 1);
-    assertThat(Actors3d.state(actor, dashing, 0)).isEqualTo(Actors3d.state(actor, giantling(1, 0, EntityState.IDLE, false, 0, 1), 0));
+    assertThat(Actors3d.state(actor, dashing, 0)).isEqualTo(Actors3d.state(actor, giantling(1, 0, EntityState.STANDING, false, 0, 1), 0));
     assertThat(Actors3d.state(actor, dashing, 1)).isEqualTo("Dash2");
   }
 
