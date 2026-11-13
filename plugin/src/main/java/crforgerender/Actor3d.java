@@ -156,6 +156,21 @@ final class Actor3d {
     boolean isRandom() {
       return !random.isEmpty();
     }
+
+    /**
+     * The frame the client times an attack by: its {@code action_frame}, else its {@code
+     * action_frame1}, or 0 for neither. Read in client 16.402.20's attack frame routine, so
+     * approximated (docs/findings/3d-more-actors.md, "The Mega Minion's attack marker"): it falls
+     * back to {@code action_frame1} for every row but a {@code Kamikaze} one, which the bake refuses
+     * when its attack has no {@code action_frame}.
+     */
+    int release() {
+      Integer label = markers.get("action_frame");
+      if (label == null) {
+        label = markers.get("action_frame1");
+      }
+      return label == null ? 0 : label;
+    }
   }
 
   final String name;
@@ -433,9 +448,8 @@ final class Actor3d {
         throw new IllegalArgumentException(
             name + "'s attack sequence step " + step + " names no baked clip state: " + named);
       }
-      Integer label = state.markers().get("action_frame");
-      if (label == null || label <= 0) {
-        throw new IllegalArgumentException(name + "'s attack sequence state " + state.name() + " has no action_frame");
+      if (state.release() <= 0) {
+        throw new IllegalArgumentException(name + "'s attack sequence state " + state.name() + " has no release marker");
       }
     }
   }

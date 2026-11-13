@@ -136,16 +136,16 @@ class Actor3dTest {
   @Test
   void aBattleStateReachesItsAsmStateThroughTheRemapping() {
     Actor3d actor = actor();
-    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.MOVING, false, 0, 1))).isEqualTo("Walk");
-    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.INGAME_PATHFIND, false, 0, 1))).isEqualTo("Walk");
-    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.ATTACKING, false, 0, 1))).isEqualTo("Attack");
-    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.STANDING, false, 0, 1))).isEqualTo("Idle");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.MOVING, false, 0, 1), -1)).isEqualTo("Walk");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.INGAME_PATHFIND, false, 0, 1), -1)).isEqualTo("Walk");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.ATTACKING, false, 0, 1), -1)).isEqualTo("Attack");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.STANDING, false, 0, 1), -1)).isEqualTo("Idle");
   }
 
   @Test
   void aStateTheAsmLacksFallsBackToItsDefault() {
     // Slot 5, deploy, remaps to Deploy, which this ASM has not.
-    assertThat(Actors3d.state(actor(), giantling(1, 0, EntityState.DEPLOYING, true, 0, 1))).isEqualTo("Idle");
+    assertThat(Actors3d.state(actor(), giantling(1, 0, EntityState.DEPLOYING, true, 0, 1), -1)).isEqualTo("Idle");
   }
 
   /** The attack time of a frame that tells none, derived from the ticks in state. */
@@ -179,6 +179,51 @@ class Actor3dTest {
     // The timer starts at the load time and counts a tick in the tick it starts: 900 + 16 * 50 = 1700.
     assertThat(Actors3d.frame(actor, attack, "attack1", 15, derived(actor, 15))).isEqualTo(13);
     assertThat(Actors3d.frame(actor, attack, "attack1", 0, derived(actor, 0))).isZero();
+  }
+
+  @Test
+  void aDashWithNoRunVariantShowsIdleAndAJumpTheWalk() {
+    Actor3d actor = actor();
+    assertThat(Actors3d.runVariants(actor)).isZero();
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.DASHING, false, 0, 1), 0)).isEqualTo("Idle");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.JUMPING, false, 0, 1), 0)).isEqualTo("Walk");
+  }
+
+  @Test
+  void aDashOrJumpShowsTheRunVariantDrawn() {
+    Actor3d actor =
+        Actor3d.parse(
+            ACTOR
+                .replace(
+                    "\"remap\":{",
+                    "\"remap\":{\"4\":\"Dash\",\"13\":\"Dash2\",\"15\":\"Dash4\",")
+                .replace(
+                    "\"Idle\":{",
+                    "\"Dash\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                        + "\"Dash2\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                        + "\"Dash4\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                        + "\"Idle\":{"));
+    // Slots 4 and 13 count two, slot 15 one more; the third drawn is slot 15's.
+    assertThat(Actors3d.runVariants(actor)).isEqualTo(3);
+    EntityFrame dashing = giantling(1, 0, EntityState.DASHING, false, 0, 1);
+    assertThat(Actors3d.state(actor, dashing, 0)).isEqualTo("Dash");
+    assertThat(Actors3d.state(actor, dashing, 1)).isEqualTo("Dash2");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.JUMPING, false, 0, 1), 3)).isEqualTo("Dash4");
+  }
+
+  @Test
+  void anAttackWithNoActionFrameIsTimedByItsActionFrame1() {
+    Actor3d actor = actor();
+    Actor3d.State attack = actor.states.get("Attack");
+    Actor3d.State marked =
+        new Actor3d.State(
+            "Attack", attack.clip(), false, Map.of("action_frame1", 10), List.of(), List.of());
+    assertThat(marked.release()).isEqualTo(10);
+    assertThat(attack.release()).isEqualTo(13);
+    assertThat(actor.states.get("Idle").release()).isZero();
+    // The hit, at the timer's 1700, shows the release frame: 10 here, as 13 for action_frame.
+    assertThat(Actors3d.frame(actor, marked, "attack1", 0, new AttackTime(1700, actor.hitSpeedMs)))
+        .isEqualTo(10);
   }
 
   @Test

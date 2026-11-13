@@ -256,3 +256,46 @@ Findings: [`../findings/3d-more-actors.md`](../findings/3d-more-actors.md). Buil
 - method: the bake, into scratch space writing the lock, then into the committed folder (`:plugin:bake3d`) against it: 13 new files (`WizardHero.json`, five textures for each wing and the body's and eyes' diffuse), the 14 earlier rows' files unchanged byte for byte, and new lock sources only. The shader port compiled and linked in a headless browser's WebGL (GLSL ES 1.00, swiftshader), all 25 uniforms active.
 - confidence: Known that it bakes. Not run: any render of it; no trace plays the hero Wizard.
 
+
+### actor3d-128: the attack's release marker, and `MegaMinionHero` baked
+- decision: time a 3D attack by its ASM state's `action_frame`, else its `action_frame1`; refuse a `Kamikaze` row whose attack state has no `action_frame`; add `MegaMinionHero` to the bake's rows.
+- source:
+    - libg: the attack frame routine `FUN_00945244` (called by `FUN_00940d44`): the clip's label lookup (its virtual at `+0xf8`) for `action_frame`; at -1, when row `+0x57b` is set and `FUN_00ee0b6c` (row list `FUN_00ee01bc(row, 0)` above 0, or row `+0xc0` set) is false it returns 0 with no label; otherwise it looks up `action_frame1`, and returns 0 when that is -1 too. Row `+0x57b` is `Kamikaze`: the row loader (`0x00ee2fd8` to `0x00ee3000`) reads it and stores it there, one name late as every boolean
+    - scdb: `asm_hero_megaminion_battle`: `Attack` (`hero_megaminion_attack`, 35 frames) with `Marker` `action_frame1` at 10; `Warp` with `action_frame1` and no `Frame`, and `action_frame2` at 7; `Skill`, `Custom1` (`StartFrame` 15, `EndFrame` 49), `Victory`
+    - table: `characters` row `MegaMinionHero`: `FlyingHeight` 1500, `HitSpeed` 1500, `LoadTime` 1100, not `Kamikaze`
+- version: client 16.402.20 for the rule; 16.635.3 data.
+- method: decompiled in Ghidra; the bake into scratch space writing the lock, then again against it, with the same output, and the 15 earlier rows' outputs unchanged byte for byte; the committed folder takes the three new files and the manifest.
+- confidence: Known (code) for the client's fallback, approximated for 16.635; Believed that a 3D actor's attack is timed by the same routine (`3d-attack`). The second `Kamikaze` test is not identified. Not run: any render; no trace plays the hero Mega Minion.
+
+### actor3d-129: which battle value selects each AnimState slot
+- decision: a 3D actor that dashes or jumps shows the client's run variant (slots 4, 13, 14, 15), drawn once on entering from the trace-seeded stream, else `Idle` for a dash and `Walk` for a jump; slots 3, 16, 24, 26, 27 and 28 stay unchosen, tracked (#134). Other states' disagreements are tracked (#135).
+- source:
+    - libg: `FUN_00940d44`, the slot choice: the forced custom state at graphics `+0xc6c` (1 slot 24, 2 slot 26, above 2 slot 28, overriding the rest); slot 16 first when logic `+0x1e0` (a byte) or `logic +0xb0 & *0x01b660f8` is set and slot 16 has a clip; state 1 with the movement component's (`FUN_010942c8`) `+0x1e0` at 10000 or more and a slot 3 clip takes 3 (playing `ChargeEffect`, row `FUN_00ee0828`), below it slot 27 with `logic +0xb0 & *0x01b660e0`, slot 29 with logic `+0x1fc` and a clip, else 0; states 3 and 5 take `FUN_00945040`'s count of run variants (the per-slot table's `+0x20`, `+0x68`, `+0x70`, `+0x78`: slots 4, 13, 14, 15) and draw an index with `FUN_01533f58(0, n - 1)` held at graphics `+0xa40` (reset outside states 3 and 5, and when `+0x78` of the component `FUN_0109433c` returns changes), index 1 slot 13, 2 slot 14, 3 slot 15, else 4; with no variant, state 5 takes 0 and state 3 slot 1; state 7 takes `IngamePathfindVisible ^ 1` (row `+0x5d8`, loader `0x00ee3240` to `0x00ee3264`); states 6 and 8 slot 1; 10 slot 12; 16 slot 17
+    - libg: `FUN_00947694` writes graphics `+0xc6c` (and `+0xc70` to `+0xc80`); its callers are three virtuals, among them `FUN_00fc74a0`, which passes its action's `+0xf4`; the loader beside it, `FUN_00fc7528`, is the only reference to `CustomStateNumber`
+    - table: `ActionRunForcedAnimationOnce` with `CustomStateNumber` in `ice_wizard_hero.toml` (2, 1), `ronin.toml` (1), `tombstone_hero.toml` (1, 2, 1, 1), `dark_prince_hero.toml` (1), `giant_hero.toml` (2), `balloon_hero.toml` (1), `barb_log_hero.toml` (2), `giant_buffer_v2.toml` (1)
+    - crforge: `ActionRows` treats `ActionRunForcedAnimationOnce` and `ActionStopForcedAnimation` as `InertAction`; `EntityFrame` tells no charge, tag or forced state
+- version: client 16.402.20; 16.635.3 data; crforge fork as built.
+- method: decompiled in Ghidra; field writers found by scanning for the offset `0xc6c`.
+- confidence: Known (code) for each branch; Believed that the client's logic state is crforge's `EntityState` ordinal less one (every branch read agrees), and that a 3D actor's slot "has a clip" where the remapping names a state its ASM has. The status bits' tags are not identified; what `FUN_0109433c`'s `+0x78` holds is not read.
+
+### actor3d-130: the turned model nodes and the Euler order
+- decision: keep refusing a turned model node; record that one-axis turns are the same under every order, and which rows' are not.
+- source:
+    - scdb: the model nodes' `rot` of `EliteArcherHero_Dummy`, `IceWizardHero_IceCube`, `TombstoneHero_visual_dummy`, `TombstoneHero_broken_visual_dummy`, `BalloonHero`, `BalloonHero_Bomb` (about z, 179.9999 or -179.9999), `WizardHero_air` (8 about x), `BalloonHero_Skeletrooper_Projectile` (0.26 about x), `MusketeerTurret` (1.73, 3.30, 61.11), `AngryBarbarian_EV1_RangedProjectile` (90, 180, -180 under a node at 18.87, 0, 0), `BowlerHero_SiegeProjectile` (five model nodes)
+    - libg: no defined string names a prefab node's keys; `ConstraintCenterEuler` (IK, `FUN_008dafa4`) is the only Euler name
+    - bake: `bake_actor` with `prefab_parts`'s turn gate lifted, in scratch space: `EliteArcherHero_Dummy` (9 joint pairs) and `TombstoneHero_visual_dummy` (1 pair) face -y in their rigs and +y after the node's turn; `IceWizardHero_IceCube` (joints disagree), `MusketeerTurret` (no pair), `BalloonHero` and `BalloonHero_Bomb` (hides), `TombstoneHero_broken_visual_dummy` (converter: no animation) are refused by other gates
+- method: matrices composed under all six orders (largest entry difference); the bake's own functions for the fronts.
+- confidence: Known (data and arithmetic). How the client turns a 3D prefab to its heading, or a building's at all, is not read.
+
+### actor3d-131: the Tombstone's rows without a model and the rows only an ability makes
+- source:
+    - scdb: `hero_prefab_tombstone_battle_dummy` holds only `sun` (a light) and `hudoffset`
+    - table: `TombstoneHero` (`BUILDING`) and `TombstoneHero_Monster_Passive` name it; `TombstoneHero`'s `OnDeathAction` `TombstoneHero_visual_dummy_break_tomb` changes `TombstoneHero_visual_dummy` to `TombstoneHero_broken_visual_dummy`; `Tombstone_hero_SetData` (`ActionChangeGameObjectData`, `NewCharacterData` `TombstoneHero_Monster_Active`) in the ability's group; `DarkPrinceHero_Ability_Spawn_Mount` (`ActionSpawnToLocation`, `SpawnData` `DarkPrinceHero_Mount`), and the mount's `DarkPrinceHero_Mount_ForceCustomAnimationState` (`ActionRunForcedAnimationOnce`, 1) and `DarkPrinceHero_Mount_ImmediateCharge` (`ActionSetCharge`), whose callers were not traced
+    - crforge: `ActionRows` models `ActionChangeGameObjectData` and `ActionSpawnToLocation`
+- confidence: Known (data). What creates `TombstoneHero_visual_dummy` was not traced; no trace casting the two abilities was written.
+
+### actor3d-132: the Goblins' flag and the evolved Mirror
+- source:
+    - scdb: `hero_prefab_goblins_totem_battle`: one unturned model node (scale 1.85), rig with no `L_`/`R_` pair
+    - table: `mirror_ev1_spell.toml`: `Effect` `vfx_mirror_evo_deploy`; scdb `vfx_mirror_evo_deploy`: a timeline-driven effect prefab whose `vfx_mirror_object` node (component 5006) instances `evo_prefab_mirror_battle` (model `evo_mirror_lod1_rig`, ASM `asm_evo_mirror`), with effect planes and two particle systems; no effects table row names it
+- confidence: Known (data). How the client plays a spell's 3D effect prefab is not read.

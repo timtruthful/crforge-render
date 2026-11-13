@@ -18,6 +18,7 @@ from bake_3d import (
     asm_states,
     attack_sequence,
     check_hides,
+    check_release,
     check_override,
     effect_material,
     overlay_textures,
@@ -30,6 +31,7 @@ from bake_3d import (
     read_glb,
     read_model,
     read_rmat,
+    release_frame,
     remap_table,
     resolve_rmat,
 )
@@ -765,6 +767,27 @@ class AttackSequences(unittest.TestCase):
         for order in ([0, -1], [0, "1"], [True, 1], "0,1"):
             with self.assertRaises(Refused):
                 attack_sequence({"AttackSequence": order}, self.states("Attack", "Attack2"), self.REMAP)
+
+
+class ReleaseMarker(unittest.TestCase):
+    REMAP = {"0": "Walk", "1": "Idle", "2": "Attack"}
+
+    def test_the_release_is_action_frame_else_action_frame1(self):
+        self.assertEqual(release_frame({"action_frame": 13, "action_frame1": 10}), 13)
+        self.assertEqual(release_frame({"action_frame1": 10}), 10)
+        self.assertEqual(release_frame({"action_frame2": 7}), 0)
+
+    def test_a_sequence_step_timed_by_action_frame1_passes(self):
+        states = {"Attack": {"clip": "a", "markers": {"action_frame": 13}}, "Attack2": {"clip": "b", "markers": {"action_frame1": 10}}}
+        remap = dict(self.REMAP, **{"6": "Attack2"})
+        self.assertEqual(attack_sequence({"AttackSequence": [0, 1]}, states, remap), [0, 1])
+
+    def test_a_kamikaze_row_whose_attack_has_no_action_frame_is_refused(self):
+        states = {"Attack": {"clip": "a", "markers": {"action_frame1": 10}}}
+        check_release({}, states, self.REMAP)
+        check_release({"Kamikaze": True}, {"Attack": {"clip": "a", "markers": {"action_frame": 10}}}, self.REMAP)
+        with self.assertRaises(Refused):
+            check_release({"Kamikaze": True}, states, self.REMAP)
 
 
 if __name__ == "__main__":
