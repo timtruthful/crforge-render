@@ -157,11 +157,10 @@ final class SceneRenderer implements AutoCloseable {
     if (scene.location() == null) {
       ground(camera.arenaWidth(), camera.arenaHeight());
     }
-    // Game units a HUD clip unit, across and along: a bar shows at the HUD's scale, whatever the camera.
-    float[] perClipUnit = {
-      2 * camera.halfWidth() / HudPainter.STAGE_WIDTH,
-      2 * camera.halfLength() * viewWidth / (HudPainter.STAGE_WIDTH * viewHeight)
-    };
+    // Game units a HUD clip unit, across and along: a bar and a deploy timer show at the HUD's
+    // scale, whatever the camera.
+    float[] perClipUnit =
+        perClipUnit(camera.halfWidth(), camera.halfLength(), viewWidth, viewHeight);
     Gdx.gl.glEnable(GL20.GL_BLEND);
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     boolean drawing = false;
@@ -384,6 +383,13 @@ final class SceneRenderer implements AutoCloseable {
     pose = scene.pose(shape.id());
     clip(art, id, shape.frame(), shape.timeMs(), matrix, color, 0, shape.syncChildren(), 0);
     pose = null;
+  }
+
+  static float[] perClipUnit(float halfWidth, float halfLength, int viewWidth, int viewHeight) {
+    float stagePixels = HudPainter.pixelsPerUnit(viewWidth, viewHeight);
+    return new float[] {
+      2 * halfWidth * stagePixels / viewWidth, 2 * halfLength * stagePixels / viewHeight
+    };
   }
 
   private void sprite(Scene.Sprite sprite, Scene scene, float[] perClipUnit) {

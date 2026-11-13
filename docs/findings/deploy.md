@@ -70,7 +70,7 @@ Each is a row in the parity list; none is guessed in the renderer.
 | Gap | Known | Missing | Row |
 |---|---|---|---|
 | Timer of a hero or a Mirror play | An evolved play reads its evolved row | How the client's handler resolves a hero form or a Mirror's repeated card; here a hero reads the card's own row and a Mirror shows none | `deploy-timer` |
-| Timer's size against the arena | It is drawn at the HUD's scale, as the client's is | The HUD's stage size against the arena, which the client takes from the device (`hud-layout`); so the finish pop's size against the unit (#123) | `deploy-timer` |
+| Timer's size against the arena | It is drawn at the HUD's scale, as the client's is, on the client's stage size (`hud-031`): at 9:16 a timer's unit is 1200 / 1028.5 = 1.167 art units of the battle layer, so its finish pop is drawn 10.6 percent larger than on the chosen stage before (#123) | Believed that the layer holding the HUD is at the stage's scale; the screen's insets, which the client takes off the stage, are not | `deploy-timer` |
 | Timer under the HUD's panels | The client adds it after the HUD's other children | The renderer paints the HUD's panels after the scene, so after it | `deploy-timer` |
 | Timer's sounds | Cued by the client's rule | Which registry slot holds which of the four paths (Believed by role); the client's frame clock, restated on ticks | `audio-deploy-timer` |
 | Drop of a card with a second character | Its mark is by its units' angle | The angle's convention, and which way the battle's flag turns it; here its units drop at once | `deploy` |

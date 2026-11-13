@@ -31,8 +31,8 @@ class HandInputTest {
 
   private static final ArenaProjection PROJECTION = ArenaCamera.of(REPLAY, 18000, 32000, 720, 1280, 0).projection();
 
-  /** The drag's start in the view's pixels: 15 stage units on a 720-wide view. */
-  private static final float START = HandInput.DRAG_START * 720 / HudPainter.STAGE_WIDTH;
+  /** The drag's start in the view's pixels: 15 stage units on a 720x1280 view, 1.77 * 720 / 1024 pixels a unit. */
+  private static final float START = HandInput.DRAG_START * 1.77f * 720 / 1024;
 
   /** A pixel in the arena's middle, away from the hand. */
   private static final float ARENA_X = 360;
@@ -166,32 +166,32 @@ class HandInputTest {
     float upper = Math.max(projection.pixelY(0), projection.pixelY(32000));
     // A bottom hand's card 200 pixels under the lower edge: half way there, (1/2)^4 is gone.
     HandInput.Cell bottom = new HandInput.Cell(0, 0, 100, lower - 260, 230, lower - 140);
-    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(bottom, 160, lower - 250, 0, 0, false), projection, 32000, 720))
+    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(bottom, 160, lower - 250, 0, 0, false), projection, 32000, 720, 1280))
         .isEqualTo(1);
-    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(bottom, 160, lower - 100, 0, 0, false), projection, 32000, 720))
+    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(bottom, 160, lower - 100, 0, 0, false), projection, 32000, 720, 1280))
         .isCloseTo(1 - 0.0625f, within(1e-4f));
-    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(bottom, 160, lower, 0, 0, false), projection, 32000, 720))
+    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(bottom, 160, lower, 0, 0, false), projection, 32000, 720, 1280))
         .isZero();
     // A top hand's card 200 pixels over the upper edge fades downwards.
     HandInput.Cell top = new HandInput.Cell(1, 0, 100, upper + 140, 230, upper + 260);
-    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(top, 160, upper + 100, 0, 0, false), projection, 32000, 720))
+    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(top, 160, upper + 100, 0, 0, false), projection, 32000, 720, 1280))
         .isCloseTo(1 - 0.0625f, within(1e-4f));
-    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(top, 160, upper - 10, 0, 0, false), projection, 32000, 720))
+    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(top, 160, upper - 10, 0, 0, false), projection, 32000, 720, 1280))
         .isZero();
   }
 
   @Test
   @DisplayName("a dragged card is drawn at the pointer plus its offset times its fade, scaled by the fade about its centre")
   void dragMatrix() {
-    // A marker at (320, 1100) on a 640-wide stage, unscaled; a 640 by 1280 view, so a pixel is a unit.
+    // A marker at (320, 1100) unscaled; a 1024 by 1024 view is 1024 units high, so a pixel is a unit.
     float[] m = {1, 0, 0, 1, 320, 1100};
     HandInput.Drag drag = new HandInput.Drag(CELLS.get(0), 200, 600, 10, -20, false);
-    float[] placed = HudPainter.dragMatrix(m, -50, 0, drag, 0.5f, 640, 1280);
-    // The card's centre lands on the pointer plus half the offset: (205, 1280 - 590).
+    float[] placed = HudPainter.dragMatrix(m, -50, 0, drag, 0.5f, 1024, 1024);
+    // The card's centre lands on the pointer plus half the offset: (205, 1024 - 590).
     float centreX = placed[0] * -50 + placed[2] * 0 + placed[4];
     float centreY = placed[1] * -50 + placed[3] * 0 + placed[5];
     assertThat(centreX).isCloseTo(205, within(0.01f));
-    assertThat(centreY).isCloseTo(690, within(0.01f));
+    assertThat(centreY).isCloseTo(434, within(0.01f));
     assertThat(placed[0]).isEqualTo(0.5f);
     assertThat(placed[3]).isEqualTo(0.5f);
     // A point 40 units right of the centre is 20 right of it drawn.
@@ -264,10 +264,11 @@ class HandInputTest {
   @Test
   @DisplayName("a cell of the hand's box maps to the view's pixels, rows counted from the bottom")
   void cellPixels() {
-    // A marker placed at (320, 1100) on a 640-wide stage, unscaled; the view is 720 by 1280.
+    // A marker placed at (320, 1100) on the stage, unscaled; the view is 720 by 1280, at the client's
+    // 1.77 * 720 / 1024 pixels a stage unit.
     float[] m = {1, 0, 0, 1, 320, 1100};
     float[] pixels = HudPainter.cellPixels(m, -100, -40, 0, 40, 720, 1280);
-    float perUnit = 720 / 640f;
+    float perUnit = 1.77f * 720 / 1024;
     assertThat(pixels[0]).isCloseTo(220 * perUnit, within(0.01f));
     assertThat(pixels[2]).isCloseTo(320 * perUnit, within(0.01f));
     assertThat(pixels[1]).isCloseTo(1280 - 1140 * perUnit, within(0.01f));

@@ -20,11 +20,39 @@ final class HudPainter {
   /** The HUD's file in the bake. */
   static final String UI = "hud_ui";
 
+  /** The client's stage height in units for a view no taller than {@link #TALLEST} (16.402.20). */
+  private static final float STAGE_UNITS = 1024;
+
+  /** The tallest height-to-width share the client fits {@link #STAGE_UNITS} to (16.402.20). */
+  private static final float TALLEST = 1.77f;
+
   /**
-   * The stage's width in clip units. Not read: the client takes it from the device. It is chosen to
-   * hold the replay layout, whose text reaches 289 from the centre.
+   * The stage's scale, in a view's pixels a stage unit, by the client's rule (16.402.20): the share
+   * of the view's height to its width, held to {@link #TALLEST}, times its width over 1024. A view up
+   * to 1.77 tall is 1024 units high; a taller one is 1024 / 1.77, 578.5, units wide. The client takes
+   * the device's screen less its insets; the renderer takes the host's rectangle, which has none.
+   *
+   * @param viewWidth the view's width in pixels
+   * @param viewHeight its height in pixels
+   * @return pixels a stage unit, the scale every HUD clip, bar and deploy timer is drawn at
    */
-  static final float STAGE_WIDTH = 640;
+  static float pixelsPerUnit(int viewWidth, int viewHeight) {
+    float share = Math.min((float) viewHeight / viewWidth, TALLEST);
+    return share * viewWidth / STAGE_UNITS;
+  }
+
+  /**
+   * The stage's width in units, as the client keeps it: the view's width over the scale, cut to a
+   * whole unit. The layout's anchors are placed by it.
+   */
+  static float stageWidth(int viewWidth, int viewHeight) {
+    return (int) (viewWidth / pixelsPerUnit(viewWidth, viewHeight));
+  }
+
+  /** The stage's height in units, cut to a whole unit as the client keeps it. */
+  static float stageHeight(int viewWidth, int viewHeight) {
+    return (int) (viewHeight / pixelsPerUnit(viewWidth, viewHeight));
+  }
 
   private static final int NESTING = 16;
 
@@ -156,12 +184,15 @@ final class HudPainter {
     hand.clear();
     viewWidth = viewportWidth;
     viewHeight = viewportHeight;
-    float stageHeight = STAGE_WIDTH * viewportHeight / viewportWidth;
-    projection.setToOrtho(0, STAGE_WIDTH, stageHeight, 0, -1, 1);
+    float perUnit = pixelsPerUnit(viewportWidth, viewportHeight);
+    float stageWidth = stageWidth(viewportWidth, viewportHeight);
+    float stageHeight = stageHeight(viewportWidth, viewportHeight);
+    // The view's pixels at the stage's scale; the anchors take the stage's whole units.
+    projection.setToOrtho(0, viewportWidth / perUnit, viewportHeight / perUnit, 0, -1, 1);
     batch.begin(projection);
     ScArt art = library.art(UI);
     int time = hud.tick() * ClipClock.TICK_MS;
-    float centre = STAGE_WIDTH / 2;
+    float centre = stageWidth / 2;
     // In a replay the client takes these two layouts, side 0's view at the bottom.
     Hud.Panel bottom = hud.panels().get(0);
     Hud.Panel top = hud.panels().get(1);
@@ -173,7 +204,7 @@ final class HudPainter {
         art, "Replay_HUD_enermy_topMiddle", 0, centre, 0, time,
         new PanelValues(top, hud.subTick(), 1, selectedIn(top, selectedSide, selectedSlot)));
     clock(art, hud, centre, time);
-    export(art, "HUD_rightMiddle", 0, STAGE_WIDTH, stageHeight / 2, time, new CrownValues(bottom, top));
+    export(art, "HUD_rightMiddle", 0, stageWidth, stageHeight / 2, time, new CrownValues(bottom, top));
     banner(art, hud, centre, stageHeight / 2, time);
     batch.flush();
   }
@@ -193,7 +224,7 @@ final class HudPainter {
   /**
    * A cell of the hand's box in the view's pixels, columns from its left and rows from its bottom:
    * the bounds of its four corners placed by the marker's matrix on the stage, whose y runs down and
-   * whose unit is the view's width over {@link #STAGE_WIDTH} pixels.
+   * whose unit is {@link #pixelsPerUnit} pixels.
    *
    * @param m the marker's placement on the stage
    * @param left the cell's left edge, in the marker's units
@@ -204,7 +235,7 @@ final class HudPainter {
    */
   static float[] cellPixels(
       float[] m, float left, float top, float right, float bottom, int viewWidth, int viewHeight) {
-    float perUnit = viewWidth / STAGE_WIDTH;
+    float perUnit = pixelsPerUnit(viewWidth, viewHeight);
     float minX = Float.POSITIVE_INFINITY;
     float maxX = Float.NEGATIVE_INFINITY;
     float minY = Float.POSITIVE_INFINITY;
@@ -507,7 +538,7 @@ final class HudPainter {
    */
   static float[] dragMatrix(
       float[] m, float centreX, float centreY, HandInput.Drag drag, float fade, int viewWidth, int viewHeight) {
-    float perPixel = STAGE_WIDTH / viewWidth;
+    float perPixel = 1 / pixelsPerUnit(viewWidth, viewHeight);
     float atX = m[0] * centreX + m[2] * centreY + m[4];
     float atY = m[1] * centreX + m[3] * centreY + m[5];
     float toX = (drag.x() + drag.offsetX() * fade) * perPixel;

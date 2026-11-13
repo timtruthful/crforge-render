@@ -92,7 +92,10 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   private long lastPresentNanos;
 
   /** The last refresh's rectangle width, in pixels, for the drag's start. */
-  private int viewWidth = (int) HudPainter.STAGE_WIDTH;
+  private int viewWidth = 640;
+
+  /** The last refresh's rectangle height, in pixels. */
+  private int viewHeight = 1138;
 
   public CrForgeRenderPlugin() {
     clock = nextClock != null ? nextClock : new SubTickClock.Wall();
@@ -239,12 +242,13 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     float seconds = lastPresentNanos == 0 ? 0 : (now - lastPresentNanos) / 1e9f;
     lastPresentNanos = now;
     viewWidth = context.viewportWidth();
+    viewHeight = context.viewportHeight();
     boolean selection = selectedSide != PresentContext.NO_SELECTION && selectedSlot != PresentContext.NO_SELECTION;
     overlay.update(selection ? deployArea(latest, selectedSide) : DeployArea.NONE, selection, seconds);
     HandInput.Drag drag = handInput.drag();
     float fade = 1;
     if (drag != null) {
-      fade = dragFade(drag, camera.projection(), battle.arenaHeightUnits(), context.viewportWidth());
+      fade = dragFade(drag, camera.projection(), battle.arenaHeightUnits(), context.viewportWidth(), context.viewportHeight());
       handInput.faded(fade);
       drag = handInput.drag();
     }
@@ -280,8 +284,8 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
    * of tiles in from that edge, from a global not identified; the renderer takes none
    * (docs/findings/hud.md, "The drag").
    */
-  static float dragFade(HandInput.Drag drag, ArenaProjection projection, int arenaHeight, int viewWidth) {
-    float perPixel = HudPainter.STAGE_WIDTH / viewWidth;
+  static float dragFade(HandInput.Drag drag, ArenaProjection projection, int arenaHeight, int viewWidth, int viewHeight) {
+    float perPixel = 1 / HudPainter.pixelsPerUnit(viewWidth, viewHeight);
     float place = (drag.cell().bottom() + drag.cell().top()) / 2;
     float near = projection.pixelY(0);
     float far = projection.pixelY(arenaHeight);
@@ -297,7 +301,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
    */
   @Override
   public void pointerMoved(float pixelX, float pixelY, boolean held) {
-    handInput.pointerMoved(pixelX, pixelY, held, HandInput.DRAG_START * viewWidth / HudPainter.STAGE_WIDTH);
+    handInput.pointerMoved(pixelX, pixelY, held, HandInput.DRAG_START * HudPainter.pixelsPerUnit(viewWidth, viewHeight));
   }
 
   /**
