@@ -467,6 +467,76 @@ class Tables(unittest.TestCase):
         self.assertIn(("moment", "BowlerHero AttackStartEffect", "a 3D form: which clip times it is not read"), gaps)
         self.assertIn(("moment", "BowlerHero MoveEffect", "a 3D form: which clip times it is not read"), gaps)
 
+    def test_card_tables_merge_their_toml_rows_as_crforge_does(self):
+        def table(*rows):
+            head = "Name,Effect,CastSound,Mirror,CardForm,EvolvedSpells\nstring,string,string,boolean,string,string\n"
+            return (head + "".join(",".join(r) + "\n" for r in rows)).encode()
+
+        files = {
+            "csv_logic/spells_characters.csv": table(("Knight", "CharacterDeploy", "", "", "", ""), ("Knight", "dup", "", "", "", "")),
+            "csv_logic/spells_buildings.csv": table(("Elixir Collector", "", "soundbanks/b/cast", "", "", "")),
+            "csv_logic/spells_other.csv": table(("Mirror", "deploy_mirror", "soundbanks/b/cast", "TRUE", "", "")),
+            "csv_logic/spells_evolved.csv": table(("Knight_EV1", "CharacterDeploy", "", "", "", ""), ("Mirror_EV1", "CharacterDeploy", "", "", "", "")),
+            "csv_logic/spells_hero_form.csv": table(("Knight_hero", "CharacterDeploy", "", "", "HeroForm", "")),
+        }
+        toml = {
+            "assets/csv_logic/characters/knight_hero_spell.toml": '[SPELL_HERO.Knight_hero]\nCardForm = "HeroForm"\n'
+            '[SPELL_CHARACTER.Knight]\nEvolvedSpells = ["Knight_EV1", "Knight_hero"]\n',
+            "assets/csv_logic/characters/mirror_ev1_spell.toml": '[SPELL_EVOLVED.Mirror_EV1]\nEffect = "vfx_mirror"\n  Mirror = true\n',
+            "assets/csv_logic/spells_other.toml": '[Mirror]\n\tEvolvedSpells = ["Mirror_EV1"]\n',
+            "assets/csv_logic/spells_buildings.toml": '["Elixir Collector"]\n\tCastSound = "soundbanks/b/other"\n',
+            "assets/csv_logic/buffs.toml": '[Knight]\nEffect = "not_a_spell"\n',
+        }
+
+        class Apk:
+            def namelist(self):
+                return sorted(toml)
+
+            def read(self, name):
+                return toml[name].encode()
+
+        spells = bake.read_spells(Apk(), lambda name: files[name])
+        self.assertEqual(spells["Knight"], ("spells_characters", {
+            "CastSound": "", "Effect": "CharacterDeploy", "Mirror": 0, "CardForm": "", "EvolvedSpells": ["Knight_EV1", "Knight_hero"]}))
+        self.assertEqual(spells["Mirror_EV1"][1]["Effect"], "vfx_mirror")
+        self.assertEqual(spells["Mirror_EV1"][1]["Mirror"], 1)
+        self.assertEqual(spells["Mirror"][1]["EvolvedSpells"], ["Mirror_EV1"])
+        self.assertEqual(spells["Elixir Collector"][1]["CastSound"], "soundbanks/b/other")
+        self.assertEqual(
+            [(f, bake.play_row(spells, "Knight", f)) for f in ("BASIC", "EVOLVED", "HERO")],
+            [("BASIC", "Knight"), ("EVOLVED", "Knight_EV1"), ("HERO", "Knight_hero")],
+        )
+        self.assertEqual(bake.play_row(spells, "Elixir Collector", "HERO"), "Elixir Collector")
+        self.assertIsNone(bake.play_row(spells, "Nothing", "BASIC"))
+
+    def test_a_play_names_its_rows_and_their_sounds_and_a_mirror_is_a_gap(self):
+        blank = {"CastSound": "", "Effect": "", "Mirror": 0, "CardForm": "", "EvolvedSpells": []}
+        spells = {
+            "Knight": ("spells_characters", dict(blank, Effect="Deploy", EvolvedSpells=["Knight_hero"])),
+            "Fireball": ("spells_other", dict(blank, CastSound="soundbanks/f/cast")),
+            "Mirror": ("spells_other", dict(blank, CastSound="soundbanks/f/cast", Mirror=1)),
+            "Knight_hero": ("spells_hero_form", dict(blank, Effect="Deploy", CardForm="HeroForm")),
+        }
+        effects = {"Deploy": {"RenderableComponents": [{"Sound": "soundbanks/u/deploy"}]}}
+        keys, gaps = set(), []
+        moments = bake.walk_plays(spells, effects, keys, gaps)
+        self.assertEqual(
+            moments,
+            [
+                "play\tKnight\tBASIC\tKnight",
+                "play\tKnight\tHERO\tKnight_hero",
+                "play\tFireball\tBASIC\tFireball",
+                "moment\tFireball\tSPELL.CastSound\t0\t0\tf/cast\t0",
+                "moment\tFireball\tSPELL.CastSound\t1\t0\tf/cast\t0",
+                "moment\tKnight\tSPELL.Effect\t0\t0\tu/deploy\t0",
+                "moment\tKnight\tSPELL.Effect\t1\t0\tu/deploy\t0",
+                "moment\tKnight_hero\tSPELL.Effect\t0\t0\tu/deploy\t0",
+                "moment\tKnight_hero\tSPELL.Effect\t1\t0\tu/deploy\t0",
+            ],
+        )
+        self.assertEqual(keys, {"f/cast", "u/deploy"})
+        self.assertEqual([g[:2] for g in gaps], [("play", "Mirror BASIC")])
+
     def test_event_keys(self):
         self.assertEqual(bake.event_key("soundbanks/card/card_x"), "card/card_x")
         with self.assertRaises(bake.Refused):

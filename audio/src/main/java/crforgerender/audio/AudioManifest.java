@@ -86,6 +86,8 @@ public final class AudioManifest {
 
   private final Map<String, BuffHit> hits;
 
+  private final Map<String, String> plays;
+
   private AudioManifest(
       String version,
       Map<String, Row> rows,
@@ -95,7 +97,8 @@ public final class AudioManifest {
       Set<String> overrides,
       Set<String> kamikazes,
       Set<String> pathfindVisible,
-      Map<String, BuffHit> hits) {
+      Map<String, BuffHit> hits,
+      Map<String, String> plays) {
     this.version = version;
     this.rows = rows;
     this.moments = moments;
@@ -105,6 +108,7 @@ public final class AudioManifest {
     this.kamikazes = kamikazes;
     this.pathfindVisible = pathfindVisible;
     this.hits = hits;
+    this.plays = plays;
   }
 
   /** The baked manifest, or null when no bake has run. */
@@ -131,6 +135,7 @@ public final class AudioManifest {
     Set<String> kamikazes = new HashSet<>();
     Set<String> pathfindVisible = new HashSet<>();
     Map<String, BuffHit> hits = new HashMap<>();
+    Map<String, String> plays = new HashMap<>();
     try (BufferedReader lines = new BufferedReader(text)) {
       String line;
       while ((line = lines.readLine()) != null) {
@@ -155,6 +160,7 @@ public final class AudioManifest {
                   f[1],
                   new BuffHit(
                       Integer.parseInt(f[2]), Integer.parseInt(f[3]), Integer.parseInt(f[4]), Integer.parseInt(f[5])));
+          case "play" -> plays.put(f[1] + "\t" + f[2], f[3]);
           case "global" -> globals.put(f[1], f[2]);
           case "event" -> {
             loops.put(f[1], f[2].equals("1"));
@@ -197,7 +203,9 @@ public final class AudioManifest {
       }
       events.put(event.getKey(), new Event(event.getValue(), loops.get(event.getKey()), List.copyOf(built)));
     }
-    return new AudioManifest(version, rows, moments, globals, events, Set.copyOf(overrides), Set.copyOf(kamikazes), Set.copyOf(pathfindVisible), Map.copyOf(hits));
+    return new AudioManifest(
+        version, rows, moments, globals, events, Set.copyOf(overrides), Set.copyOf(kamikazes),
+        Set.copyOf(pathfindVisible), Map.copyOf(hits), Map.copyOf(plays));
   }
 
   private static Row row(String[] f) {
@@ -277,6 +285,17 @@ public final class AudioManifest {
   /** The numbers that time a buff's hits, or null when its `HitEffect` has no sound. */
   public BuffHit buffHit(String buff) {
     return hits.get(buff);
+  }
+
+  /**
+   * The spell row a card's play puts down in a form (`BASIC`, `EVOLVED`, `HERO`), whose
+   * `SPELL.CastSound` and `SPELL.Effect` moments sound as it is played, or null for a card the bake
+   * leaves silent (a Mirror). A form the bake names no row for puts down the card's own row, as the
+   * client's resolver does for a card without that form.
+   */
+  public String playRow(String card, String form) {
+    String row = plays.get(card + "\t" + form);
+    return row != null ? row : plays.get(card + "\tBASIC");
   }
 
   /** The event of a named global, or null. */

@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import org.crforge.presentation.AttackFrame;
+import org.crforge.presentation.CardPlayFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
@@ -160,6 +161,7 @@ public final class CueRules {
       }
     }
     match(frame, cues);
+    plays(frame, cues);
     for (UiSound sound : interfaceSounds) {
       global(frame.tick(), sound.name(), sound.side(), Cue.Kind.SOUND, cues);
     }
@@ -203,6 +205,24 @@ public final class CueRules {
     tracks.putAll(alive);
     told = true;
     return cues;
+  }
+
+  /**
+   * Each card play the API tells, in its order: the played spell row's `CastSound`, then its
+   * `Effect`, on the play's tick (audio-030). In 16.402.20 the logic's play routine calls the battle
+   * graphics' play handler, which plays the row's `CastSound`, and then spawns the row's `Effect` at
+   * the placed point with no owner. The row is the card's in the form played, as the client's
+   * resolver picks it; a Mirror's play sounds nothing, as the API does not tell the card it repeats.
+   */
+  private void plays(TickFrame frame, List<Cue> cues) {
+    for (CardPlayFrame play : frame.plays()) {
+      String row = manifest.playRow(play.card(), play.form().name());
+      if (row == null) {
+        continue;
+      }
+      sounds(frame.tick(), row, "SPELL.CastSound", play.side(), -1, cues);
+      sounds(frame.tick(), row, "SPELL.Effect", play.side(), -1, cues);
+    }
   }
 
   /**

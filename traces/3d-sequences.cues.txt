@@ -1,10 +1,12 @@
 0 MUSIC music:180 -1 -1 music_arena_202610/music_arena_202610 loop | 0 5787001 samples/music_arena_202610/0.wav -4.9000 0.0000
+221 SOUND SPELL.Effect:Bowler_hero -1 1 ui_battle_general/ui_battle_general_character_deploy once | 0 50 samples/ui_battle_general/31.wav -80.0000 -0.0200
 221 SOUND deploy_timer_tick:enemy -1 1 ui_battle_general/ui_battle_general_enemy_deploy_timer_tick once | 0 10795 samples/ui_battle_general/15.wav -26.0000 0.0000
 221 SOUND SpawnEffect:BowlerHero 5000006 1 card_hero_bowler/card_hero_bowler_deploy once | 0 270798 samples/card_hero_bowler/3.wav -2.0000 0.0000
 226 SOUND deploy_timer_tick:enemy -1 1 ui_battle_general/ui_battle_general_enemy_deploy_timer_tick once | 0 10795 samples/ui_battle_general/15.wav -26.0000 0.0000
 231 SOUND deploy_timer_tick:enemy -1 1 ui_battle_general/ui_battle_general_enemy_deploy_timer_tick once | 0 10795 samples/ui_battle_general/15.wav -26.0000 0.0000
 236 SOUND deploy_timer_tick:enemy -1 1 ui_battle_general/ui_battle_general_enemy_deploy_timer_tick once | 0 10795 samples/ui_battle_general/15.wav -26.0000 0.0000
 241 SOUND deploy_timer_ding:enemy -1 1 ui_battle_general/ui_battle_general_enemy_deploy_timer_ding once | 0 28979 samples/ui_battle_general/22.wav -26.0000 0.0000
+242 SOUND SPELL.Effect:Berserker_hero -1 1 ui_battle_general/ui_battle_general_character_deploy once | 0 50 samples/ui_battle_general/31.wav -80.0000 -0.0200
 242 SOUND deploy_timer_tick:enemy -1 1 ui_battle_general/ui_battle_general_enemy_deploy_timer_tick once | 0 10795 samples/ui_battle_general/15.wav -26.0000 0.0000
 242 SOUND SpawnEffect:BerserkerHero 5000007 1 card_hero_berserker/card_hero_berserker_deploy once | 0 200545 samples/card_hero_berserker/25.wav -4.3000 0.0000 | 0 200545 samples/card_hero_berserker/20.wav -4.3000 0.0000
 247 SOUND deploy_timer_tick:enemy -1 1 ui_battle_general/ui_battle_general_enemy_deploy_timer_tick once | 0 10795 samples/ui_battle_general/15.wav -26.0000 0.0000
@@ -36,6 +38,7 @@
 507 SOUND DeathEffect:BerserkerHero 5000007 1 card_common_berserker/card_common_berserker_die_vo once | 0 80206 samples/card_common_berserker/9.wav -5.5000 0.0000
 507 SOUND DeathEffect:BerserkerHero 5000007 1 card_evolution_npc/card_evolution_npc_die once | 0 131886 samples/card_evolution_npc/0.wav -12.5000 0.0000
 519 SOUND ProjectileEffect:PrincessTower 5000002 0 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
+521 SOUND SPELL.Effect:Skeletons -1 0 ui_battle_general/ui_battle_general_character_deploy once | 0 50 samples/ui_battle_general/31.wav -80.0000 -0.0200
 521 SOUND deploy_timer_tick:player -1 0 ui_battle_general/ui_battle_general_deploy_timer_tick once | 0 23001 samples/ui_battle_general/43.wav -28.5000 0.0000
 521 SOUND SpawnEffect:Skeleton 5000008 0 card_common_skeleton/card_common_skeleton_deploy once | 0 48664 samples/card_common_skeleton/6.wav -6.5000 0.0000
 521 SOUND SpawnEffect:Skeleton 5000009 0 card_common_skeleton/card_common_skeleton_deploy once | 0 48664 samples/card_common_skeleton/6.wav -6.5000 0.0000

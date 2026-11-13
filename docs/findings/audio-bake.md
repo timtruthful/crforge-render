@@ -108,7 +108,11 @@ The character loader names its columns from a table, so `FIND` reaches no reader
 | `DashEffect` | Only the preload reads its accessor | Silent | Not established |
 | `TakeDamageEffect` | An accessor with one caller, not followed | Nothing to sound: no row sets it | Known (data) |
 
-**Still open:** a spell's `CastSound` (the API tells no card play), an area's `HitEffect` (stored at `+0xd8`, reader not found) and `SpawnEffect`, a buff's `MarkEffect`, `HitEffect` and `RemoveEffect` (issue #58), and the dash, wind-up and charge moments above. They are silent and tracked in [`../parity/audio.md`](../parity/audio.md).
+**A card play** (issue #79, `audio-030`). In 16.402.20 the logic's play routine resolves the spell row the card puts down in its form, calls the battle graphics' play handler, which plays that row's `CastSound` (an FMOD event named by its path, either side), and then spawns the row's `Effect` at the placed point with no owner. The API now tells each play (`TickFrame.plays`), so the play's tick cues the `CastSound` and then the `Effect`'s sounds. The bake reads the five card tables with their TOML overrides, which match crforge's decoded tables on all 375 rows: 286 rows' `Effect` is `CharacterDeploy`, so every troop play but `ElectroGiant`'s sounds `ui_battle_general_character_deploy`, and 87 rows set a `CastSound`. A Mirror's play stays silent: the API does not tell the card it repeats.
+
+The dash wind-up, a dash's end and a charge each need a moment the API does not tell; `audio-031` names the client's moment and the fork's matching point for each (issue #79).
+
+**Still open:** an area's `HitEffect` (stored at `+0xd8`, reader not found) and `SpawnEffect`, a buff's `MarkEffect`, `HitEffect` and `RemoveEffect` (issue #58), the dash, wind-up and charge moments above, and a Mirror's play. They are silent and tracked in [`../parity/audio.md`](../parity/audio.md).
 
 ## Hero and evolved forms (issue #116)
 
@@ -155,4 +159,4 @@ On 16.635.3 the bake gains 100 `row` lines (25 of them heroes), 117 events and 9
 
 - Nothing was compared with the real client, or heard by the worker that wrote it. `:harness:audioDeviceCheck` passed then because it did not ask which device opened: on that WSL, without `libpulse.so.0` or `libasound.so.2`, OpenAL opened none, so nothing played. It now names the device and fails when there is none (`docs/parity/audio.md`, `audio-live-output`).
 - Volume and pitch field meanings are unproven. So relative loudness is **Believed**, and the mix's absolute loudness and its bus balance are not established.
-- The bake reads `CHARACTER`, `BUILDING`, `PROJECTILE`, `AEO` and `BUFF` rows, and the `EXT` overlays over them as rows of their own name (audio-028, audio-029). Overlays over actions and filters are not read, nor `KingTower_SpookyChess`, whose parent is in no row file.
+- The bake reads `CHARACTER`, `BUILDING`, `PROJECTILE`, `AEO` and `BUFF` rows, and the `EXT` overlays over them as rows of their own name (audio-028, audio-029), and the card tables' spell rows for a play (audio-030). Overlays over actions and filters are not read, nor `KingTower_SpookyChess`, whose parent is in no row file.

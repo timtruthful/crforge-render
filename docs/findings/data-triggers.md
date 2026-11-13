@@ -72,7 +72,7 @@ Coverage of the 114 `CHARACTER` rows in the card pool:
 | `spells_evolved` | 109 | 103 | 8 |
 | `spells_hero_form` | 113 | 85 | 35 |
 
-For example, `Fireball.CastSound = soundbanks/card_rare_fireball/card_rare_fireball_cast`. Whether cast means the play or the landing is **Unknown**. The objects a spell spawns still have their own effects.
+For example, `Fireball.CastSound = soundbanks/card_rare_fireball/card_rare_fireball_cast`. Whether cast means the play or the landing is **Unknown** here; a later code read answers it: the play (`audio-030` in [`../provenance/audio.md`](../provenance/audio.md)). The objects a spell spawns still have their own effects.
 
 ### Route C: action rows (Known; the data gives the most exact trigger here)
 

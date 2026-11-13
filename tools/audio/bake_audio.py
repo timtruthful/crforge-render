@@ -112,6 +112,27 @@ IMPACT = "ProjectileImpact"
 PREFAB = "PrefabAsset"
 CLIP_MOMENTS = ("AttackStartEffect", "MoveEffect")
 ROW_NUMBERS = ("HitSpeed", "LoadTime", "DeployTime")
+# A card play's two sounds (docs/provenance/audio.md, audio-030): as the 16.402.20 battle runs a play,
+# the battle graphics' play handler plays the played spell row's `CastSound`, an FMOD event named by
+# its path, and the logic then spawns the row's `Effect` at the placed point. Baked as
+# `SPELL.<column>` under the spell row's name, and a `play` line names the row each card's form
+# resolves to.
+SPELL_KIND = "SPELL"
+SPELL_CAST = "CastSound"
+SPELL_EFFECT = "Effect"
+# The card tables, in the package's `csv_logic/`, and the TOML row kind that overrides each one's rows.
+SPELL_TABLES = (
+    ("spells_characters", "SPELL_CHARACTER"),
+    ("spells_buildings", "SPELL_BUILDING"),
+    ("spells_other", "SPELL_OTHER"),
+    ("spells_evolved", "SPELL_EVOLVED"),
+    ("spells_hero_form", "SPELL_HERO"),
+)
+# The tables a card in the hand comes from; the evolved and hero tables hold its forms.
+HAND_TABLES = ("spells_characters", "spells_buildings", "spells_other")
+SPELL_COLUMNS = (SPELL_CAST, SPELL_EFFECT, "Mirror", "CardForm")
+BARE_HEADER = re.compile(r'^\s*\["?([^\]."]+)"?\]\s*$')
+EVOLVED_SPELLS = re.compile(r"^\s*EvolvedSpells\s*=\s*\[([^\]]*)\]\s*$")
 # The tables the bake reads, inside the package's asset folder.
 TABLES = (
     "legacy_vfx/effects.json",
@@ -824,9 +845,12 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
             read_rows(unpack(apk.read(name)).decode("utf-8"), rows)
     unread = overlays(rows)
 
+    spells = read_spells(apk, read_asset)
+
     sounds = Sounds(read_asset)
     keys, moments, row_lines, gaps = walk_rows(rows, effects, read_asset)
     gaps.extend(("row", name, "an EXT row whose Base %s is in no row file read" % base) for name, base in unread)
+    moments.extend(walk_plays(spells, effects, keys, gaps))
     global_lines = walk_globals(globals_table, music, sound_rows, keys)
 
     plans = OrderedDict()
@@ -873,7 +897,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
                 )
     shutil.rmtree(bank_dir, ignore_errors=True)
 
-    moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t", "pathfindvisible\t", "hit\t")) or m.split("\t")[5] in plans]
+    moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t", "pathfindvisible\t", "hit\t", "play\t")) or m.split("\t")[5] in plans]
     for m in moments:
         fields = m.split("\t")
         if fields[0] == "moment" and fields[5] not in plans:
@@ -1118,6 +1142,117 @@ def clips_of(rows, kind, name, read_asset, clip_files, gaps):
     if clip and "action_frame1" in clip["labels"]:
         run = "%d,%d,%d,%d" % (clip["frames"], clip["labels"]["action_frame1"], clip["labels"].get("action_frame2", -1), clip["fps"])
     return attack, run
+
+
+def read_spells(apk, read_asset):
+    """The card tables' rows: `{name: (table, {column: value})}`, as crforge's decoded tables merge them.
+
+    Each `csv_logic/spells_*.csv` row is read first; then a TOML row of the table's kind, or one
+    under a bare `[name]` header in the table's own `csv_logic/spells_*.toml`, replaces the columns
+    it sets, its `EvolvedSpells` list among them (`Mirror_EV1` takes its TOML `Effect` and
+    `CastSound`, `Knight` its hero form, `Mirror` its evolution). A boolean is 1 or 0,
+    `EvolvedSpells` a list.
+    """
+    spells = OrderedDict()
+    kinds = {}
+    for table, kind in SPELL_TABLES:
+        kinds[kind] = table
+        header, *body = list(csv.reader(io.StringIO(unpack(read_asset("csv_logic/%s.csv" % table)).decode("utf-8"))))
+        for cells in body[1:]:
+            row = dict(zip(header, cells))
+            name = row.get("Name")
+            if not name or name in spells:
+                continue
+            columns = {c: row.get(c, "") for c in SPELL_COLUMNS}
+            columns["Mirror"] = 1 if columns["Mirror"].upper() == "TRUE" else 0
+            evolved = row.get("EvolvedSpells", "")
+            columns["EvolvedSpells"] = [e.strip() for e in evolved.split(",") if e.strip()]
+            spells[name] = (table, columns)
+    for name in sorted(apk.namelist()):
+        if not (name.startswith("assets/csv_logic/") and name.endswith(".toml")):
+            continue
+        own = os.path.basename(name)[: -len(".toml")]
+        own = own if own in kinds.values() else None
+        current = None
+        for line in unpack(apk.read(name)).decode("utf-8").splitlines():
+            if line.lstrip().startswith("["):
+                current = None
+                match = ROW_HEADER.match(line)
+                if match and match.group(1) in kinds:
+                    table, row = kinds[match.group(1)], match.group(2)
+                elif own and BARE_HEADER.match(line):
+                    table, row = own, BARE_HEADER.match(line).group(1)
+                else:
+                    continue
+                blank = {c: "" for c in SPELL_COLUMNS}
+                blank.update({"Mirror": 0, "EvolvedSpells": []})
+                current = spells.setdefault(row, (table, blank))[1]
+                continue
+            if current is None:
+                continue
+            match = EVOLVED_SPELLS.match(line)
+            if match:
+                current["EvolvedSpells"] = re.findall(r'"([^"]*)"', match.group(1))
+                continue
+            match = SCALAR.match(line)
+            if match and match.group(1) in SPELL_COLUMNS:
+                value = match.group(3) if match.group(3) is not None else match.group(2)
+                if value in ("true", "false"):
+                    value = 1 if value == "true" else 0
+                current[match.group(1)] = value
+    return spells
+
+
+def play_row(spells, card, form):
+    """The spell row a card's play puts down in a form, as 16.402.20 resolves it, or None.
+
+    The resolver [`FUN_00f7dbd8`, the spell row's virtual `+0x1f0`] takes the card's own row for
+    the basic form, and for another form the first of its `EvolvedSpells` of that form, or the card's
+    row when none is. A hero row names `CardForm = HeroForm`; an evolution row names none.
+    """
+    if card not in spells:
+        return None
+    if form == "BASIC":
+        return card
+    for name in spells[card][1]["EvolvedSpells"]:
+        if name in spells and (spells[name][1]["CardForm"] == "HeroForm") == (form == "HERO"):
+            return name
+    return card
+
+
+def walk_plays(spells, effects, keys, gaps):
+    """`play` lines naming the spell row each hand card's form puts down, and those rows' moments.
+
+    A Mirror's play is left silent with a gap: the API tells the Mirror, not the card it repeats,
+    and the client's resolver plays the repeated card's row (docs/parity/audio.md, audio-spell-cast).
+    """
+    moments = []
+    played = set()
+    for card, (table, columns) in spells.items():
+        if table not in HAND_TABLES:
+            continue
+        for form in ("BASIC", "EVOLVED", "HERO"):
+            name = play_row(spells, card, form)
+            if form != "BASIC" and name == card:
+                continue
+            if columns["Mirror"] or spells[name][1]["Mirror"]:
+                gaps.append(("play", "%s %s" % (card, form), "a Mirror repeats a card the API does not tell"))
+                continue
+            moments.append("play\t%s\t%s\t%s" % (card, form, name))
+            played.add(name)
+    for name in sorted(played):
+        columns = spells[name][1]
+        cast = columns[SPELL_CAST]
+        if cast:
+            key = event_key(cast)
+            keys.add(key)
+            for side in (0, 1):
+                moments.append("moment\t%s\t%s.%s\t%d\t0\t%s\t0" % (name, SPELL_KIND, SPELL_CAST, side, key))
+        effect = columns[SPELL_EFFECT]
+        if effect:
+            found = moment_effects(effects, name, SPELL_KIND + "." + SPELL_EFFECT, effect, gaps)
+            add_moments(effects, name, found, keys, moments, gaps)
+    return moments
 
 
 def walk_globals(globals_table, music, sound_rows, keys):
