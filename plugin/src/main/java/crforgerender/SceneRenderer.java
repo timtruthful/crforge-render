@@ -135,10 +135,12 @@ final class SceneRenderer implements AutoCloseable {
     if (scene.location() == null) {
       ground(camera.arenaWidth(), camera.arenaHeight());
     }
-    // Game units a HUD clip unit, across and along: a bar shows at the HUD's scale, whatever the camera.
+    // Game units a HUD clip unit, across and along: a bar and a deploy timer show at the HUD's
+    // scale, whatever the camera.
+    float stagePixels = HudPainter.pixelsPerUnit(viewWidth, viewHeight);
     float[] perClipUnit = {
-      2 * camera.halfWidth() / HudPainter.STAGE_WIDTH,
-      2 * camera.halfLength() * viewWidth / (HudPainter.STAGE_WIDTH * viewHeight)
+      2 * camera.halfWidth() * stagePixels / viewWidth,
+      2 * camera.halfLength() * stagePixels / viewHeight
     };
     Gdx.gl.glEnable(GL20.GL_BLEND);
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);

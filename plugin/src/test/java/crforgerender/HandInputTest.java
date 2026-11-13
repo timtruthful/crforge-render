@@ -143,10 +143,11 @@ class HandInputTest {
   @Test
   @DisplayName("a cell of the hand's box maps to the view's pixels, rows counted from the bottom")
   void cellPixels() {
-    // A marker placed at (320, 1100) on a 640-wide stage, unscaled; the view is 720 by 1280.
+    // A marker placed at (320, 1100) on the stage, unscaled; the view is 720 by 1280, at the client's
+    // 1.77 * 720 / 1024 pixels a stage unit.
     float[] m = {1, 0, 0, 1, 320, 1100};
     float[] pixels = HudPainter.cellPixels(m, -100, -40, 0, 40, 720, 1280);
-    float perUnit = 720 / 640f;
+    float perUnit = 1.77f * 720 / 1024;
     assertThat(pixels[0]).isCloseTo(220 * perUnit, within(0.01f));
     assertThat(pixels[2]).isCloseTo(320 * perUnit, within(0.01f));
     assertThat(pixels[1]).isCloseTo(1280 - 1140 * perUnit, within(0.01f));

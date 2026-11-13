@@ -417,9 +417,34 @@ class HudTest {
     assertThat((SceneRenderer.towerBarY(princess, 0, -12, along) - 25500) * ART_ALONG).isCloseTo(77f, within(0.01f));
     // In the replay window at 9:16, the far bar's place is 250 - (y - 32000) art units below the top,
     // a share of the view's 1200; Replay_HUD_enermy_topMiddle reaches 151 stage units down from the
-    // top (sc/ui.sc, 16.635.3), a share of the stage's height at the chosen width of 640.
+    // top (sc/ui.sc, 16.635.3), a share of the stage's height by the client's rule.
     float fromTop = (250 - (y - 32000) * ART_ALONG) / 1200;
-    float panel = 151.01f / (HudPainter.STAGE_WIDTH * 1280f / 720);
+    float panel = 151.01f * HudPainter.pixelsPerUnit(720, 1280) / 1280;
     assertThat(fromTop).isGreaterThan(panel);
+  }
+  /** The stage takes the client's size: 1024 units high, or 1024 / 1.77 wide on a taller view. */
+  @Test
+  void stageSize() {
+    // At 9:16 the view is taller than 1.77, so its width holds 1024 / 1.77 units.
+    assertThat(HudPainter.pixelsPerUnit(720, 1280)).isCloseTo(1.77f * 720 / 1024, within(1e-5f));
+    assertThat(HudPainter.stageWidth(720, 1280)).isEqualTo(578f);
+    assertThat(HudPainter.stageHeight(720, 1280)).isEqualTo(1028f);
+    // The replay layout's reach of 289 from the centre fits the narrowest stage.
+    assertThat(HudPainter.stageWidth(720, 1600) / 2).isGreaterThanOrEqualTo(289f);
+    // A view at 3:4 is 1024 units high.
+    assertThat(HudPainter.pixelsPerUnit(1536, 2048)).isCloseTo(2f, within(1e-5f));
+    assertThat(HudPainter.stageWidth(1536, 2048)).isEqualTo(768f);
+    assertThat(HudPainter.stageHeight(1536, 2048)).isEqualTo(1024f);
+    // The scale goes with the view's size alone, not its pixels' count.
+    assertThat(HudPainter.stageHeight(1080, 1920)).isEqualTo(HudPainter.stageHeight(720, 1280));
+  }
+
+  /** A HUD clip, the deploy timer, is 1200 over the stage's height of an art unit on the arena. */
+  @Test
+  void timerAgainstArt() {
+    // The replay framing shows 1200 art units down the view; the timer is a HUD child at scale 1.
+    float artPixels = 1280f / 1200;
+    float timerPixels = HudPainter.pixelsPerUnit(720, 1280);
+    assertThat(timerPixels / artPixels).isCloseTo(1.1667f, within(0.001f));
   }
 }
