@@ -53,7 +53,7 @@ final class LiveOut {
       }
       Sound sound =
           sounds.computeIfAbsent(
-              part.file(), file -> Gdx.audio.newSound(Gdx.files.classpath(AudioManifest.ROOT + file)));
+              part.file(), file -> Gdx.audio.newSound(OwnResource.of(AudioManifest.ROOT + file)));
       sound.play(volume(part), (float) StrictMath.pow(2, part.semitones() / 12), 0);
     }
   }
@@ -66,7 +66,7 @@ final class LiveOut {
     musicEvent = cue.event();
     if (cue.kind() == Cue.Kind.MUSIC && !cue.parts().isEmpty()) {
       Cue.Placed part = cue.parts().get(0);
-      music = Gdx.audio.newMusic(Gdx.files.classpath(AudioManifest.ROOT + part.file()));
+      music = Gdx.audio.newMusic(OwnResource.of(AudioManifest.ROOT + part.file()));
       music.setLooping(cue.loops());
       music.setVolume(volume(part));
       music.play();

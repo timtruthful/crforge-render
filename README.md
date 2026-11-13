@@ -57,9 +57,39 @@ run.bat, run.ps1     the same on Windows
 assets-src/          local-only, git-ignored game assets
 ```
 
+## Run with a downloaded plugin
+
+Bring your own crforge, bring your own plugin: the renderer comes as one file, `crforge-render-plugin-<version>.jar`, attached to a [release of this repository](https://github.com/timtruthful/crforge-render/releases). It holds the plugin's code and everything it loads: the baked art, effects, 3D actors and sound (about 1.3 GB). crforge loads it at launch with `--plugin <jar>`. Nothing else from this repository is needed: no clone of it, no git-lfs, no Python, no sound decoder and no game package. crforge builds its own game tables.
+
+It needs a crforge that loads plugins from a file: the fork, [timtruthful/crforge](https://github.com/timtruthful/crforge), at `686bc1d2` or later. crforge checks the jar before loading anything of it: the jar declares, in its manifest, the presentation API version it was built against (`Crforge-Presentation-Api`, also in the release notes), and crforge runs it only if that is its own major version and its own minor version or an older one. Otherwise the launch stops and says why and which side to update (the fork's README, "Drawing with a downloaded plugin"). The plugin's art and sound are for one data version, the release notes name it (`Crforge-Render-Data-Version` in the manifest); crforge builds the data version its own lock names, and nothing checks the two agree yet (`plugin-file` in [`docs/parity/README.md`](docs/parity/README.md)).
+
+This repository is private, so the download needs a GitHub account with access to it, signed in, or `gh release download --repo timtruthful/crforge-render --pattern "*.jar*"`.
+
+### On Windows, from a plain clone
+
+No WSL. You need Git for Windows and a Java 21 JDK, for example `winget install Microsoft.OpenJDK.21`, with `JAVA_HOME` set to it.
+
+1. Download `crforge-render-plugin-<version>.jar` and its `.sha256` from the release into a folder whose path has no spaces, such as `C:\crforge-plugins`. To check the download, in Command Prompt: `certutil -hashfile C:\crforge-plugins\crforge-render-plugin-<version>.jar SHA256`, which prints the hash in the `.sha256` file.
+2. Clone crforge and launch it with the plugin, in Command Prompt:
+
+```bat
+cd C:\
+git clone https://github.com/timtruthful/crforge.git
+cd crforge
+gradlew.bat :desktop:run -Pcrforge.assetSource=cdn --args="--plugin C:\crforge-plugins\crforge-render-plugin-<version>.jar --replay C:\crforge\examples\replays\ladder.json"
+```
+
+In PowerShell, run it as `.\gradlew.bat` and quote the property, which PowerShell would otherwise split at its dot: `"-Pcrforge.assetSource=cdn"`.
+
+The first run downloads Gradle and the game's files (`cdn` is crforge's opt-in to fetch them from the game's asset CDN) and builds the game tables in `%USERPROFILE%\.crforge`, which takes a while; later runs start at once. The replay viewer opens on crforge's example replay, drawn by the plugin, with its sound on Windows' own audio device through OpenAL, as the viewer plays it from a clone (from the released file it has not been heard yet: `plugin-file`). Closing the window ends the run.
+
+On Linux or WSL the same works from a clone of the fork: `./gradlew :desktop:run -Pcrforge.assetSource=cdn --args="--plugin <jar> --replay examples/replays/ladder.json"`.
+
+How the file is built and released: [`docs/release.md`](docs/release.md). What was run to check it, and what has not been: `plugin-file` in [`docs/parity/README.md`](docs/parity/README.md).
+
 ## Build and run
 
-To watch the current build in a window, one command from the root of this checkout:
+To develop the renderer, or watch a build of it that is not released, run it from a clone of this repository. One command from the root of this checkout:
 
 ```
 ./run.sh
@@ -87,7 +117,7 @@ git clone https://github.com/timtruthful/crforge-render.git
 git clone https://github.com/timtruthful/crforge.git crforge-fork
 ```
 
-A later single-file plugin that any compatible crforge loads is tracked in [issue #68](https://github.com/timtruthful/crforge-render/issues/68).
+Without a clone of this repository, the released plugin file runs in a clone of the fork alone: "Run with a downloaded plugin" above.
 
 ```
 ./gradlew :plugin:test :audio:test     # no game data or display needed
@@ -104,6 +134,7 @@ A later single-file plugin that any compatible crforge loads is tracked in [issu
 ./gradlew :plugin:bake :plugin:bake3d :audio:bake           # regenerate the committed art and sound; see below
 ./gradlew :harness:renderStills -Pcrforge.trace=<replay> -Pcrforge.ticks=<a,b,...> -Pcrforge.renderOut=<dir>  # chosen ticks of a replay, to PNG
 ./gradlew :harness:runWindow           # crforge's replay viewer, drawn by the plugin
+./gradlew :plugin:pluginJar            # the downloadable plugin file, to plugin/build/release (docs/release.md)
 python3 -I tools/render/make_artifacts.py <dir> <artifacts dir>
 python3 -I tools/render/make_arena_artifacts.py <dir> <artifacts dir>   # towers against the battle
 python3 -I tools/render/make_roster_artifacts.py ...        # see its usage line

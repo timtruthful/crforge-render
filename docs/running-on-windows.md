@@ -4,6 +4,8 @@ The launcher opens a real window: crforge's replay viewer, drawn by the plugin, 
 
 There are two ways: natively on Windows with `run.bat`, or in WSL with `./run.sh`.
 
+This page is for a clone of this repository. To run the released plugin file in a clone of crforge alone, with nothing from this repository, see the README, "Run with a downloaded plugin".
+
 ## Native Windows: run.bat
 
 Needs Git for Windows (it includes git-lfs) and a Java 17 or later for Gradle to start on; Gradle finds a JDK 21 on the machine for the build itself, or downloads one into `%USERPROFILE%\.gradle\jdks` the first time (toolchain auto-provisioning through the foojay resolver, in `settings.gradle.kts` here and in the fork). With no Java at all: `winget install Microsoft.OpenJDK.21`.

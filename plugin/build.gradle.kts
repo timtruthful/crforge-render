@@ -1,3 +1,6 @@
+import java.net.URLClassLoader
+import java.security.MessageDigest
+
 plugins {
     `java-library`
 }
@@ -199,4 +202,65 @@ tasks.register<Exec>("bake3d") {
 // A build without the bake packs what is committed; one that asks for it packs the fresh output.
 tasks.jar {
     mustRunAfter("bake", "bakeHud", "bake3d", bakeEffects)
+}
+
+// The renderer as one downloadable file (README, "Run with a downloaded plugin"; docs/release.md):
+// the plugin's and the sound module's classes, all the committed art, effects, 3D and sound, and
+// in its manifest the presentation API version it was compiled against, which crforge's
+// `--plugin <jar>` holds to its own before loading anything of it. The host provides the API and
+// libGDX, so neither is inside. About 1.3 GB, stored, as the jar's art is.
+val compileClasspath: FileCollection = configurations.compileClasspath.get()
+
+tasks.register<Jar>("pluginJar") {
+    group = "build"
+    description = "Builds the downloadable plugin jar crforge loads with --plugin <jar> (build/release/)."
+    archiveBaseName.set("crforge-render-plugin")
+    destinationDirectory.set(layout.buildDirectory.dir("release"))
+    entryCompression = ZipEntryCompression.STORED
+    isZip64 = true
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    from(sourceSets.main.map { it.output })
+    from(bakedRoot, baked3dRoot, bakedHudRoot, bakedEffectsRoot)
+    // The sound module's jar, its classes and the committed sound, unpacked into this one.
+    val runtimeJars = configurations.runtimeClasspath.get()
+    from(runtimeJars.elements.map { jars -> jars.map { zipTree(it) } }) {
+        exclude("META-INF/MANIFEST.MF")
+    }
+    mustRunAfter("bake", "bakeHud", "bake3d", bakeEffects, ":audio:bake")
+    inputs.files(compileClasspath).withPropertyName("compileClasspath")
+    val api = compileClasspath
+    val data = dataVersion
+    val renderVersion = project.version.toString()
+    doFirst {
+        // Read from the API this build compiles against, so the declaration cannot drift from it.
+        val declared =
+            URLClassLoader(api.files.map { it.toURI().toURL() }.toTypedArray(), null).use { loader ->
+                loader.loadClass("org.crforge.presentation.PresentationApi").getField("VERSION").get(null).toString()
+            }
+        manifest.attributes(
+            mapOf(
+                "Crforge-Presentation-Api" to declared,
+                "Implementation-Title" to "crforge-render",
+                "Implementation-Version" to renderVersion,
+                "Crforge-Render-Data-Version" to data,
+            ),
+        )
+        logger.lifecycle("crforge-render plugin $renderVersion: presentation API $declared, data version $data")
+    }
+    doLast {
+        // A checksum beside it, for the release (docs/release.md).
+        val jar = archiveFile.get().asFile
+        val digest = MessageDigest.getInstance("SHA-256")
+        jar.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 20)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        val hex = digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+        File(jar.path + ".sha256").writeText("$hex  ${jar.name}\n")
+        logger.lifecycle("${jar.path}\n  sha256 $hex")
+    }
 }
