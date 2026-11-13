@@ -138,7 +138,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       if (arena == null) {
         arena = ArtLibrary.Baked.arena();
       }
-      stage = new Stage(arena, library);
+      stage = new Stage(arena, library, TowerSkins.of(battle, arena.skinSets));
     } else {
       stage = null;
     }
