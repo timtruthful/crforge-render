@@ -1200,4 +1200,21 @@ class SceneTest {
     Look cold = new Look(255, 200, 255, 250, 0, 50, 160, 1, 0, 0, 1, 0, 0);
     assertThat(SceneRenderer.lookColor(cold, 0.5f)).containsExactly(255, 200, 255, 125, 0, 50, 160);
   }
+
+  @Test
+  @DisplayName("a deploy ghost's unit stands in its side's idle art at its creation point, at the ghost's alpha")
+  void ghost() {
+    Scene.Units units = units();
+    Scene.Sprite blue = units.ghost("Archer", 0, 4500, 6500, 3, 0.75f);
+    assertThat(blue.clip()).isEqualTo("u_idle1_1");
+    assertThat(blue.x()).isEqualTo(4500);
+    assertThat(blue.y()).isEqualTo(6500);
+    assertThat(blue.alpha()).isEqualTo(0.75f);
+    assertThat(blue.id()).isEqualTo(Scene.Units.GHOST_ID);
+    assertThat(units.ghost("Archer", 1, 4500, 25500, 3, 1f).clip()).isEqualTo("u_enemy_idle1_1");
+    // A building's own clip; no ghost for a row with no 2D art of its own, or none at all.
+    assertThat(units.ghost("Hut", 0, 9000, 6000, 3, 1f).clip()).isEqualTo("b");
+    assertThat(units.ghost("Frost", 0, 9000, 6000, 3, 1f)).isNull();
+    assertThat(units.ghost("Nobody", 0, 9000, 6000, 3, 1f)).isNull();
+  }
 }

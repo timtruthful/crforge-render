@@ -77,6 +77,21 @@ UI_EXPORTS = (
     # The deploy timer the client shows where a troop card is played: the viewer's and the other side's.
     "troopDeployTimer_player",
     "troopDeployTimer_enemy",
+    # The deploy-area overlay's base and border pieces, which the client lays on each tile a side may
+    # not deploy on (docs/findings/hud.md, "The deploy-area overlay").
+    "deployArea_base",
+    "deployArea_side_top",
+    "deployArea_side_right",
+    "deployArea_side_bottom",
+    "deployArea_side_left",
+    "deployArea_corner_rightTop",
+    "deployArea_corner_rightBottom",
+    "deployArea_corner_leftBottom",
+    "deployArea_corner_leftTop",
+    "deployArea_innerCorner_topRight",
+    "deployArea_innerCorner_bottomRight",
+    "deployArea_innerCorner_bottomLeft",
+    "deployArea_innerCorner_topLeft",
 )
 # Children with no value to show or that the client only shows for a button. Their clips are left
 # out, which also keeps the scaling grids under the cheer buttons out of the bake. The elixir bar's

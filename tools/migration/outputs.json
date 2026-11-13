@@ -1141,13 +1141,13 @@
    "tree": "d7b1203477d6e0b5d0e9eb814fcede133bbb1172f0771c47131e9679a90a563b"
   },
   "hud": {
-   "code": "f0b0d261a2ab93c9e0a5028261749df0fd031a7b0b882e3929c7f4268be3a25f",
+   "code": "c91ff64313f07161b0fd946e1a55b86c2dff016b788b851e4a4490697855de13",
    "files": {
-    "hud-manifest.json": "0aa085433783464073b4811b7ce7963b54e003448b47b686d73e327df4514dd1",
+    "hud-manifest.json": "0a74f7a1d5630e70a192082325ec978a7a3a428d7ff8415b90e35f3509aea5dc",
     "hud.json": "46da5c5cc0ace7ac9004eddbb987b1ff568cf3a35efa3ca38790c114df261257",
     "sc/hud_font_backbeat.png": "bb261882536b4658fb72c57c75dc25445dd1d37575b223d4513124e6a213f6c9",
     "sc/hud_font_magic.png": "c3fd63fa708599c0f0563b6d5a23ffd3470519da731362a1c851e55513e36c60",
-    "sc/hud_ui.json": "128002f7bbede85cccb4458c9c88b12e9cce354d5ab73761d3ec96851db7d6d4",
+    "sc/hud_ui.json": "90f9df37017befc9a5ac7da32d832b23f241cef57cd74b23bfded17e597af5dd",
     "sc/hud_ui_0.png": "963def90aee25c277916ac6c02ccd359806eb311695aaf00c503a966ec6f9041",
     "sc/hud_ui_1.png": "e42c643f64a1ab5f0a6202f822ba7ebaa3a48481f4818786332bef5fc85e1018",
     "sc/hud_ui_2.png": "fcdaf672bda52987d4a9240e17691853d0cae90e39b561fe517bda98edae57c1",
@@ -1202,7 +1202,7 @@
     "sc/hud_ui_spells_0.png": "063d8d2960a516a25563932cd3ee69a7ee460dd2433100d007df7da1567c0ea9",
     "sc/hud_ui_spells_1.png": "4fd71803761703abe7bedceb1ce87a94db4687ca97d5babf39440d79a0084918"
    },
-   "tree": "866f8873eb9d941fff17255d0d0443d815635f72bd7fe72f4901cec49acdddf1"
+   "tree": "29cd09011f6952e295c4cc3911df7b6500802dc14de044576d1adc4fa9b174d5"
   },
   "roster": {
    "code": "7050695bc48801f7209941c5adc76059fc8df8faff08e88c5aeb9156992cca45",

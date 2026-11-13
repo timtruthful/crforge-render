@@ -107,7 +107,7 @@ It opens crforge's replay viewer (`:harness:runWindow`), drawn by the plugin, on
 
 The rest of this section is the individual steps.
 
-Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `a8877a5f` or later, at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
+Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `31173539` or later, at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
 
 crforge is a separate checkout by design (bring your own crforge, bring your own plugin). Clone both side by side, with git-lfs installed, so the fork is at `../crforge-fork`:
 

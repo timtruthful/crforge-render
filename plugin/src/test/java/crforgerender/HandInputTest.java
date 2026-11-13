@@ -31,6 +31,9 @@ class HandInputTest {
 
   private static final ArenaProjection PROJECTION = ArenaCamera.of(REPLAY, 18000, 32000, 720, 1280, 0).projection();
 
+  /** The drag's start in the view's pixels: 15 stage units on a 720-wide view. */
+  private static final float START = HandInput.DRAG_START * 720 / HudPainter.STAGE_WIDTH;
+
   /** A pixel in the arena's middle, away from the hand. */
   private static final float ARENA_X = 360;
 
@@ -74,11 +77,125 @@ class HandInputTest {
     // A position on the arena, drawn where the projection puts it.
     float x = 4250;
     float y = 12750;
-    CardCommand release =
-        input.command(CELLS, projection, 0, 3, projection.pixelX(x), projection.pixelY(y), true);
+    float pixelX = projection.pixelX(x);
+    float pixelY = projection.pixelY(y);
+    // The pointer, held, leaves the card and crosses onto the arena, where the card fades out and
+    // its ghost shows.
+    input.pointerMoved(pixelX, pixelY, true, START);
+    input.faded(0);
+    CardCommand release = input.command(CELLS, projection, 0, 3, pixelX, pixelY, true);
     assertThat(release).isInstanceOf(CardCommand.Play.class);
     assertThat(((CardCommand.Play) release).x()).isCloseTo(x, within(1f));
     assertThat(((CardCommand.Play) release).y()).isCloseTo(y, within(1f));
+  }
+
+  @Test
+  @DisplayName("a drag released on the arena before the card has faded out plays nothing, as the client's")
+  void releaseBeforeGhost() {
+    HandInput input = new HandInput();
+    input.command(CELLS, PROJECTION, NONE, NONE, 150, 100, false);
+    input.pointerMoved(ARENA_X, ARENA_Y, true, START);
+    input.faded(0.3f);
+    assertThat(input.drag().ghost()).isFalse();
+    assertThat(input.command(CELLS, PROJECTION, 0, 0, ARENA_X, ARENA_Y, true)).isNull();
+    assertThat(input.drag()).isNull();
+  }
+
+  @Test
+  @DisplayName("a drag starts once the held pointer is more than 15 stage units from the press, keeping the card's offset")
+  void dragStarts() {
+    HandInput input = new HandInput();
+    input.command(CELLS, PROJECTION, NONE, NONE, 150, 100, false);
+    input.pointerMoved(150 + START, 100, true, START);
+    assertThat(input.drag()).isNull();
+    input.pointerMoved(150, 100 + START + 1, true, START);
+    HandInput.Drag drag = input.drag();
+    assertThat(drag).isNotNull();
+    assertThat(drag.cell().slot()).isZero();
+    // The cell's centre is (165, 100): the offset is the centre less the pointer where it started.
+    assertThat(drag.offsetX()).isCloseTo(15, within(0.01f));
+    assertThat(drag.offsetY()).isCloseTo(-START - 1, within(0.01f));
+    input.pointerMoved(300, 600, true, START);
+    assertThat(input.drag().x()).isEqualTo(300);
+    assertThat(input.drag().offsetX()).isCloseTo(15, within(0.01f));
+    // Once faded out its ghost shows, and stays shown though the card comes back.
+    input.faded(0);
+    input.faded(0.5f);
+    assertThat(input.drag().ghost()).isTrue();
+    // A move with the button up ends it.
+    input.pointerMoved(300, 600, false, START);
+    assertThat(input.drag()).isNull();
+  }
+
+  @Test
+  @DisplayName("no drag starts from a press off the hand, or with no press")
+  void noDragOffHand() {
+    HandInput input = new HandInput();
+    input.pointerMoved(ARENA_X, ARENA_Y, true, START);
+    assertThat(input.drag()).isNull();
+    input.command(CELLS, PROJECTION, 0, 0, ARENA_X, ARENA_Y, false);
+    input.pointerMoved(ARENA_X, ARENA_Y + 200, true, START);
+    assertThat(input.drag()).isNull();
+  }
+
+  @Test
+  @DisplayName("the card's fade is 1 short of its place, 1 - (d / range)^4 past it, and 0 at the line")
+  void fade() {
+    // A bottom hand at 100, the line at 300: towards greater values.
+    assertThat(HandInput.fade(100, 300, 90, 1)).isEqualTo(1);
+    assertThat(HandInput.fade(100, 300, 100, 1)).isEqualTo(1);
+    assertThat(HandInput.fade(100, 300, 200, 1)).isCloseTo(1 - 0.0625f, within(1e-6f));
+    assertThat(HandInput.fade(100, 300, 300, 1)).isZero();
+    assertThat(HandInput.fade(100, 300, 500, 1)).isZero();
+    // A top hand at 900, the line at 700: towards smaller values.
+    assertThat(HandInput.fade(900, 700, 800, -1)).isCloseTo(1 - 0.0625f, within(1e-6f));
+    // A line behind the place gives a range of 1: the card hides one unit past its place.
+    assertThat(HandInput.fade(100, 50, 100.5f, 1)).isCloseTo(1 - 0.0625f, within(1e-6f));
+    assertThat(HandInput.fade(100, 50, 101, 1)).isZero();
+    // The ghost's alpha is 1 less the fade, the hidden card's taken as 0.01.
+    assertThat(HandInput.ghostAlpha(0)).isCloseTo(0.99f, within(1e-6f));
+    assertThat(HandInput.ghostAlpha(0.25f)).isCloseTo(0.75f, within(1e-6f));
+  }
+
+  @ParameterizedTest(name = "side {0} at the bottom")
+  @ValueSource(ints = {0, 1})
+  @DisplayName("a dragged card fades towards the arena's edge on its hand's side")
+  void dragFade(int bottomSide) {
+    ArenaProjection projection = ArenaCamera.of(null, 18000, 32000, 720, 1280, bottomSide).projection();
+    float lower = Math.min(projection.pixelY(0), projection.pixelY(32000));
+    float upper = Math.max(projection.pixelY(0), projection.pixelY(32000));
+    // A bottom hand's card 200 pixels under the lower edge: half way there, (1/2)^4 is gone.
+    HandInput.Cell bottom = new HandInput.Cell(0, 0, 100, lower - 260, 230, lower - 140);
+    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(bottom, 160, lower - 250, 0, 0, false), projection, 32000, 720))
+        .isEqualTo(1);
+    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(bottom, 160, lower - 100, 0, 0, false), projection, 32000, 720))
+        .isCloseTo(1 - 0.0625f, within(1e-4f));
+    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(bottom, 160, lower, 0, 0, false), projection, 32000, 720))
+        .isZero();
+    // A top hand's card 200 pixels over the upper edge fades downwards.
+    HandInput.Cell top = new HandInput.Cell(1, 0, 100, upper + 140, 230, upper + 260);
+    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(top, 160, upper + 100, 0, 0, false), projection, 32000, 720))
+        .isCloseTo(1 - 0.0625f, within(1e-4f));
+    assertThat(CrForgeRenderPlugin.dragFade(new HandInput.Drag(top, 160, upper - 10, 0, 0, false), projection, 32000, 720))
+        .isZero();
+  }
+
+  @Test
+  @DisplayName("a dragged card is drawn at the pointer plus its offset times its fade, scaled by the fade about its centre")
+  void dragMatrix() {
+    // A marker at (320, 1100) on a 640-wide stage, unscaled; a 640 by 1280 view, so a pixel is a unit.
+    float[] m = {1, 0, 0, 1, 320, 1100};
+    HandInput.Drag drag = new HandInput.Drag(CELLS.get(0), 200, 600, 10, -20, false);
+    float[] placed = HudPainter.dragMatrix(m, -50, 0, drag, 0.5f, 640, 1280);
+    // The card's centre lands on the pointer plus half the offset: (205, 1280 - 590).
+    float centreX = placed[0] * -50 + placed[2] * 0 + placed[4];
+    float centreY = placed[1] * -50 + placed[3] * 0 + placed[5];
+    assertThat(centreX).isCloseTo(205, within(0.01f));
+    assertThat(centreY).isCloseTo(690, within(0.01f));
+    assertThat(placed[0]).isEqualTo(0.5f);
+    assertThat(placed[3]).isEqualTo(0.5f);
+    // A point 40 units right of the centre is 20 right of it drawn.
+    assertThat(placed[0] * -10 + placed[4]).isCloseTo(225, within(0.01f));
   }
 
   @Test
@@ -97,6 +214,8 @@ class HandInputTest {
         .isEqualTo(new CardCommand.Select(0, 2));
     assertThat(input.command(CELLS, PROJECTION, 0, 2, 410, 90, true)).isNull();
     input.command(CELLS, PROJECTION, 0, 2, 400, 100, false);
+    input.pointerMoved(ARENA_X, ARENA_Y, true, START);
+    input.faded(0);
     assertThat(input.command(CELLS, PROJECTION, 0, 2, ARENA_X, ARENA_Y, true))
         .isInstanceOf(CardCommand.Play.class);
   }
@@ -126,6 +245,8 @@ class HandInputTest {
     HandInput input = new HandInput();
     assertThat(input.command(CELLS, null, 0, 0, ARENA_X, ARENA_Y, false)).isNull();
     input.command(CELLS, null, NONE, NONE, 150, 100, false);
+    input.pointerMoved(ARENA_X, ARENA_Y, true, START);
+    input.faded(0);
     assertThat(input.command(CELLS, null, 0, 0, ARENA_X, ARENA_Y, true)).isNull();
   }
 

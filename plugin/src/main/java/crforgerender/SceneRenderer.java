@@ -120,6 +120,28 @@ final class SceneRenderer implements AutoCloseable {
    * @param selectedSlot its hand slot, or {@link PresentContext#NO_SELECTION}
    */
   void paint(Scene scene, Hud hud, ArenaCamera camera, int selectedSide, int selectedSlot) {
+    paint(scene, hud, camera, selectedSide, selectedSlot, Playing.NONE);
+  }
+
+  /**
+   * What playing from the hand adds to a paint (docs/parity/README.md, hand-input).
+   *
+   * @param overlay the deploy-area overlay, or null for none
+   * @param ghosts the deploy ghost's units, in the arena
+   * @param drag the drag from the hand, or null for none
+   * @param fade the dragged card's fade, 0 when hidden
+   */
+  record Playing(DeployOverlay overlay, List<Scene.Sprite> ghosts, HandInput.Drag drag, float fade) {
+
+    static final Playing NONE = new Playing(null, List.of(), null, 1);
+
+    Playing {
+      ghosts = List.copyOf(ghosts);
+    }
+  }
+
+  /** As the other, with what playing from the hand draws: the deploy-area overlay, the ghost and the drag. */
+  void paint(Scene scene, Hud hud, ArenaCamera camera, int selectedSide, int selectedSlot, Playing playing) {
     float left = camera.left();
     float right = camera.right();
     float near = camera.near();
@@ -198,12 +220,61 @@ final class SceneRenderer implements AutoCloseable {
     if (drawing) {
       batch.flush();
     }
+    // Over the battle and under the HUD: where the client layers them in its arena was not read.
+    overlay(playing.overlay(), scene);
+    if (!playing.ghosts().isEmpty()) {
+      batch.begin(projection);
+      for (Scene.Sprite ghost : playing.ghosts()) {
+        sprite(ghost, scene, perClipUnit);
+      }
+      batch.flush();
+    }
     drawnHud = hud != null;
     if (hud != null) {
-      hudPainter.paint(hud, viewWidth, viewHeight, selectedSide, selectedSlot);
+      hudPainter.paint(hud, viewWidth, viewHeight, selectedSide, selectedSlot, playing.drag(), playing.fade());
     }
     Gdx.gl.glDisable(GL20.GL_BLEND);
     release();
+  }
+
+  /**
+   * The deploy-area overlay, by the client's rule (docs/findings/hud.md, "The deploy-area overlay"):
+   * on each tile drawn, the base piece, scaled while the tile opens, and the border pieces its
+   * neighbours call for, each at the tile's centre in the arena's layer (15 art units for every 500
+   * game units across, 12 along), at the overlay's alpha.
+   */
+  private void overlay(DeployOverlay overlay, Scene scene) {
+    if (overlay == null || overlay.alpha() <= 0 || overlay.side() < 0) {
+      return;
+    }
+    ScArt art = library.art(HudPainter.UI);
+    int step = scene.bottomSide() == 0 ? 1 : -1;
+    // A clip's x runs across the screen and its y down it, whichever way the arena is turned.
+    float across = step / ArenaCamera.ART_PER_UNIT_X;
+    float down = -step / ArenaCamera.ART_PER_UNIT_Y;
+    int[] color = {255, 255, 255, Math.round(255 * overlay.alpha()), 0, 0, 0};
+    Integer base = art.exports.get(DeployOverlay.BASE);
+    batch.begin(projection);
+    for (int row = 0; row < overlay.height(); row++) {
+      for (int column = 0; column < overlay.width(); column++) {
+        if (!overlay.drawn(column, row)) {
+          continue;
+        }
+        float x = column * TILE + TILE / 2f;
+        float y = row * TILE + TILE / 2f;
+        float scale = overlay.baseScale(column, row);
+        if (base != null && scale > 0) {
+          clip(art, base, 0, 0, new float[] {across * scale, 0, 0, down * scale, x, y}, color, 0, false, 0);
+        }
+        for (DeployOverlay.Piece piece : overlay.pieces(column, row, step, step)) {
+          Integer id = art.exports.get(piece.export);
+          if (id != null) {
+            clip(art, id, 0, 0, new float[] {across, 0, 0, down, x, y}, color, 0, false, 0);
+          }
+        }
+      }
+    }
+    batch.flush();
   }
 
   /** Where the last paint drew each character's own art. */

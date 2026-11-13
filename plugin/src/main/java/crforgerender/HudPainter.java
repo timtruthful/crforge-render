@@ -76,6 +76,11 @@ final class HudPainter {
   /** The hand cards the last paint drew, in pixels, for the viewer's presses on them. */
   private final List<HandInput.Cell> hand = new ArrayList<>();
 
+  /** The drag being drawn, or null, and its card's fade. */
+  private HandInput.Drag drag;
+
+  private float dragFade = 1;
+
   /** The view's size while a paint runs, from which a cell's pixels follow. */
   private int viewWidth;
 
@@ -128,6 +133,26 @@ final class HudPainter {
    * @param selectedSlot that card's hand slot, or {@link PresentContext#NO_SELECTION}
    */
   void paint(Hud hud, int viewportWidth, int viewportHeight, int selectedSide, int selectedSlot) {
+    paint(hud, viewportWidth, viewportHeight, selectedSide, selectedSlot, null, 1);
+  }
+
+  /**
+   * As the other, with a card dragged from the hand: drawn where the drag has it, at its fade, in
+   * place of its slot's (docs/findings/hud.md, "The drag").
+   *
+   * @param drag the drag, or null for none
+   * @param fade the dragged card's fade ({@link HandInput#fade}): its alpha and scale, 0 when hidden
+   */
+  void paint(
+      Hud hud,
+      int viewportWidth,
+      int viewportHeight,
+      int selectedSide,
+      int selectedSlot,
+      HandInput.Drag drag,
+      float fade) {
+    this.drag = drag;
+    this.dragFade = fade;
     hand.clear();
     viewWidth = viewportWidth;
     viewHeight = viewportHeight;
@@ -469,7 +494,31 @@ final class HudPainter {
   }
 
   /** A card's icon, fitted to a cell of a marker's box, with its cost when it is in the hand. */
-  private void card(CardFrame card, float[] m, float left, float top, float right, float bottom, boolean inHand) {
+  /**
+   * A dragged card's placement on the stage: the marker's, scaled by the fade about the card's centre,
+   * and moved so that centre is at the pointer plus the drag's offset times the fade
+   * (16.402.20, {@code FUN_009e1fb8}).
+   *
+   * @param m the marker's placement on the stage
+   * @param centreX the card's centre in the marker's units
+   * @param centreY the same, down
+   * @param drag the drag, in pixels, rows from the bottom
+   * @param fade the card's fade
+   */
+  static float[] dragMatrix(
+      float[] m, float centreX, float centreY, HandInput.Drag drag, float fade, int viewWidth, int viewHeight) {
+    float perPixel = STAGE_WIDTH / viewWidth;
+    float atX = m[0] * centreX + m[2] * centreY + m[4];
+    float atY = m[1] * centreX + m[3] * centreY + m[5];
+    float toX = (drag.x() + drag.offsetX() * fade) * perPixel;
+    float toY = (viewHeight - (drag.y() + drag.offsetY() * fade)) * perPixel;
+    return new float[] {
+      fade * m[0], fade * m[1], fade * m[2], fade * m[3], toX + fade * (m[4] - atX), toY + fade * (m[5] - atY)
+    };
+  }
+
+  private void card(
+      CardFrame card, float[] m, float left, float top, float right, float bottom, boolean inHand, float alpha) {
     if (card.name().isEmpty()) {
       return;
     }
@@ -489,7 +538,7 @@ final class HudPainter {
     float x = (left + right) / 2 - fit * (bounds[0] + bounds[2]) / 2;
     float y = (top + bottom) / 2 - fit * (bounds[1] + bounds[3]) / 2;
     float[] placed = SceneRenderer.compose(m, new float[] {fit, 0, 0, fit, x, y}, 0);
-    clip(art, id, 0, placed, cardTint(card, inHand), 0, 0, "", new Values() {}, 0);
+    clip(art, id, 0, placed, faded(cardTint(card, inHand), alpha), 0, 0, "", new Values() {}, 0);
     if (inHand) {
       float[] at =
           SceneRenderer.compose(
@@ -501,7 +550,7 @@ final class HudPainter {
       if (badgeId != null) {
         String value = Integer.toString(card.cost());
         clip(
-            ui, badgeId, 0, at, NO_TINT, 0, 0, "",
+            ui, badgeId, 0, at, faded(NO_TINT, alpha), 0, 0, "",
             new Values() {
               @Override
               public String text(String parent, String name) {
@@ -511,6 +560,16 @@ final class HudPainter {
             0);
       }
     }
+  }
+
+  /** A tint at an alpha: its alpha multiplied. */
+  static int[] faded(int[] tint, float alpha) {
+    if (alpha >= 1) {
+      return tint;
+    }
+    int[] faded = tint.clone();
+    faded[3] = Math.round(tint[3] * Math.clamp(alpha, 0, 1));
+    return faded;
   }
 
   /** A card icon's tint: dimmed for a hand card that cannot be played. The next card is never available. */
@@ -761,18 +820,29 @@ final class HudPainter {
       if ("cardArea".equals(name)) {
         List<CardFrame> hand = panel.hand();
         float cell = (float) (field.right() - field.left()) / Math.max(hand.size(), 1);
+        int dragged = drag != null && drag.cell().side() == panel.side() ? drag.cell().slot() : -1;
         for (int i = 0; i < hand.size(); i++) {
           float left = field.left() + i * cell;
           // The cell the viewer presses is the slot's place, raised or not.
           float[] pixels = cellPixels(matrix, left, field.top(), left + cell, field.bottom(), viewWidth, viewHeight);
           HudPainter.this.hand.add(new HandInput.Cell(panel.side(), i, pixels[0], pixels[1], pixels[2], pixels[3]));
           float raise = raise(matrix, towardArena * raised.raise(panel.side(), i, hand.get(i).name(), i == selectedSlot));
-          card(hand.get(i), matrix, left, field.top() + raise, left + cell, field.bottom() + raise, true);
+          if (i != dragged) {
+            card(hand.get(i), matrix, left, field.top() + raise, left + cell, field.bottom() + raise, true, 1);
+          }
+        }
+        if (dragged >= 0 && dragged < hand.size() && dragFade > 0) {
+          // The client puts the dragged card above its siblings, at the pointer plus its offset times
+          // its fade, scaled by its fade about its own centre.
+          float left = field.left() + dragged * cell;
+          float[] placed =
+              dragMatrix(matrix, left + cell / 2, (field.top() + field.bottom()) / 2, drag, dragFade, viewWidth, viewHeight);
+          card(hand.get(dragged), placed, left, field.top(), left + cell, field.bottom(), true, dragFade);
         }
         return true;
       }
       if ("nextCard1".equals(name)) {
-        card(panel.next(), matrix, field.left(), field.top(), field.right(), field.bottom(), false);
+        card(panel.next(), matrix, field.left(), field.top(), field.right(), field.bottom(), false, 1);
         return true;
       }
       return false;

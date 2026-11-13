@@ -13,6 +13,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.ToIntFunction;
+import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
@@ -104,6 +105,12 @@ final class Scene {
         float alpha,
         boolean syncChildren) {
       this(id, side, row, sc, clip, frame, mirrored, x, y, lift, scale, angle, timeMs, alpha, syncChildren, null, null);
+    }
+
+    /** The same sprite at another alpha. */
+    Sprite withAlpha(float with) {
+      return new Sprite(
+          id, side, row, sc, clip, frame, mirrored, x, y, lift, scale, angle, timeMs, with, syncChildren, look, reach);
     }
 
     /** The same sprite with a look. */
@@ -396,6 +403,9 @@ final class Scene {
     }
 
     private static final int RUN_PHASE_TICKS = 20;
+
+    /** A ghost's id: no entity's, so nothing of the battle's state is touched. */
+    static final int GHOST_ID = -2;
 
     private static final String IDLE = "idle1";
 
@@ -853,6 +863,38 @@ final class Scene {
         return null;
       }
       return body(row, unit, entity, tick, entity.x(), entity.y(), null, 1f);
+    }
+
+    /**
+     * A deploy ghost's unit (docs/findings/hud.md, "The deploy ghost"): its body as it stands, as a
+     * unit first seen at its creation point stands, at an alpha; null for a row with no 2D art of its
+     * own. The client makes each of a play's characters for its ghost; their own look (clip, tint,
+     * facing) was not read.
+     *
+     * @param name the unit's row name
+     * @param side the side playing it
+     * @param x its creation point across, in game units
+     * @param y its creation point along
+     * @param tick the tick shown, which runs its idle clip
+     * @param alpha its alpha, 0 to 1
+     */
+    Sprite ghost(String name, int side, float x, float y, int tick, float alpha) {
+      Roster.Row row = roster.row(name);
+      if (row == null || !row.hasOwnArt() || !(row.kind().equals("CHARACTER") || row.kind().equals("BUILDING"))) {
+        return null;
+      }
+      EntityFrame entity =
+          new EntityFrame(
+              GHOST_ID, row.kind().equals("BUILDING") ? EntityKind.BUILDING : EntityKind.TROOP, side, name,
+              Math.round(x), Math.round(y), 0, 1, 1, 0, 0, row.flyingHeight() > 0, false, EntityState.STANDING,
+              false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, EntityFrame.NO_LEVEL,
+              AttackFrame.NONE);
+      int directions = directions(row, side);
+      Unit unit = new Unit(directions, 0, new SplittableRandom(0));
+      unit.facing.start(side == bottomSide ? 0 : directions - 1, 0);
+      unit.state = EntityState.STANDING;
+      Sprite body = body(row, unit, entity, tick, x, y, null, 1f);
+      return body == null ? null : body.withAlpha(body.alpha() * alpha);
     }
 
     /** A projectile's shadow: on the ground under it, at its own size, turned with the art. */
