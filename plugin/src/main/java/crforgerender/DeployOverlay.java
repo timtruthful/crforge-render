@@ -15,8 +15,9 @@ import org.crforge.presentation.DeployArea;
  * tiles). The renderer reads them from the fork's {@link DeployArea} of the side, every tile but
  * those the other side's standing towers keep free, Believed to be the same tiles. A tile that stops
  * being marked, as a tower falls, opens: its base shrinks away over 0.24 s, later the further its
- * row is from the arena's middle. When the client shows the overlay depends on the card, which was
- * not identified: the renderer shows it while a card is selected.
+ * row is from the arena's middle. A card whose FullLaneDeploy is set closes every row it marks a tile
+ * of across the arena's width. Whether the overlay shows follows the selected card's row ({@link
+ * #show}).
  */
 final class DeployOverlay {
 
@@ -57,6 +58,40 @@ final class DeployOverlay {
   /** The tiles at each end of the other side's back row the client never marks (6). */
   static final int BACK_ROW_ENDS = 6;
 
+  /** What the client's show flag does for a selected card ({@link #show}). */
+  enum Show {
+    /** The flag is set: the overlay fades in. */
+    SHOWN,
+    /** The flag is cleared: it fades out. */
+    HIDDEN,
+    /** The flag keeps what it was. */
+    KEPT
+  }
+
+  /**
+   * What the client's show flag does for the card selected or dragged, by its row (16.402.20, {@code
+   * FUN_009cb0f4}, in a battle whose game mode has no TargetTouchdowns, as every battle the battle core
+   * runs): a card that summons shows the overlay unless it may deploy on the other side, and keeps the
+   * flag as it was when it may and its Radius is above 0; a card that does not shows it when it is
+   * SpellAsDeploy with a Projectile, hides it when it is OnlyOwnTroops, and else shows it when it is
+   * SpellAsDeploy and may not deploy on the other side. With no card selected the flag is cleared.
+   */
+  static Show show(HudData.CardDeploy card) {
+    if (card.summons()) {
+      if (card.enemySide()) {
+        return card.radius() ? Show.KEPT : Show.HIDDEN;
+      }
+      return Show.SHOWN;
+    }
+    if (card.projectile() && card.spellAsDeploy()) {
+      return Show.SHOWN;
+    }
+    if (card.ownTroops()) {
+      return Show.HIDDEN;
+    }
+    return card.spellAsDeploy() && !card.enemySide() ? Show.SHOWN : Show.HIDDEN;
+  }
+
   /** The side whose overlay this is, or -1 before one. */
   private int side = -1;
 
@@ -78,9 +113,12 @@ final class DeployOverlay {
    *
    * @param area the deploy area of the side whose card is played, or {@link DeployArea#NONE}
    * @param shown whether the overlay is shown: it fades towards it
+   * @param fullLane whether the selected card's FullLaneDeploy is set: each row with a marked tile is
+   *     marked across its width, before the back row's ends are cleared (16.402.20, {@code
+   *     FUN_00969d44})
    * @param seconds the time since the last refresh
    */
-  void update(DeployArea area, boolean shown, float seconds) {
+  void update(DeployArea area, boolean shown, boolean fullLane, float seconds) {
     alpha = Math.clamp(alpha + (shown ? 1 : -1) * FADE_PER_SECOND * seconds, 0, 1);
     if (area.side() < 0 || area.widthTiles() == 0 || area.heightTiles() == 0) {
       return;
@@ -103,6 +141,22 @@ final class DeployOverlay {
       if (marked[i]) {
         closed[i] = true;
         opening[i] = 0;
+      }
+    }
+    if (fullLane) {
+      for (int row = 0; row < height; row++) {
+        boolean any = false;
+        for (int column = 0; column < width && !any; column++) {
+          any = marked[row * width + column];
+        }
+        if (any) {
+          for (int column = 0; column < width; column++) {
+            int i = row * width + column;
+            marked[i] = true;
+            closed[i] = true;
+            opening[i] = 0;
+          }
+        }
       }
     }
     // The ends of the other side's back row, which the client clears after marking.

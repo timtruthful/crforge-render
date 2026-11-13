@@ -88,6 +88,9 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   /** The deploy-area overlay of the side whose card is selected. */
   private DeployOverlay overlay = new DeployOverlay();
 
+  /** The client's show flag for the overlay, kept from refresh to refresh as the client keeps it. */
+  private boolean overlayShown;
+
   /** When the last refresh came, by the wall clock, for the overlay's fades; 0 before one. */
   private long lastPresentNanos;
 
@@ -172,6 +175,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     drawnArena = null;
     // A new battle's towers all stand: nothing opens from the last one's.
     overlay = new DeployOverlay();
+    overlayShown = false;
   }
 
   @Override
@@ -234,8 +238,9 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
 
   /**
    * What playing from the hand draws this refresh (docs/parity/README.md, hand-input): the selected
-   * side's deploy-area overlay, shown while a card is selected; a dragged card at its fade towards the
-   * arena's near edge; and, once it has faded out, the ghost of the host's placement of it.
+   * side's deploy-area overlay, shown as the client's flag follows the selected card ({@link
+   * DeployOverlay#show}); a dragged card at its fade towards the arena's near edge; and, once it has
+   * faded out, the ghost of the host's placement of it.
    */
   private SceneRenderer.Playing playing(PresentContext context, ArenaCamera camera, int tick) {
     long now = System.nanoTime();
@@ -244,7 +249,13 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     viewWidth = context.viewportWidth();
     viewHeight = context.viewportHeight();
     boolean selection = selectedSide != PresentContext.NO_SELECTION && selectedSlot != PresentContext.NO_SELECTION;
-    overlay.update(selection ? deployArea(latest, selectedSide) : DeployArea.NONE, selection, seconds);
+    HudData.CardDeploy card = selection ? hudData.deploy(selectedCard(latest, selectedSide, selectedSlot)) : null;
+    overlayShown = overlayShown(overlayShown, card);
+    overlay.update(
+        selection ? deployArea(latest, selectedSide) : DeployArea.NONE,
+        overlayShown,
+        card != null && card.fullLane(),
+        seconds);
     HandInput.Drag drag = handInput.drag();
     float fade = 1;
     if (drag != null) {
@@ -268,6 +279,34 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     return new SceneRenderer.Playing(overlay, ghosts, drag, fade);
   }
 
+  /**
+   * The client's show flag for the overlay after a refresh: cleared with no card selected, and else as
+   * {@link DeployOverlay#show} has it for the card's row, kept as it was where that keeps it.
+   *
+   * @param shown the flag before
+   * @param card the selected card's row, or null for no card selected
+   */
+  static boolean overlayShown(boolean shown, HudData.CardDeploy card) {
+    if (card == null) {
+      return false;
+    }
+    return switch (DeployOverlay.show(card)) {
+      case SHOWN -> true;
+      case HIDDEN -> false;
+      case KEPT -> shown;
+    };
+  }
+
+  /** The name of a side's card in a hand slot in a frame, or an empty string for none. */
+  static String selectedCard(TickFrame frame, int side, int slot) {
+    for (SideFrame sideFrame : frame.sides()) {
+      if (sideFrame.side() == side && slot >= 0 && slot < sideFrame.hand().size()) {
+        return sideFrame.hand().get(slot).name();
+      }
+    }
+    return "";
+  }
+
   /** A side's deploy area in a frame, or {@link DeployArea#NONE}. */
   static DeployArea deployArea(TickFrame frame, int side) {
     for (SideFrame sideFrame : frame.sides()) {
@@ -281,7 +320,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   /**
    * A dragged card's fade ({@link HandInput#fade}), in the HUD stage's units: from its cell's centre
    * towards the arena's edge on its hand's side, the deploy line. The client draws the line a number
-   * of tiles in from that edge, from a global not identified; the renderer takes none
+   * of tiles in from that edge given by a logic global, which its loader leaves at 0 in this build
    * (docs/findings/hud.md, "The drag").
    */
   static float dragFade(HandInput.Drag drag, ArenaProjection projection, int arenaHeight, int viewWidth, int viewHeight) {

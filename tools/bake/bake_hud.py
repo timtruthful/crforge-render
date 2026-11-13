@@ -58,6 +58,7 @@ from bake_roster import (  # noqa: E402
     read_sc,
     read_sctx,
     round_float,
+    truthy,
     short_sha,
     unpack,
     write_json,
@@ -402,6 +403,41 @@ def deploy_timer(header, row, entity):
     return value
 
 
+# A card's columns the client's deploy-area overlay reads (docs/findings/hud.md, "The deploy-area overlay"):
+# the baked key, and its column in the card tables.
+DEPLOY_FLAGS = (
+    ("projectile", "Projectile"),
+    ("spellAsDeploy", "SpellAsDeploy"),
+    ("enemySide", "CanDeployOnEnemySide"),
+    ("ownTroops", "OnlyOwnTroops"),
+    ("fullLane", "FullLaneDeploy"),
+)
+
+
+def deploy_overlay(header, row):
+    """What 16.402.20's deploy-area overlay reads of a card (FUN_009cb0f4, FUN_00969d44), only what is set.
+
+    "summons": the card's first summoned row is not empty (FUN_00f7e840): a SummonCharacter, or a
+    SummonCharacterSecond with a SummonCharacterSecondCount above 0; the client's SummonCharactersList has
+    no column in this build's card tables. "radius": its Radius is above 0. The rest are its columns
+    Projectile (not empty), SpellAsDeploy, CanDeployOnEnemySide, OnlyOwnTroops and FullLaneDeploy.
+    """
+    def column(name):
+        return row[header.index(name)] if name in header else ""
+
+    second_count = column("SummonCharacterSecondCount")
+    value = {}
+    if column("SummonCharacter") or (column("SummonCharacterSecond") and second_count and int(second_count) > 0):
+        value["summons"] = True
+    radius = column("Radius")
+    if radius and int(radius) > 0:
+        value["radius"] = True
+    for key, name in DEPLOY_FLAGS:
+        if truthy(column(name)):
+            value[key] = True
+    return value
+
+
 def replay_framing(header, rows):
     """How much of the battle a replay shows down the screen, and how far above the arena's far edge
     it starts, in the battle's units: client_globals' REPLAY_BACKGROUND_Y_SIZE and _OFFSET."""
@@ -553,6 +589,9 @@ def run_bake(args, apk):
             evolved = row[header.index("EvolvedSpells")] if "EvolvedSpells" in header else ""
             if evolved:
                 cards[name]["evolved"] = evolved
+            deploy = deploy_overlay(header, row)
+            if deploy:
+                cards[name]["deploy"] = deploy
 
     header, rows = table_rows(apk, "assets/csv_client/texts.csv")
     sources["assets/csv_client/texts.csv"] = short_sha(apk.read("assets/csv_client/texts.csv"))

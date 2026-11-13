@@ -382,6 +382,42 @@ class HudTest {
   }
 
   @Test
+  void aCardsDeployColumnsAreReadAndTheOverlaysFlagFollowsTheSelectedCard() {
+    HudData data =
+        HudData.parse(
+            "{\"bars\":{},\"units\":{},\"cards\":{"
+                + "\"Knight\":{\"sc\":\"hud_ui_spells\",\"export\":\"knight\",\"deploy\":{\"summons\":true}},"
+                + "\"Rage\":{\"sc\":\"hud_ui_spells\",\"export\":\"rage\","
+                + "\"deploy\":{\"summons\":true,\"radius\":true,\"enemySide\":true}},"
+                + "\"RoyalRecruits\":{\"sc\":\"hud_ui_spells\",\"export\":\"recruits\","
+                + "\"deploy\":{\"summons\":true,\"fullLane\":true}},"
+                + "\"Fireball\":{\"sc\":\"hud_ui_spells\",\"export\":\"fireball\"}},"
+                + "\"labels\":{},\"fonts\":{},\"replayFraming\":{\"height\":1200,\"offset\":250}}");
+    assertThat(data.deploy("RoyalRecruits"))
+        .isEqualTo(new HudData.CardDeploy(true, false, false, false, false, false, true));
+    assertThat(data.deploy("Fireball")).isEqualTo(HudData.CardDeploy.NONE);
+    assertThat(data.deploy("NoSuchCard")).isEqualTo(HudData.CardDeploy.NONE);
+    // Shown for a troop, kept by Rage, cleared by Fireball, kept cleared by Rage, cleared with none.
+    boolean shown = CrForgeRenderPlugin.overlayShown(false, data.deploy("Knight"));
+    assertThat(shown).isTrue();
+    shown = CrForgeRenderPlugin.overlayShown(shown, data.deploy("Rage"));
+    assertThat(shown).isTrue();
+    shown = CrForgeRenderPlugin.overlayShown(shown, data.deploy("Fireball"));
+    assertThat(shown).isFalse();
+    assertThat(CrForgeRenderPlugin.overlayShown(shown, data.deploy("Rage"))).isFalse();
+    assertThat(CrForgeRenderPlugin.overlayShown(true, null)).isFalse();
+  }
+
+  @Test
+  void theSelectedCardIsTheSidesCardInItsSlot() {
+    TickFrame frame = frame(0, 180_000, 1, false);
+    assertThat(CrForgeRenderPlugin.selectedCard(frame, 1, 0)).isEqualTo("Knight");
+    assertThat(CrForgeRenderPlugin.selectedCard(frame, 1, 1)).isEmpty();
+    assertThat(CrForgeRenderPlugin.selectedCard(frame, 1, 5)).isEmpty();
+    assertThat(CrForgeRenderPlugin.selectedCard(frame, 2, 0)).isEmpty();
+  }
+
+  @Test
   void barRowsLeftOutFallBackToTheirOwnSize() {
     assertThat(HudData.barRow("Summoner", EntityKind.TOWER)).isEqualTo("Tower");
     assertThat(HudData.barRow("Small_EV1", EntityKind.TROOP)).isEqualTo("Small");

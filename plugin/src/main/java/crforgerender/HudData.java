@@ -32,6 +32,32 @@ final class HudData {
   record Icon(String sc, String export) {}
 
   /**
+   * What the client's deploy-area overlay reads of a card (16.402.20, {@code FUN_009cb0f4} and {@code
+   * FUN_00969d44}; docs/findings/hud.md, "The deploy-area overlay").
+   *
+   * @param summons its first summoned row is not empty: a SummonCharacter, or a SummonCharacterSecond
+   *     with a SummonCharacterSecondCount above 0
+   * @param radius its Radius is above 0
+   * @param projectile it names a Projectile
+   * @param spellAsDeploy its SpellAsDeploy
+   * @param enemySide its CanDeployOnEnemySide
+   * @param ownTroops its OnlyOwnTroops
+   * @param fullLane its FullLaneDeploy
+   */
+  record CardDeploy(
+      boolean summons,
+      boolean radius,
+      boolean projectile,
+      boolean spellAsDeploy,
+      boolean enemySide,
+      boolean ownTroops,
+      boolean fullLane) {
+
+    /** A card with none of them set, as the bake leaves out. */
+    static final CardDeploy NONE = new CardDeploy(false, false, false, false, false, false, false);
+  }
+
+  /**
    * The deploy timer a play of a card shows (docs/findings/deploy.md): the row whose DeployTime it runs
    * over, for a play of the viewer's own side and of the other, and how many units the play makes.
    *
@@ -87,6 +113,8 @@ final class HudData {
 
   private final Map<String, String> evolved = new HashMap<>();
 
+  private final Map<String, CardDeploy> deploys = new HashMap<>();
+
   private final Map<String, String> labels = new HashMap<>();
 
   private final Map<String, Font> fonts = new HashMap<>();
@@ -130,6 +158,19 @@ final class HudData {
       String form = card.getString("evolved", null);
       if (form != null) {
         evolved.put(card.name(), form);
+      }
+      JsonValue deploy = card.get("deploy");
+      if (deploy != null) {
+        deploys.put(
+            card.name(),
+            new CardDeploy(
+                deploy.getBoolean("summons", false),
+                deploy.getBoolean("radius", false),
+                deploy.getBoolean("projectile", false),
+                deploy.getBoolean("spellAsDeploy", false),
+                deploy.getBoolean("enemySide", false),
+                deploy.getBoolean("ownTroops", false),
+                deploy.getBoolean("fullLane", false)));
       }
     }
     for (JsonValue label : root.get("labels")) {
@@ -184,6 +225,15 @@ final class HudData {
   DeployTimer deployTimer(String card, boolean evolvedPlay) {
     String form = evolvedPlay ? evolved.get(card) : null;
     return timers.get(form != null ? form : card);
+  }
+
+  /**
+   * What the deploy-area overlay reads of a card's own row, {@link CardDeploy#NONE} for one the bake has
+   * none for. Which row the client's hand item holds while its next play is evolved was not read: the
+   * renderer reads the card's own row (docs/parity/README.md, hand-input).
+   */
+  CardDeploy deploy(String card) {
+    return deploys.getOrDefault(card, CardDeploy.NONE);
   }
 
   /** A label's English text, or an empty string. */

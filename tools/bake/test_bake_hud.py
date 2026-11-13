@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The HUD bake's font rule, its bar offsets and its replay framing. Usage: python -I tools/bake/test_bake_hud.py (with requirements.txt installed)."""
+"""The HUD bake's font rule, its bar offsets, its replay framing and its cards' deploy columns. Usage: python -I tools/bake/test_bake_hud.py (with requirements.txt installed)."""
 import os
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from bake_hud import HudFile, Refused, deploy_timer, replay_framing, unit_bar
+from bake_hud import HudFile, Refused, deploy_overlay, deploy_timer, replay_framing, unit_bar
 
 
 def hud_file(fields):
@@ -128,6 +128,45 @@ class DeployTimerTest(unittest.TestCase):
 
     def test_a_spell_summons_nothing(self):
         self.assertIsNone(self.timer(["Zap", "", "", "", ""]))
+
+
+class DeployOverlayTest(unittest.TestCase):
+    HEADER = [
+        "Name",
+        "SummonCharacter",
+        "SummonCharacterSecond",
+        "SummonCharacterSecondCount",
+        "Radius",
+        "Projectile",
+        "SpellAsDeploy",
+        "CanDeployOnEnemySide",
+        "OnlyOwnTroops",
+        "FullLaneDeploy",
+    ]
+
+    def test_a_troop_summons(self):
+        self.assertEqual(deploy_overlay(self.HEADER, ["Knight", "Knight", "", "", "", "", "", "", "", ""]), {"summons": True})
+
+    def test_a_second_row_summons_only_with_a_count(self):
+        self.assertEqual(deploy_overlay(self.HEADER, ["X", "", "Spear", "3", "", "", "", "", "", ""]), {"summons": True})
+        self.assertEqual(deploy_overlay(self.HEADER, ["X", "", "Spear", "", "", "", "", "", "", ""]), {})
+
+    def test_only_what_is_set_is_kept(self):
+        self.assertEqual(
+            deploy_overlay(self.HEADER, ["Log", "", "", "", "0", "LogProjectile", "TRUE", "TRUE", "", ""]),
+            {"projectile": True, "spellAsDeploy": True, "enemySide": True},
+        )
+        self.assertEqual(
+            deploy_overlay(self.HEADER, ["Rage", "RageBottle", "", "", "3000", "", "", "TRUE", "", ""]),
+            {"summons": True, "radius": True, "enemySide": True},
+        )
+        self.assertEqual(
+            deploy_overlay(self.HEADER, ["RoyalRecruits", "RoyalRecruit", "", "", "", "", "", "", "", "TRUE"]),
+            {"summons": True, "fullLane": True},
+        )
+
+    def test_a_table_without_a_column_reads_it_as_unset(self):
+        self.assertEqual(deploy_overlay(["Name", "OnlyOwnTroops"], ["Heal", "TRUE"]), {"ownTroops": True})
 
 
 if __name__ == "__main__":
