@@ -66,6 +66,8 @@ class CueRulesTest {
           "global\tend_horn\tb/horn",
           "global\textra_time\tb/extra",
           "global\tmusic:extra_time\tb/mx",
+          "global\tdeploy_timer_tick:player\tb/tick_p",
+          "global\tdeploy_timer_ding:enemy\tb/ding_e",
           event("b/deploy"),
           event("b/deploy_enemy"),
           event("b/late"),
@@ -81,6 +83,8 @@ class CueRulesTest {
           event("b/horn"),
           event("b/extra"),
           event("b/mx"),
+          event("b/tick_p"),
+          event("b/ding_e"),
           event("b/shot_archer"),
           event("b/shot_musketeer"),
           event("b/impact"),
@@ -291,6 +295,22 @@ class CueRulesTest {
     assertThat(events(rules.tick(frame(1, 100000, false, false, 1, 0)))).containsExactly("b/star_p");
     assertThat(events(rules.tick(frame(2, 100000, false, false, 1, 2)))).containsExactly("b/star_e", "b/star_e");
     assertThat(events(rules.tick(frame(3, 100000, false, false, 1, 2)))).isEmpty();
+  }
+
+  @Test
+  void theInterfacesSoundsArePlayedAsTheirGlobalsInTheOrderGivenAndAnUnknownOneIsSilent() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(frame(0, 100000, false, false, 0, 0));
+    List<Cue> cues =
+        rules.tick(
+            frame(1, 100000, false, false, 0, 0),
+            List.of(
+                new UiSound("deploy_timer_ding:enemy", 1),
+                new UiSound("deploy_timer_tick:player", 0),
+                new UiSound("deploy_timer_tick:enemy", 1)));
+    assertThat(events(cues)).containsExactly("b/ding_e", "b/tick_p");
+    assertThat(cues).extracting(Cue::side).containsExactly(1, 0);
+    assertThat(cues).extracting(Cue::source).containsExactly("deploy_timer_ding:enemy", "deploy_timer_tick:player");
   }
 
   @Test

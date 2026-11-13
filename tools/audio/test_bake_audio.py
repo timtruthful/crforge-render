@@ -149,6 +149,28 @@ class Tables(unittest.TestCase):
         table = bake.read_globals("SOUND_START_TIMES,,,,,180,,\n,,,,,60,,\nOTHER,x,,,,,,\n")
         self.assertEqual(table["SOUND_START_TIMES"], ["180", "60"])
 
+    def test_the_deploy_timers_sounds_are_globals_by_side(self):
+        rows = {
+            name: "ui/" + name.replace(" ", "_")
+            for name in (
+                "sound_get_star_player",
+                "sound_get_star_enemy",
+                "sound_extra_time_jingle",
+                "Gameend Horn",
+                "deploy timer tick",
+                "enemy deploy timer tick",
+                "deploy timer ding",
+                "enemy deploy timer ding",
+            )
+        }
+        keys = set()
+        lines = bake.walk_globals({}, {"Sudden_death": "m/sd"}, rows, keys)
+        self.assertIn("global\tdeploy_timer_tick:player\tui/deploy_timer_tick", lines)
+        self.assertIn("global\tdeploy_timer_tick:enemy\tui/enemy_deploy_timer_tick", lines)
+        self.assertIn("global\tdeploy_timer_ding:player\tui/deploy_timer_ding", lines)
+        self.assertIn("global\tdeploy_timer_ding:enemy\tui/enemy_deploy_timer_ding", lines)
+        self.assertIn("ui/enemy_deploy_timer_ding", keys)
+
     def test_indented_keys_and_headers_are_read(self):
         rows = {}
         bake.read_rows(

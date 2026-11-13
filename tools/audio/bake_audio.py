@@ -1087,6 +1087,12 @@ def walk_globals(globals_table, music, sound_rows, keys):
         "star:enemy": sound_rows["sound_get_star_enemy"],
         "extra_time": sound_rows["sound_extra_time_jingle"],
         "end_horn": sound_rows["Gameend Horn"],
+        # The deploy timer's tick and ding, which its 16.402.20 update plays from the client's sound
+        # registry, the player's or the enemy's by the handler that made it (docs/findings/deploy.md).
+        "deploy_timer_tick:player": sound_rows["deploy timer tick"],
+        "deploy_timer_tick:enemy": sound_rows["enemy deploy timer tick"],
+        "deploy_timer_ding:player": sound_rows["deploy timer ding"],
+        "deploy_timer_ding:enemy": sound_rows["enemy deploy timer ding"],
         "music:extra_time": music["Sudden_death"],
     }
     for name in sorted(named):

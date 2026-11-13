@@ -134,6 +134,15 @@ public final class CueRules {
 
   /** The cues of one tick, in an order that depends only on the tick. */
   public List<Cue> tick(TickFrame frame) {
+    return tick(frame, List.of());
+  }
+
+  /**
+   * As {@link #tick(TickFrame)}, with the interface's sounds the picture worked out for the tick,
+   * each a global of the manifest, cued after the match's own in the order given; a name the
+   * manifest has no global for sounds nothing.
+   */
+  public List<Cue> tick(TickFrame frame, List<UiSound> interfaceSounds) {
     List<Cue> cues = new ArrayList<>();
     List<Due> due = pending.remove(frame.tick());
     while (!pending.isEmpty() && pending.firstKey() < frame.tick()) {
@@ -151,6 +160,9 @@ public final class CueRules {
       }
     }
     match(frame, cues);
+    for (UiSound sound : interfaceSounds) {
+      global(frame.tick(), sound.name(), sound.side(), Cue.Kind.SOUND, cues);
+    }
     Set<Integer> dying = new HashSet<>();
     for (DeathFrame death : frame.deaths()) {
       dying.add(death.id());

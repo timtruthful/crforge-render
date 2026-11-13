@@ -25,6 +25,7 @@ class ColourTest {
        "rows":{
         "Knight":{"CHARACTER":{"columns":{"DeathEffect":"die","TargetedHitEffect":"beam"},"hitFilter":"filter_damage","deployFilter":"drop","useAnimator":true}},
         "Walker":{"CHARACTER":{"deployFilter":"drop"}},
+        "Archer":{"CHARACTER":{"columns":{"SpawnEffect":"die"},"deployFilter":"drop","useAnimator":true}},
         "Hut":{"BUILDING":{"deployFilter":"drop"}},
         "Ghost":{"CHARACTER":{"cloneFilter":"custom"}},
         "Freeze":{"BUFF":{"filter":"effects:cold"}},
@@ -167,6 +168,36 @@ class ColourTest {
     effects.tick(tick(1, deploying(1, "Knight"), deploying(2, "Ghost")), 0);
     assertThat(effects.look(1, 0)).isNull();
     assertThat(effects.look(2, 0)).isNull();
+  }
+
+  @Test
+  void a_marked_unit_holds_its_drop_and_spawn_effect_until_its_deploy_time_run_reaches_the_mark() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    effects.marks(java.util.Map.of(2, 100));
+    effects.tick(tick(1, deploying(1, "Archer"), deploying(2, "Archer")), 0);
+    effects.marks(java.util.Map.of());
+    // The first unit drops and spawns at once; the second waits 100 ms of its deploy.
+    assertThat(effects.look(1, 0).ty()).isEqualTo(-10);
+    assertThat(effects.look(2, 0)).isNull();
+    assertThat(clips(effects)).containsExactly("die");
+    effects.tick(tick(2, deploying(1, "Archer"), deploying(2, "Archer")), 0);
+    assertThat(effects.look(2, 0)).isNull();
+    effects.tick(tick(3, deploying(1, "Archer"), deploying(2, "Archer")), 0);
+    assertThat(effects.look(2, 0).ty()).isEqualTo(-10);
+    assertThat(clips(effects)).containsExactly("die", "die");
+  }
+
+  @Test
+  void a_unit_that_waited_its_turn_drops_as_it_begins_deploying_whatever_its_mark() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    EntityFrame waiting =
+        unit(1, EntityKind.TROOP, 0, "Archer", 1, 1, EntityState.WAITING_TO_DEPLOY, List.of(), false, false, 0, 0);
+    effects.tick(tick(1, waiting), 0);
+    effects.marks(java.util.Map.of(1, 300));
+    effects.tick(tick(2, deploying(1, "Archer")), 0);
+    assertThat(effects.look(1, 0).ty()).isEqualTo(-10);
   }
 
   @Test

@@ -1,16 +1,12 @@
 package crforgerender;
 
+import crforgerender.audio.UiSound;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
-import org.crforge.presentation.CardFrame;
-import org.crforge.presentation.EntityFrame;
-import org.crforge.presentation.SideFrame;
+import org.crforge.presentation.CardForm;
+import org.crforge.presentation.CardPlayFrame;
 import org.crforge.presentation.TickFrame;
 
 /**
@@ -19,10 +15,14 @@ import org.crforge.presentation.TickFrame;
  * runs its frames up to its {@code end} label over the summoned row's DeployTime, then the rest at its
  * own rate, and goes.
  *
- * <p>The API tells neither a play nor its point. A play is taken from the hand: a card that leaves its
- * side's hand was played on that tick, as its units appear on the same tick. Its point is taken from
- * its unit, so only a card of one unit, whose unit the battle creates on the placed point, shows a
- * timer; a card of several does not (docs/parity/README.md, deploy-timer).
+ * <p>The API tells each play with its side, card and form and its placed point (CardPlayFrame), so a
+ * timer stands at the point the battle put the play down, for a card of any number of units.
+ *
+ * <p>Every play that makes a timer sounds it: a tick as it starts and again each quarter of the
+ * deploy time after the last, and a ding as the deploy time is reached, the player's sounds for the
+ * own side's handler and the enemy's for the other's (16.402.20's timer update; docs/parity/audio.md, audio-deploy-timer). The own side for the
+ * sounds is the audio's fixed listener, side 0, not the view, so that the sound depends on the trace
+ * alone (audio-listener-side).
  */
 final class DeployTimers {
 
@@ -33,57 +33,68 @@ final class DeployTimers {
   /** A frame label the client looks up in the clip: where the deploy time's frames end. */
   static final String END = "end";
 
+  /** The side whose plays sound the player's timer, as the audio's listener is (audio-listener-side). */
+  static final int LISTENER_SIDE = 0;
+
   /** The facts of the timer's clip: its frames, its rate, and where its {@code end} label is. */
   record Clip(int frameCount, int fps, int end) {}
 
   /** One timer: the side that played, the point, the tick it started on and its length. */
   record Timer(int id, int side, float x, float y, int startTick, int deployMs) {}
 
+  /** The name of a timer's tick, as the audio's cue rules know it, for the own side or the other. */
+  static String tickSound(boolean own) {
+    return own ? "deploy_timer_tick:player" : "deploy_timer_tick:enemy";
+  }
+
+  /** The name of a timer's ding, as the audio's cue rules know it, for the own side or the other. */
+  static String dingSound(boolean own) {
+    return own ? "deploy_timer_ding:player" : "deploy_timer_ding:enemy";
+  }
+
+  /**
+   * A timer's sounds still to come: whether the own side's handler made it, the tick it started on,
+   * its length, and the age its last tick sounded at, or -1 before the first.
+   */
+  private static final class Chime {
+    final boolean own;
+    final int side;
+    final int startTick;
+    final int deployMs;
+    int lastTickMs = -1;
+
+    Chime(boolean own, int side, int startTick, int deployMs) {
+      this.own = own;
+      this.side = side;
+      this.startTick = startTick;
+      this.deployMs = deployMs;
+    }
+  }
+
+  private final List<Chime> chimes = new ArrayList<>();
+
+  private final List<UiSound> sounds = new ArrayList<>();
+
   private final HudData data;
 
   private final List<Timer> timers = new ArrayList<>();
-
-  /** Each side's hand last tick, or none before a first tick. */
-  private final Map<Integer, List<CardFrame>> hands = new HashMap<>();
-
-  private final Set<Integer> known = new HashSet<>();
-
-  private boolean first = true;
 
   DeployTimers(HudData data) {
     this.data = data;
   }
 
   /**
-   * Takes a tick. At a battle's first tick told nothing has just been played, as a step back's first
-   * tick may be far into the battle.
+   * Takes a tick: the plays the API tells for it start their timers (a battle's first frame tells
+   * none), and timers that have run go.
    *
    * @param viewBottomSide the side at the bottom of the view: its plays take the own side's rule
    * @param clip a timer clip's facts by its export, or null for a clip not baked
    */
   void tick(TickFrame frame, int viewBottomSide, Function<String, Clip> clip) {
-    Set<Integer> now = new HashSet<>();
-    List<EntityFrame> fresh = new ArrayList<>();
-    for (EntityFrame entity : frame.entities()) {
-      now.add(entity.id());
-      if (!known.contains(entity.id())) {
-        fresh.add(entity);
-      }
+    for (CardPlayFrame play : frame.plays()) {
+      played(play, play.side() == viewBottomSide, frame.tick());
     }
-    for (SideFrame side : frame.sides()) {
-      List<CardFrame> before = hands.get(side.side());
-      if (!first && before != null) {
-        for (CardFrame card : before) {
-          if (!card.name().isEmpty() && !inHand(card.name(), side.hand())) {
-            played(card, side.side(), side.side() == viewBottomSide, fresh, frame.tick());
-          }
-        }
-      }
-      hands.put(side.side(), List.copyOf(side.hand()));
-    }
-    known.clear();
-    known.addAll(now);
-    first = false;
+    chime(frame.tick());
     for (Iterator<Timer> each = timers.iterator(); each.hasNext(); ) {
       Timer timer = each.next();
       Clip facts = clip.apply(export(timer.side() == viewBottomSide));
@@ -93,36 +104,57 @@ final class DeployTimers {
     }
   }
 
-  private static boolean inHand(String name, List<CardFrame> hand) {
-    for (CardFrame card : hand) {
-      if (card.name().equals(name)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   /**
-   * A card left a hand: the client's handler makes a timer for a card whose first summoned row does not
-   * tunnel in, over that row's DeployTime. The other side's handler reads the card's SummonCharacter
-   * alone. Placed at the card's one unit as it appears.
+   * A card was played: the client's handler makes a timer at the play's point for a card whose first
+   * summoned row does not tunnel in, over that row's DeployTime. The other side's handler reads the
+   * card's SummonCharacter alone. An evolved play reads its evolved card's row; a hero play reads the
+   * card's own (docs/parity/README.md, deploy-timer).
    */
-  private void played(CardFrame card, int side, boolean own, List<EntityFrame> fresh, int tick) {
-    HudData.DeployTimer timer = data.deployTimer(card.name(), card.evolved());
-    if (timer == null || timer.units() != 1) {
+  private void played(CardPlayFrame play, boolean own, int tick) {
+    HudData.DeployTimer timer = data.deployTimer(play.card(), play.form() == CardForm.EVOLVED);
+    if (timer == null) {
       return;
+    }
+    int side = play.side();
+    boolean heard = side == LISTENER_SIDE;
+    if ((heard ? timer.player() : timer.enemy()) != null) {
+      chimes.add(new Chime(heard, side, tick, heard ? timer.playerMs() : timer.enemyMs()));
     }
     String row = own ? timer.player() : timer.enemy();
     int ms = own ? timer.playerMs() : timer.enemyMs();
     if (row == null) {
       return;
     }
-    for (EntityFrame entity : fresh) {
-      if (entity.side() == side && entity.name().equals(row)) {
-        timers.add(new Timer(entity.id(), side, entity.x(), entity.y(), tick, ms));
-        return;
+    int id = play.unitIds().isEmpty() ? -1 : play.unitIds().get(0);
+    timers.add(new Timer(id, side, play.x(), play.y(), tick, ms));
+  }
+
+  /**
+   * The sounds the timers make on a tick, on the battle's tick clock (16.402.20's timer update, which
+   * runs on the client's frames): while a timer's age is under its deploy time, a tick on its first
+   * tick and on each tick a quarter of the deploy time or more after the last; as its age reaches the
+   * deploy time, a ding, and no sound after.
+   */
+  private void chime(int tick) {
+    sounds.clear();
+    for (Iterator<Chime> each = chimes.iterator(); each.hasNext(); ) {
+      Chime chime = each.next();
+      int age = (tick - chime.startTick) * ClipClock.TICK_MS;
+      if (age < chime.deployMs) {
+        if (chime.lastTickMs < 0 || (age - chime.lastTickMs) * 4 >= chime.deployMs) {
+          chime.lastTickMs = age;
+          sounds.add(new UiSound(tickSound(chime.own), chime.side));
+        }
+      } else {
+        sounds.add(new UiSound(dingSound(chime.own), chime.side));
+        each.remove();
       }
     }
+  }
+
+  /** The sounds the timers made on the last tick taken, in the order their plays were taken. */
+  List<UiSound> sounds() {
+    return List.copyOf(sounds);
   }
 
   /** The timer clip for a play of the side at the bottom of the view, or of the other. */

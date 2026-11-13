@@ -1,10 +1,10 @@
 {
  "bakes": {
   "audio": {
-   "code": "ce0f77a8df1c8c34dc3a39c37f4f0db61538d1617d8397f3a8860c2261104c37",
+   "code": "c86c13836d000acab99cd5ca085d980de81a48fc23626d3990e57e65e4df92d7",
    "files": {
     "audio-gaps.tsv": "10f79712bab1ebc13e1d2c0da33bb55c30c8e06b84b2cd6b698b667d8f5f5fdc",
-    "audio-manifest.tsv": "c4c343b3055126abdb894c0e7784dcb5f54be886bd69b6aa553f8d83167d1367",
+    "audio-manifest.tsv": "36de93b0d7897932e35b80bd70c1c9b3d99a0128a2c20b16f1126786e4f3c3a2",
     "samples/card_champion_archer_queen/0.wav": "af425a62212ce72ec674754817c55f787c241aae10b6b898244615e316e7ffc8",
     "samples/card_champion_archer_queen/1.wav": "717962df21b27cbb309f3f65c922de1a7d871b56efa8c98eb7dce5b00bab28f5",
     "samples/card_champion_archer_queen/2.wav": "17c573702a925492a6b466a958829abe81df4f662a4806bde368f7ebde3df845",
@@ -800,25 +800,29 @@
     "samples/music_jingle_general/16.wav": "38a439b74ecf8ebbd8166e945255129705c46f26c2b2502b0eda417a0ddd13c7",
     "samples/music_jingle_general/5.wav": "59dcae90eadb6d8771e4904e46fdad955fad25be294f1004e715b1dba4ff07a9",
     "samples/ui_battle_general/13.wav": "006ffcec29e1ac3dd6eb0795097dc3ffe7b03156d8f80c45272506af65364a48",
+    "samples/ui_battle_general/15.wav": "ff4c922cbbd41a2a23c2bf402f716183bc4c1d1696ee7bb6c5bb93ac8266438f",
     "samples/ui_battle_general/17.wav": "c95c28eaa0b684cf7be7d8606969d0e9de48503dc2c94d0cd904d3075e498887",
     "samples/ui_battle_general/18.wav": "241f67045bf4aa92cc13e5307e2d4edde4dd50be3278b3b78c5837051ca52e42",
     "samples/ui_battle_general/19.wav": "14a50f7cb77f6f7920e2337b1500165071611af2c033b060ac8c1b0159fd0b4d",
     "samples/ui_battle_general/21.wav": "8630b16ef51f01e484a2893e05440668c948badb6dff389b057b0163f6c624ab",
+    "samples/ui_battle_general/22.wav": "2b7401be090da5fdc9f2f9c8da65637205849050c2fa48fdac2a222e9ffd9b94",
     "samples/ui_battle_general/25.wav": "e78e26451f1b273f80a06fd27c8e23d5e979c9b44515bc858fb61f9bd1b8edfd",
     "samples/ui_battle_general/30.wav": "b194ffbb5cccb1a6f8e3e06bbdc99b19793f25dfb1a7703de74bfe61868a3bca",
     "samples/ui_battle_general/34.wav": "e230c176716022d8283b3f06fa8a4faa09a8247773fb39927a991dd31e12897d",
     "samples/ui_battle_general/36.wav": "34babfdae2ba248c00e045673e0a06ca0ecc7bd9502f3fccdd1889574f8d1668",
     "samples/ui_battle_general/41.wav": "022c77c927f178037487426b3b68f65adba6963b731cc08a7bcfd17c1467aebb",
+    "samples/ui_battle_general/43.wav": "ada2abde9552c77cf8e59b18f7bd2557168888956372e2a2a584dad85384dc15",
     "samples/ui_battle_general/46.wav": "ef072cd6024aa623e382986c5155cc89e10fde69ca05c01adc1d7966ae4c05f5",
     "samples/ui_battle_general/48.wav": "95402d716fca9391038cf183a1df4dea05924988e13a5f0bf2c998f50e6d66ef",
     "samples/ui_battle_general/52.wav": "b0bdbb83e0ca5b2a6f06c490b64b9044a14e56e16e8beb5f91e23e93078cc938",
     "samples/ui_battle_general/55.wav": "ed9f50019593da7e31ba21bb59761d2cc880f2614ac01a86a498195c26e0e10a",
+    "samples/ui_battle_general/9.wav": "d4830dfe8d35ea4926ba895e5942c50304aabdd468cdfc885b8459c5e03a0eb0",
     "samples/ui_menu_general/10.wav": "4bd625ac7ba3b04e8c6aaa7b4782b52ce2a259231ef19bf6362b1aaed2b3bf3b",
     "samples/uncategorized/14.wav": "4a844b3feb04ede13afd88fd8a60994e89494413522365fc4df87427f8c07372",
     "samples/uncategorized/2.wav": "b41ab14b40c1e49b4069986d01560b92278a4944205d94cd25f48f6d5b0a253e",
     "samples/uncategorized/3.wav": "58b1fa16b265a6e57e6a3cbc393ba2dffc491a0f1094371eb9b17334315db29a"
    },
-   "tree": "1799c6b2de053ad68d3bcd1f31053310cf0b859c6a21836f2c76f88c42fb22fc"
+   "tree": "3b49e170328dd62e86f3e4351ff16675884b56bdf5fd2b29ffc11393843e6f2f"
   },
   "effects": {
    "code": "df39bcb8833e65403474d525112142b49a18ff342af63a627e8a0ef463c3275b",
@@ -923,10 +927,10 @@
    "tree": "d7b1203477d6e0b5d0e9eb814fcede133bbb1172f0771c47131e9679a90a563b"
   },
   "hud": {
-   "code": "b3cf6dab31036cbc18735c645ff1d4050bfac23706b652215b6b4a14acdc4eb5",
+   "code": "0fcc36efb5a0ae7872d8a7dc06f03f83f1dc2d4e201d5e345d83ea5792186ee7",
    "files": {
-    "hud-manifest.json": "f81ffa4a36ad996ed5fa3636e68175e354f32a4594dfe3933bd4ec7bc507d632",
-    "hud.json": "e27f8d10a368c7b160070e37f82f136fb9ca64b1de84150dac4ade37962d3c5f",
+    "hud-manifest.json": "0aa085433783464073b4811b7ce7963b54e003448b47b686d73e327df4514dd1",
+    "hud.json": "46da5c5cc0ace7ac9004eddbb987b1ff568cf3a35efa3ca38790c114df261257",
     "sc/hud_font_backbeat.png": "bb261882536b4658fb72c57c75dc25445dd1d37575b223d4513124e6a213f6c9",
     "sc/hud_font_magic.png": "c3fd63fa708599c0f0563b6d5a23ffd3470519da731362a1c851e55513e36c60",
     "sc/hud_ui.json": "128002f7bbede85cccb4458c9c88b12e9cce354d5ab73761d3ec96851db7d6d4",
@@ -984,7 +988,7 @@
     "sc/hud_ui_spells_0.png": "063d8d2960a516a25563932cd3ee69a7ee460dd2433100d007df7da1567c0ea9",
     "sc/hud_ui_spells_1.png": "4fd71803761703abe7bedceb1ce87a94db4687ca97d5babf39440d79a0084918"
    },
-   "tree": "75d212c2a6b223d386a360d2635268be52c960e83376cd85e12a6afb3e8cfb02"
+   "tree": "866f8873eb9d941fff17255d0d0443d815635f72bd7fe72f4901cec49acdddf1"
   },
   "roster": {
    "code": "1e90a45035a22bb90f567b3615630111b1ad9165daeada2b66d2ac711ba1c2cd",

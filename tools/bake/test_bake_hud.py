@@ -93,7 +93,8 @@ class DeployTimerTest(unittest.TestCase):
     HEADER = ["Name", "SummonCharacter", "SummonNumber", "SummonCharacterSecond", "SummonCharacterSecondCount"]
     ROWS = {
         "Knight": {"DeployTime": 1000},
-        "Barbarian": {"DeployTime": 1000},
+        "Archer": {"DeployTime": 1000, "DeployDelay": 400},
+        "Barbarian": {"DeployTime": 1000, "DeployDelay": 400},
         "Miner": {"DeployTime": 1000, "SpawnPathfindSpeed": 650},
         "Spear": {"DeployTime": 1200},
     }
@@ -117,6 +118,13 @@ class DeployTimerTest(unittest.TestCase):
         self.assertEqual(
             self.timer(["Spears", "", "", "Spear", "3"]), {"player": {"row": "Spear", "ms": 1200}, "units": 3}
         )
+
+    def test_a_card_of_one_character_with_a_deploy_delay_hands_its_units_a_mark(self):
+        self.assertEqual(self.timer(["Archers", "Archer", "2", "", ""])["mark"], {"delayMs": 400, "ms": 1000})
+
+    def test_a_card_with_a_second_character_or_no_deploy_delay_has_no_mark(self):
+        self.assertNotIn("mark", self.timer(["Barbarians", "Barbarian", "5", "Spear", "2"]))
+        self.assertNotIn("mark", self.timer(["Knight", "Knight", "", "", ""]))
 
     def test_a_spell_summons_nothing(self):
         self.assertIsNone(self.timer(["Zap", "", "", "", ""]))

@@ -345,6 +345,12 @@ def deploy_timer(header, row, entity):
     for the second; the other side's reads SummonCharacter alone. Either shows a timer only for a row whose
     SpawnPathfindSpeed is 0, over its DeployTime. The table's SummonCharactersList, also counted by the
     client, has no column in this build's card tables. entity(name) is a CHARACTER or BUILDING row, or None.
+
+    "mark" is what 16.402.20's card play construction hands each unit's graphics as it makes them: for a
+    card with a SummonCharacter and no SummonCharacterSecond, whose row does not tunnel in and has a
+    DeployTime, the k-th of n units starts its drop once (DeployDelay * k / n) mod DeployTime of its deploy
+    time has run, the row's DeployDelay and DeployTime. A card with a second character takes a mark by
+    its units' angle instead, not baked. None is written when DeployDelay is 0, as every mark is then 0.
     """
     def column(name):
         return row[header.index(name)] if name in header else ""
@@ -373,6 +379,11 @@ def deploy_timer(header, row, entity):
     if not value:
         return None
     value["units"] = units
+    found = entity(first) if first and not second else None
+    if found is not None and not number(found, "SpawnPathfindSpeed"):
+        delay, length = number(found, "DeployDelay"), number(found, "DeployTime")
+        if delay > 0 and length > 0:
+            value["mark"] = {"delayMs": delay, "ms": length}
     return value
 
 

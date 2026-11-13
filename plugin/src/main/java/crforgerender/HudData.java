@@ -40,8 +40,30 @@ final class HudData {
    * @param enemy the row for the other side, or null for no timer
    * @param enemyMs its DeployTime
    * @param units the units a play makes, as the client counts them
+   * @param markDelayMs the DeployDelay of the card's one character, whose units the play hands a mark
+   *     each, or 0 for none: a card with a second character, a row that tunnels or has no delay
+   * @param markMs that character's DeployTime, the mark's modulus
    */
-  record DeployTimer(String player, int playerMs, String enemy, int enemyMs, int units) {}
+  record DeployTimer(
+      String player, int playerMs, String enemy, int enemyMs, int units, int markDelayMs, int markMs) {
+
+    /** As before marks: no mark. */
+    DeployTimer(String player, int playerMs, String enemy, int enemyMs, int units) {
+      this(player, playerMs, enemy, enemyMs, units, 0, 0);
+    }
+
+    /**
+     * The deploy time a unit of a play waits before its drop: the k-th of n, {@code (delay × k / n)
+     * mod DeployTime}, as 16.402.20's card play construction hands it to the unit's graphics; 0 with
+     * no mark.
+     */
+    int markMs(int index, int count) {
+      if (markDelayMs <= 0 || markMs <= 0 || count <= 0) {
+        return 0;
+      }
+      return (int) ((long) markDelayMs * index / count % markMs);
+    }
+  }
 
   /** One glyph: its advance, its cell's size and where its two layers sit in the atlas. */
   record Glyph(float advance, int width, int height, int fillX, int fillY, int outlineX, int outlineY) {}
@@ -93,6 +115,7 @@ final class HudData {
       if (timer != null) {
         JsonValue own = timer.get("player");
         JsonValue other = timer.get("enemy");
+        JsonValue mark = timer.get("mark");
         timers.put(
             card.name(),
             new DeployTimer(
@@ -100,7 +123,9 @@ final class HudData {
                 own == null ? 0 : own.getInt("ms"),
                 other == null ? null : other.getString("row"),
                 other == null ? 0 : other.getInt("ms"),
-                timer.getInt("units")));
+                timer.getInt("units"),
+                mark == null ? 0 : mark.getInt("delayMs"),
+                mark == null ? 0 : mark.getInt("ms")));
       }
       String form = card.getString("evolved", null);
       if (form != null) {

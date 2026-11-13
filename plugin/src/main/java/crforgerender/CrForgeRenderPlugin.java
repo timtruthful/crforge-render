@@ -168,7 +168,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     }
     hud = huds.of(frame, viewBottomSide);
     clock.ticked();
-    audio.tick(frame);
+    audio.tick(frame, effects.interfaceSounds());
   }
 
   @Override
