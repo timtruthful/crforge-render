@@ -1,4 +1,4 @@
-From the staging run on staging b7bf629, traces/roster-battle.json (:harness:renderBattle frames, refresh 3):
+From the staging run on staging 56a8985 (with main merged, fm/crv-staging-3 1138019), traces/roster-battle.json (:harness:renderBattle frames, refresh 3):
 fireball-arc.png              the first Fireball (id 4000000), ticks 114 to 144 every 6th, a fixed
                               230x620 window centred at (285,700) of the 720x1280 frame: it rises by the
                               battle's height across the river, with its ground shadow and trail
@@ -10,5 +10,5 @@ projectiles-level-flight.png  NOT REGENERATED: made by a one-off driver that is 
                               it is from before the real arena. Rows drawn alone at one heading, up and to
                               the right, each side. Cannon_EV1_barrage_projectile really drops straight
                               down: this heading is the sheet's, not its flight's.
-roster-battle scenes sha256 f3c310f0aa746bf051dbbb6927b40ba42b9e680a01aef241e03fe5d7470001d5
+roster-battle scenes sha256 8f83d5a5acff0f50e585804f57341c8ef25c7c412a53a8d33f52b10dcd310a8f
 Client rule read on 16.402.20, not compared with a client.

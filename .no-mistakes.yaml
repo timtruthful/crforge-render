@@ -39,8 +39,25 @@ test:
     pull requests. The staging-validation gate is not yours to run: these instructions hold on
     every branch, staging included.
 
+# Generated output that no reviewer can meaningfully read, rewritten by the bakes and the staging
+# validation: baked asset trees, committed game tables, committed renders, binary media and the
+# regenerated trace outputs. Trace inputs (traces/*.json), lock files, docs prose, code and tests
+# stay reviewable. Matching: "*" never crosses "/"; "dir/**" covers the whole subtree; a pattern
+# without a slash matches by basename at any depth.
+ignore_patterns:
+  - "plugin/baked/**"
+  - "audio/baked/**"
+  - "tables/**"
+  - "docs/renders/**"
+  - "*.png"
+  - "*.gif"
+  - "*.wav"
+  - "traces/*.scenes.sha256"
+  - "traces/*.cues.*"
+
 # Every review checks the change against vision.md, the project's contract. "*" has no slash, so it
-# matches every changed file by basename and the rule applies to every review.
+# matches every changed file by basename and the rule applies to every review, except generated
+# output, which ignore_patterns above excludes from review coverage.
 review:
   path_instructions:
     - path: "*"
