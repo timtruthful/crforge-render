@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.StringJoiner;
+import java.util.function.ToIntFunction;
 import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.BattleStart;
 import org.crforge.presentation.EntityFrame;
@@ -18,6 +19,7 @@ import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
 import org.crforge.presentation.PresentContext;
 import org.crforge.presentation.PresentationPlugin;
+import org.crforge.presentation.StatusFrame;
 import org.crforge.presentation.TickFrame;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -346,6 +348,37 @@ class SceneTest {
     assertThat(sprite.scale()).isEqualTo(40f);
   }
 
+  @Test
+  @DisplayName("a buff that scales its carrier multiplies the body, each instance told, and nothing else does")
+  void buffScale() {
+    ToIntFunction<String> scales = buff -> buff.equals("Pulse") ? 80 : 0;
+    Scene.Units units = new Scene.Units(Roster.parse(ROSTER), LIBRARY, scales);
+    EntityFrame plain = unit(1, 0, 0, 0, EntityState.STANDING);
+    EntityFrame pulsed = withStatuses(plain, "Pulse", "Pulse", "Rage");
+    TickFrame frame = tick(3, pulsed);
+    units.tick(frame, 0);
+    assertThat(first(null, frame, 1f, units).scale()).isCloseTo(40f * 0.87f * 0.8f * 0.8f, within(1e-4f));
+    assertThat(units.buffFactor(withStatuses(plain, "Rage"))).isEqualTo(1f);
+    EntityFrame dart = projectile("Dart", 0, 0, 0, 0, 0, 0);
+    assertThat(units.buffFactor(withStatuses(dart, "Pulse"))).isEqualTo(1f);
+    Scene.Units none = units();
+    none.tick(frame, 0);
+    assertThat(first(null, frame, 1f, none).scale()).isCloseTo(40f * 0.87f, within(1e-4f));
+  }
+
+  private static EntityFrame withStatuses(EntityFrame entity, String... buffs) {
+    List<StatusFrame> statuses = new ArrayList<>();
+    for (String buff : buffs) {
+      statuses.add(new StatusFrame(buff, 1000, 2000, entity.side()));
+    }
+    return new EntityFrame(
+        entity.id(), entity.kind(), entity.side(), entity.name(), entity.x(), entity.y(), entity.radius(),
+        entity.hitPoints(), entity.maxHitPoints(), entity.shield(), entity.maxShield(), entity.air(),
+        entity.king(), entity.state(), entity.deploying(), entity.hidden(), entity.hasTarget(),
+        entity.targetX(), entity.targetY(), entity.headingX(), entity.headingY(), entity.aimX(),
+        entity.aimY(), entity.height(), statuses, false, entity.level());
+  }
+
   private static EntityFrame projectile(String name, int side, int x, int y, int aimX, int aimY, int height) {
     return new EntityFrame(
         9, EntityKind.PROJECTILE, side, name, x, y, 0, 0, 0, 0, 0, false, false, EntityState.NONE, false,
@@ -411,6 +444,15 @@ class SceneTest {
     TickFrame fixed = tick(0, projectile("Fixed", 0, 100, 200, 100, 1200, 2000));
     other.tick(fixed, 0);
     assertThat(Scene.of(null, fixed, 1f, other, 0).items().get(0).sprite().angle()).isZero();
+  }
+
+  @Test
+  @DisplayName("a projectile turns to its heading in game units, as the client's atan2 of logic positions does")
+  void projectileTurnInGameUnits() {
+    // dx = dy is 45 degrees up the screen in side 0's view, not the 38.7 it runs at on screen
+    // (docs/findings/aim-angles.md).
+    assertThat(ProjectilePose.screenDegrees(100, 100, 0)).isEqualTo(315f);
+    assertThat(ProjectilePose.screenDegrees(100, 100, 1)).isEqualTo(135f);
   }
 
   @Test
@@ -767,6 +809,72 @@ class SceneTest {
       hook.paint(1f, 0, (layer, sprite) -> fired.add(shown));
     }
     assertThat(fired).containsExactly(0, 17, 35);
+  }
+
+  /** The ticks the wind-up shows on, for an Archer told on each tick from 0. */
+  private static List<Integer> windUpTicks(List<EntityFrame> told) {
+    EffectTable table =
+        EffectTable.parse(
+            """
+            {"ruins":[],"emitters":{},
+             "rows":{"Archer":{"CHARACTER":{"columns":{"AttackStartEffect":"windUp"}}}},
+             "effects":{"windUp":{"parts":[{"sc":"s","export":"h","timeMs":0,"layer":"Above","scale":100}],
+               "scale":100,"loop":false,"forcedMs":0,"follow":false}}}
+            """);
+    Scene.Units units = units();
+    EffectsHook hook = new EffectsHook(table, Roster.parse(ROSTER), LIBRARY, units);
+    List<Integer> fired = new ArrayList<>();
+    for (int at = 0; at < told.size(); at++) {
+      TickFrame frame = tick(at, told.get(at));
+      units.tick(frame, 0);
+      hook.tick(frame, 0);
+      int shown = at;
+      hook.paint(1f, 0, (layer, sprite) -> fired.add(shown));
+    }
+    return fired;
+  }
+
+  @Test
+  @DisplayName("under a speed buff the wind-up follows the battle's faster timer, once a cycle")
+  void windUpUnderASpeedBuff() {
+    // The battle's timer steps 70 ms a tick from 470: the stretch from 375 into each 900 ms cycle is
+    // entered at 470 (tick 0), 1310 (tick 12) and 2220 (tick 25); at 50 a tick it would be 0, 17, 35.
+    List<EntityFrame> told = new ArrayList<>();
+    for (int at = 0; at <= 30; at++) {
+      told.add(AttackTimeTest.told(unit(7, 0, 0, 0, EntityState.ATTACKING), 470 + 70 * at, 900, 400));
+    }
+    assertThat(windUpTicks(told)).containsExactly(0, 12, 25);
+  }
+
+  @Test
+  @DisplayName("through a retarget the wind-up follows the timer the battle kept, not one restarted")
+  void windUpThroughARetarget() {
+    // Attacking from 450 to the hit at 900 (tick 9), a tick retargeting, then attacking again with
+    // the timer the battle kept going, 950: past the stretch, so no wind-up there, as a timer
+    // restarted at the load time would give; the next is as the timer reaches 1275, on tick 18.
+    List<EntityFrame> told = new ArrayList<>();
+    for (int at = 0; at <= 20; at++) {
+      EntityState state = at == 10 ? EntityState.STANDING : EntityState.ATTACKING;
+      int timer = at < 10 ? 450 + 50 * at : at == 10 ? 900 : 950 + 50 * (at - 11);
+      told.add(AttackTimeTest.told(unit(7, 0, 0, 0, state), timer, 900, 400));
+    }
+    assertThat(windUpTicks(told)).containsExactly(0, 18);
+  }
+
+  @Test
+  @DisplayName("an attack clip shows the battle's timer through a retarget and a speed buff")
+  void attackClipFollowsTheToldTimer() {
+    Scene.Units units = units();
+    // Back to attacking after a retarget, the battle's timer kept at 700: frame 8 of the wind-up,
+    // where a timer restarted at the load time would show frame 2.
+    TickFrame back = tick(6, AttackTimeTest.told(unit(7, 0, 0, 0, EntityState.ATTACKING), 700, 900, 400));
+    units.tick(back, 0);
+    assertThat(first(null, back, 1f, units).frame()).isEqualTo(8).isEqualTo(ClipClock.attackFrame(700, 900, 1000, 24, 14));
+    // A buffed timer crossing the hit at 960 on the tick after: the clip is past its label as the
+    // battle hits, where 50 ms a tick would still be winding up.
+    TickFrame hit = tick(7, AttackTimeTest.told(unit(7, 0, 0, 0, EntityState.ATTACKING), 960, 900, 400));
+    units.tick(hit, 0);
+    assertThat(first(back, hit, 1f, units).frame()).isEqualTo(15);
   }
 
   /**

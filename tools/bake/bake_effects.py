@@ -11,14 +11,15 @@ anything from it. From it:
 
 Writes under <out>:
 
-  effects.json          rows' effect columns, effects, emitters; only what is drawn
+  effects.json          rows' effect columns, effects, emitters; only what is drawn; and the buffs
+                        whose Scale a carrier's body takes
   sc/fx_<file>.json     a file's clips, only what effects use. Named apart from the roster's bake,
   sc/fx_<file>_<n>.png  which it never touches, so that the two can be baked in either order
   effects-manifest.json versions, every source's hash, every output's hash, and what was not baked
 
 Sound-only components are dropped here: sound is the audio bake's. Prefab and text components are not
 drawn, and are counted in the manifest's "notDrawn" (docs/parity/effects.md). A filter is not art: its clip
-recolours, and for a hit nudges, the unit it is on, so it is baked as its first child's colour and matrix on
+recolours, and for a hit or a deploy nudges, the unit it is on, so it is baked as its first child's colour and matrix on
 each frame (docs/findings/effects-colour.md). The output is
 deterministic, and the source hashes must equal the lock's or the bake is refused.
 
@@ -56,13 +57,18 @@ COLUMNS = {
     "CHARACTER": (
         "SpawnEffect", "DeathEffect", "AttackStartEffect", "ProjectileEffect", "DamageEffect", "DamageEffectSpecial",
         "MoveEffect", "ContinuousEffect", "KamikazeEffect", "TargetedHitEffect", "TargetedHitEffectSpecial",
-        "TargettedDamageEffect1", "TargettedDamageEffect2", "TargettedDamageEffect3",
+        "TargettedDamageEffect1", "TargettedDamageEffect2", "TargettedDamageEffect3", "LandingEffect",
+        "DestroyAtLimitEffect",
     ),
     "PROJECTILE": ("HitEffect", "TrailEffect", "DeathEffect"),
     "AEO": ("ScaledEffect", "LoopingEffect", "OneShotEffect"),
     "BUFF": ("ContinuousEffect", "PreContinuousEffect", "MarkEffect", "Effect", "HitEffect", "TopEffect", "RemoveEffect", "DeathEffectOverride"),
 }
 COLUMNS["BUILDING"] = COLUMNS["CHARACTER"]
+# A column kept only on a row whose flag is set: `DestroyAtLimitEffect` plays only as a `DestroyAtLimit`
+# row leaves at its spawn limit (16.402.20's spawn routine; docs/parity/effects.md, limit), as the
+# audio bake keeps it.
+FLAGGED = {"DestroyAtLimitEffect": "DestroyAtLimit"}
 # A buff's numbers its effects read (docs/findings/effects.md, "Status effects"): the hit clock and
 # its damage gate for HitEffect, and RemoveEffect's scale.
 BUFF_NUMBERS = (
@@ -265,6 +271,21 @@ def filter_frames(sc, clip_id):
     return out
 
 
+def uses_animator(rows, row):
+    """UseAnimator on the last row of a row's AttachedCharacter chain, as 16.402.20's character graphics
+    reads it to choose how a unit with directional clips drops in (docs/findings/deploy.md)."""
+    seen = set()
+    while True:
+        attached = row.get("AttachedCharacter")
+        if not isinstance(attached, str) or not attached or attached in seen:
+            return bool(row.get("UseAnimator"))
+        seen.add(attached)
+        found = [key for key in rows.by_name.get(attached, ()) if key[0] in ("CHARACTER", "BUILDING")]
+        if not found:
+            return bool(row.get("UseAnimator"))
+        row = rows.merged(found[0])
+
+
 def is_ruin(emitter):
     return emitter.get("ParticleMinLife", 0) >= RUIN_LIFE_MS and emitter.get("ParticleCount") == 1
 
@@ -294,6 +315,8 @@ def row_value(rows, bake_state, name):
         row = rows.merged((section, key))
         found = {}
         for column in columns:
+            if column in FLAGGED and not row.get(FLAGGED[column]):
+                continue
             effect = row.get(column)
             if isinstance(effect, str) and effect and bake_state.effect(effect):
                 found[column] = effect
@@ -321,6 +344,11 @@ def row_value(rows, bake_state, name):
             clone = row.get("CustomCloneFilter")
             if isinstance(clone, str) and clone and bake_state.filter(FILTER_FILE, clone, name):
                 entry["cloneFilter"] = clone
+            deploy = row.get("DeployBaseAnimExportName")
+            if isinstance(deploy, str) and deploy and bake_state.filter(FILTER_FILE, deploy, name):
+                entry["deployFilter"] = deploy
+                if uses_animator(rows, row):
+                    entry["useAnimator"] = True
             numbers = {field: number(row, field) for field in CHARACTER_NUMBERS if row.get(field)}
             if numbers and any(c.startswith("TargettedDamageEffect") for c in found):
                 entry["numbers"] = numbers
@@ -332,6 +360,27 @@ def row_value(rows, bake_state, name):
         if entry:
             value[section] = entry
     return value or None
+
+
+def buff_scales(rows):
+    """Each buff row's Scale that a carrier's body takes, by name (docs/findings/unit-art-scale.md).
+
+    16.402.20's buff list on a character's graphics multiplies its body by Scale / 100 of each buff it
+    holds, unless the row names both a FilterFile and a FilterExportName: those scale through the filter
+    instead, which is not drawn (`placement-scale` in docs/parity/README.md). A row with no Scale is
+    left out, as the client skips a Scale of 0.
+    """
+    scales = {}
+    for name in sorted(rows.by_name):
+        for section, key in rows.by_name[name]:
+            if section != "BUFF":
+                continue
+            row = rows.merged((section, key))
+            scale = number(row, "Scale")
+            filtered = bool(row.get("FilterFile")) and bool(row.get("FilterExportName"))
+            if scale and not filtered:
+                scales[name] = scale
+    return scales
 
 
 def bake(args):
@@ -424,6 +473,7 @@ def run_bake(args, apk):
             "filters": {name: value for name, value in sorted(state.filters.items()) if value is not None},
             "filterFile": FILTER_FILE[3:-3],
             "cloneFilter": CLONE_FILTER,
+            "buffScales": buff_scales(rows),
         },
         compact=True,
     )

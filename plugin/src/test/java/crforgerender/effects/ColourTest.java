@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
@@ -22,18 +23,24 @@ class ColourTest {
       {"ruins":[],
        "filterFile":"effects","cloneFilter":"filter_hologram_character",
        "rows":{
-        "Knight":{"CHARACTER":{"columns":{"DeathEffect":"die","TargetedHitEffect":"beam"},"hitFilter":"filter_damage"}},
+        "Knight":{"CHARACTER":{"columns":{"DeathEffect":"die","TargetedHitEffect":"beam"},"hitFilter":"filter_damage","deployFilter":"drop","useAnimator":true}},
+        "Walker":{"CHARACTER":{"deployFilter":"drop"}},
+        "Hut":{"BUILDING":{"deployFilter":"drop"}},
         "Ghost":{"CHARACTER":{"cloneFilter":"custom"}},
         "Freeze":{"BUFF":{"filter":"effects:cold"}},
         "Rage":{"BUFF":{"filter":"effects:warm"}},
         "Balloon":{"CHARACTER":{"columns":{"DeathEffect":"die","KamikazeEffect":"boom"},"kamikaze":true}},
         "Spirit":{"CHARACTER":{"columns":{"DeathEffect":"die"},"kamikaze":true}},
+        "Hog":{"CHARACTER":{"columns":{"LandingEffect":"land"}}},
+        "Egg":{"CHARACTER":{"columns":{"DeathEffect":"die","DestroyAtLimitEffect":"limit"}}},
         "Inferno":{"BUILDING":{"columns":{"TargettedDamageEffect1":"b1","TargettedDamageEffect2":"b2","TargettedDamageEffect3":"b3"},
           "numbers":{"LoadTime":1200,"VariableDamageTime1":2000,"VariableDamageTime2":2000}}},
         "Tesla":{"BUILDING":{"columns":{"AttackStartEffect":"beam"}}},
         "Zapper":{"CHARACTER":{"columns":{"DamageEffect":"flash"}}}},
        "effects":{
         "die":{"parts":[{"sc":"fx","export":"die","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "land":{"parts":[{"sc":"fx","export":"land","timeMs":0,"layer":"Base","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "limit":{"parts":[{"sc":"fx","export":"limit","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "boom":{"parts":[{"sc":"fx","export":"boom","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "beam":{"parts":[{"sc":"fx","export":"beam","timeMs":0,"layer":"Above","scale":70,"flashWidth":80}],"scale":200,"loop":false,"forcedMs":0,"follow":false},
         "b1":{"parts":[{"sc":"fx","export":"b1","timeMs":0,"layer":"Above","scale":100,"flashWidth":170}],"scale":100,"loop":true,"forcedMs":0,"follow":false},
@@ -46,6 +53,7 @@ class ColourTest {
         "effects:warm":{"fps":20,"frames":[[200,100,255,255,100,0,120,1,0,0,1,0,0]]},
         "effects:target":{"fps":20,"frames":[[255,255,255,255,90,0,0,1,0,0,1,0,0],[255,255,255,255,45,0,0,1,0,0,1,0,0]]},
         "effects:filter_hologram_character":{"fps":20,"frames":[[255,255,255,218,0,100,100,1,0,0,1,0,0]]},
+        "effects:drop":{"fps":20,"frames":[[255,255,255,102,150,150,150,1,0,0,1.5,0,-10],[255,255,255,255,0,0,0,1,0,0,1,0,-5]]},
         "effects:custom":{"fps":20,"frames":[[255,255,255,128,0,0,0,1,0,0,1,0,0]]},
         "effects:filter_damage_down":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,0,4],[255,255,255,255,17,8,0,1,0,0,1,0,2],[255,255,255,255,17,8,0,1,0,0,1,0,1]]},
         "effects:filter_damage_left":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,-4,0],[255,255,255,255,17,8,0,1,0,0,1,-2,0],[255,255,255,255,17,8,0,1,0,0,1,-1,0]]},
@@ -55,6 +63,11 @@ class ColourTest {
 
   private static final ClipFacts CLIPS =
       new ClipFacts() {
+        @Override
+        public boolean directional(EntityFrame entity) {
+          return !entity.name().equals("Hut");
+        }
+
         @Override
         public int frames(String sc, String export) {
           return 10;
@@ -128,6 +141,58 @@ class ColourTest {
     assertThat(List.of(look.addR(), look.addG(), look.addB())).containsExactly(100, 50, 255);
   }
 
+  private static EntityFrame deploying(int id, String name) {
+    return unit(id, EntityKind.TROOP, 0, name, 1, 1, EntityState.DEPLOYING, List.of(), false, false, 0, 0);
+  }
+
+  @Test
+  void a_unit_starting_to_deploy_plays_its_row_s_deploy_clip_as_a_matrix_alone_then_drops_it() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    effects.tick(tick(1, deploying(1, "Knight")), 0);
+    // The clip's matrix moves the body; its alpha and add are not applied, as a hit's are not.
+    assertThat(effects.look(1, 0)).isEqualTo(new Look(255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 1.5f, 0, -10));
+    effects.tick(tick(2, deploying(1, "Knight")), 0);
+    assertThat(effects.look(1, 0).ty()).isEqualTo(-5);
+    // Two frames at 20 a second: past its last, the slot is empty, though the unit still deploys.
+    effects.tick(tick(3, deploying(1, "Knight")), 0);
+    assertThat(effects.look(1, 0)).isNull();
+  }
+
+  @Test
+  void a_unit_already_deploying_at_the_first_tick_told_or_with_no_deploy_clip_shows_none() {
+    Effects effects = effects();
+    effects.tick(tick(0, deploying(1, "Knight")), 0);
+    assertThat(effects.look(1, 0)).isNull();
+    effects.tick(tick(1, deploying(1, "Knight"), deploying(2, "Ghost")), 0);
+    assertThat(effects.look(1, 0)).isNull();
+    assertThat(effects.look(2, 0)).isNull();
+  }
+
+  @Test
+  void a_unit_with_directional_clips_drops_in_only_with_use_animator_and_a_timeline_row_always() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    EntityFrame hut = unit(3, EntityKind.BUILDING, 0, "Hut", 1, 1, EntityState.DEPLOYING, List.of(), false, false, 0, 0);
+    effects.tick(tick(1, deploying(2, "Walker"), hut), 0);
+    assertThat(effects.look(2, 0)).isNull();
+    assertThat(effects.look(3, 0).ty()).isEqualTo(-10);
+  }
+
+  @Test
+  void a_hit_replaces_the_deploy_clip_in_its_one_slot() {
+    Effects effects = effects();
+    EntityFrame hitter = troop(9, 1, "Zapper", 1, 2000);
+    effects.tick(tick(0, hitter), 0);
+    effects.tick(tick(1, hitter, deploying(1, "Knight")), 0);
+    assertThat(effects.look(1, 0).ty()).isEqualTo(-10);
+    effects.tick(
+        events(2, List.of(), List.of(new StrikeFrame(9, 1, false)), hitter, deploying(1, "Knight")), 0);
+    // The hit's first frame, pushed one of four ways by 4, in place of the deploy clip's second.
+    Look look = effects.look(1, 0);
+    assertThat(Math.abs(look.tx()) + Math.abs(look.ty())).isEqualTo(4);
+  }
+
   @Test
   void a_clone_shows_the_hologram_unless_its_row_names_its_own() {
     Effects effects = effects();
@@ -188,6 +253,36 @@ class ColourTest {
   }
 
   @Test
+  void a_jump_lands_on_the_first_tick_told_out_of_jumping() {
+    Effects effects = effects();
+    EntityFrame running = troop(1, 0, "Hog", 1000, 1000);
+    EntityFrame jumping = unit(1, EntityKind.TROOP, 0, "Hog", 1000, 1000, EntityState.JUMPING, List.of(), false, false, 0, 0);
+    effects.tick(tick(0, running), 0);
+    effects.tick(tick(1, jumping), 0);
+    effects.tick(tick(2, jumping), 0);
+    assertThat(clips(effects)).isEmpty();
+    effects.tick(tick(3, troop(1, 0, "Hog", 1000, 2000)), 0);
+    List<Part> parts = effects.parts(0, 0);
+    assertThat(parts).extracting(Part::clip).containsExactly("land");
+    assertThat(parts.get(0).y()).isEqualTo(2000f);
+  }
+
+  @Test
+  void a_limit_row_gone_with_no_death_told_plays_its_limit_effect_where_it_was() {
+    Effects effects = effects();
+    effects.tick(tick(0, troop(1, 0, "Egg", 1000, 1000), troop(2, 0, "Egg", 3000, 3000)), 0);
+    effects.tick(tick(1, troop(1, 0, "Egg", 1000, 1000), troop(2, 0, "Egg", 3000, 3000)), 0);
+    // Egg 2 is told dead, then leaves: its death effect, not its limit's. Egg 1 leaves with none told.
+    effects.tick(
+        events(2, List.of(new DeathFrame(2, "Egg", 0, 3000, 3000, DeathCause.KILLED)), List.of(), troop(1, 0, "Egg", 1000, 1000)),
+        0);
+    effects.tick(tick(3), 0);
+    List<Part> parts = effects.parts(0, 0);
+    assertThat(parts).extracting(Part::clip).containsExactly("die", "limit");
+    assertThat(parts.get(1).x()).isEqualTo(1000f);
+  }
+
+  @Test
   void a_targeted_hit_is_a_beam_turned_to_the_victim_and_stretched_to_reach_it() {
     Effects effects = effects();
     EntityFrame knight = troop(1, 0, "Knight", 1000, 1000);
@@ -242,6 +337,30 @@ class ColourTest {
         unit(1, EntityKind.BUILDING, 0, "Inferno", 1000, 1000, EntityState.STANDING, List.of(), false, false, 0, 0);
     effects.tick(tick(56, idle, victim), 0);
     assertThat(clips(effects)).isEmpty();
+  }
+
+  /** An attacking Inferno as the battle tells it, with its attack timer. */
+  private static EntityFrame inferno(int timerMs) {
+    return new EntityFrame(
+        1, EntityKind.BUILDING, 0, "Inferno", 1000, 1000, 500, 100, 100, 0, 0, false, false, EntityState.ATTACKING,
+        false, false, true, 1000, 5000, 0, 1, 0, 0, 0, List.of(), false, 1, new AttackFrame(timerMs, 0, 0, 400, 1200, 0));
+  }
+
+  @Test
+  void an_inferno_s_beam_steps_by_the_attack_timer_the_battle_tells_not_by_the_ticks_it_has_attacked() {
+    Effects effects = effects();
+    EntityFrame victim = troop(2, 1, "Knight", 1000, 5000);
+    effects.tick(tick(0, inferno(1250), victim), 0);
+    effects.tick(events(1, List.of(), List.of(new StrikeFrame(1, 2, false)), inferno(1300), victim), 0);
+    assertThat(clips(effects)).containsExactly("b1");
+    // Slowed, the battle's timer is still short of 2000 ms on tick 20, where 50 ms a tick would
+    // have opened stage 2 on tick 15.
+    for (int t = 2; t <= 20; t++) {
+      effects.tick(tick(t, inferno(1300 + 25 * (t - 1)), victim), 0);
+    }
+    assertThat(clips(effects)).containsExactly("b1");
+    effects.tick(tick(21, inferno(2000), victim), 0);
+    assertThat(clips(effects)).containsExactly("b2");
   }
 
   @Test

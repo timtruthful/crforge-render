@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
+import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
@@ -167,7 +168,8 @@ class CueRulesTest {
   @Test
   void anAttackWindsUpOnceACycleWhereTheTimerReachesTheLead() throws IOException {
     CueRules rules = new CueRules(manifest());
-    // A Musketeer's timer starts at 300, and the wind-up begins at 534: the fifth tick of attacking.
+    // A Musketeer's timer is 350 after its first tick attacking, the load time credited and the
+    // tick's step taken, and the wind-up begins at 534: the fifth tick of attacking, tick 4.
     List<Integer> ticks = new ArrayList<>();
     EntityFrame musketeer = unit(1, 0, "Musketeer", EntityState.ATTACKING);
     for (int t = 0; t < 60; t++) {
@@ -177,7 +179,51 @@ class CueRulesTest {
         }
       }
     }
-    assertThat(ticks).containsExactly(5, 25, 45);
+    assertThat(ticks).containsExactly(4, 24, 44);
+  }
+
+  /** A unit as the battle tells it, with its attack timer. */
+  private static EntityFrame told(int id, String name, EntityState state, int timerMs, int hitSpeedMs) {
+    return new EntityFrame(
+        id, EntityKind.TROOP, 0, name, 0, 0, 0, 1, 1, 0, 0, false, false, state, false, false, false, 0, 0, 0, 0,
+        0, 0, 0, List.of(), false, 1, new AttackFrame(timerMs, 0, 0, hitSpeedMs, 300, 0));
+  }
+
+  private static List<Integer> windUps(List<EntityFrame> told) throws IOException {
+    CueRules rules = new CueRules(manifest());
+    List<Integer> ticks = new ArrayList<>();
+    for (int t = 0; t < told.size(); t++) {
+      for (Cue cue : rules.tick(frame(t, 100000, false, false, 0, 0, told.get(t)))) {
+        if (cue.event().equals("b/start")) {
+          ticks.add(cue.tick());
+        }
+      }
+    }
+    return ticks;
+  }
+
+  @Test
+  void underASpeedBuffTheWindUpFollowsTheBattlesTimer() throws IOException {
+    // A Musketeer's timer stepping 70 ms a tick from 370: the stretch from 534 into each 1000 ms
+    // cycle is entered at 580 (tick 3), 1560 (tick 17) and 2540 (tick 31).
+    List<EntityFrame> told = new ArrayList<>();
+    for (int t = 0; t < 40; t++) {
+      told.add(told(1, "Musketeer", EntityState.ATTACKING, 370 + 70 * t, 1000));
+    }
+    assertThat(windUps(told)).containsExactly(3, 17, 31);
+  }
+
+  @Test
+  void throughARetargetTheWindUpFollowsTheTimerTheBattleKept() throws IOException {
+    // Attacking to tick 9 (800 ms), a tick retargeting, then attacking with the timer the battle kept,
+    // 850: still in the stretch it wound up for, so no second wind-up there; the next is at 1550.
+    List<EntityFrame> told = new ArrayList<>();
+    for (int t = 0; t <= 26; t++) {
+      EntityState state = t == 10 ? EntityState.STANDING : EntityState.ATTACKING;
+      int timer = t < 10 ? 350 + 50 * t : t == 10 ? 800 : 850 + 50 * (t - 11);
+      told.add(told(1, "Musketeer", state, timer, 1000));
+    }
+    assertThat(windUps(told)).containsExactly(4, 25);
   }
 
   @Test

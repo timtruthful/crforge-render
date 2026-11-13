@@ -11,9 +11,11 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
+import java.util.function.ToIntFunction;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.StatusFrame;
 import org.crforge.presentation.TickFrame;
 
 /**
@@ -23,16 +25,22 @@ import org.crforge.presentation.TickFrame;
  */
 final class Scene {
 
-  /** Paint groups, lowest first. Effects' layers are W-16's table, in the same order. */
-  private static final int SHADOW = 0;
+  /**
+   * Paint groups, lowest first. Effects' layers are W-16's table, in the same order. The location's
+   * ground and ruins lie under the characters' silhouettes, which the client's layers put under
+   * `Ground` (docs/findings/character-shadow.md, "The layer").
+   */
+  private static final int UNDER = 0;
 
-  private static final int GROUND = 1;
+  private static final int SHADOW = 1;
 
-  private static final int OBJECT = 2;
+  private static final int GROUND = 2;
 
-  private static final int ABOVE = 3;
+  private static final int OBJECT = 3;
 
-  private static final int BARS = 4;
+  private static final int ABOVE = 4;
+
+  private static final int BARS = 5;
 
   /**
    * A clip's frame at a point: a unit's body, a building, a projectile or an effect's part.
@@ -361,6 +369,20 @@ final class Scene {
 
       int hideTick;
 
+      /**
+       * The attack sequence step whose clip an attack shows, held across ticks as the client holds
+       * it, and {@link AttackClips#NO_STEP} outside an attack (docs/findings/attack-clips.md).
+       */
+      int heldStep = AttackClips.NO_STEP;
+
+      /** The token an attack shows this tick, by {@link AttackClips}; null outside an attack. */
+      String attackToken;
+
+      /** The attack clip shown last tick, and its frame (-1 where not scheduled), while attacking. */
+      String lastAttackToken;
+
+      int lastAttackFrame = -1;
+
       Unit(int directions, int firstTick, SplittableRandom random) {
         this.firstTick = firstTick;
         facing = new Facing(directions);
@@ -371,6 +393,8 @@ final class Scene {
     private static final int RUN_PHASE_TICKS = 20;
 
     private static final String IDLE = "idle1";
+
+    private static final String ATTACK = "attack1";
 
     /** Game units a clip's unit covers: docs/parity/README.md, placement-scale. */
     static final float GAME_UNITS_PER_CLIP_UNIT = 40f;
@@ -383,9 +407,38 @@ final class Scene {
 
     private int bottomSide;
 
+    /** The percent each buff scales its carrier's body by, 0 for none: placement-scale. */
+    private final ToIntFunction<String> buffScales;
+
     Units(Roster roster, ArtLibrary library) {
+      this(roster, library, buff -> 0);
+    }
+
+    Units(Roster roster, ArtLibrary library, ToIntFunction<String> buffScales) {
       this.roster = roster;
       this.library = library;
+      this.buffScales = buffScales;
+    }
+
+    /**
+     * What a character's body is scaled by beyond its row's Scale: 16.402.20's buff list on its
+     * graphics multiplies Scale / 100 of each buff it holds whose row scales the body
+     * (docs/findings/unit-art-scale.md, "The buff factor"). Each instance told counts, so stacked
+     * instances multiply (Believed: one list entry per instance). Projectiles and area effects hold no
+     * such list.
+     */
+    float buffFactor(EntityFrame entity) {
+      if (entity.kind() == EntityKind.PROJECTILE || entity.kind() == EntityKind.AREA_EFFECT) {
+        return 1f;
+      }
+      float factor = 1f;
+      for (StatusFrame status : entity.statuses()) {
+        int percent = buffScales.applyAsInt(status.name());
+        if (percent != 0) {
+          factor = factor * percent * 0.01f;
+        }
+      }
+      return factor;
     }
 
     /** Takes a tick: the states and facings of the entities in it. */
@@ -426,6 +479,7 @@ final class Scene {
           unit.stateTick = frame.tick();
         }
         unit.facing.update(entity.headingX(), entity.headingY(), bottomSide, frame.tick());
+        unit.attackToken = attackToken(row, unit, entity, frame.tick());
         if (row.hiding() != null) {
           hide(unit, row.hiding(), entity, frame.tick(), fresh);
         }
@@ -433,6 +487,111 @@ final class Scene {
       }
       units.clear();
       units.putAll(kept);
+    }
+
+    /** A row's clips and export for an entity: its side's, or its shield's while one holds. */
+    private record BodyArt(Roster.ClipSet clips, String export) {}
+
+    private BodyArt bodyArt(Roster.Row row, EntityFrame entity) {
+      boolean blue = entity.side() == bottomSide;
+      Roster.ClipSet clips = clips(row, blue);
+      String export = blue ? row.blue() : row.red();
+      // The shield's art while the battle says one holds: docs/parity/README.md, shield-art.
+      Roster.ClipSet shield = blue ? row.blueShieldClips() : row.redShieldClips();
+      if (entity.shield() > 0 && !shield.tokens().isEmpty()) {
+        clips = shield;
+        export = blue ? row.blueShield() : row.redShield();
+      }
+      return new BodyArt(clips, export);
+    }
+
+    /**
+     * The attack token an attacking unit shows this tick, by the client's rule ({@link
+     * AttackClips}), holding the sequence step it shows from tick to tick; null outside an attack,
+     * which lets go of the step held, as any update of the client's outside an attack does. A slot
+     * whose clip the row lacks shows {@code attack1} (the client reports it as an error).
+     */
+    private String attackToken(Roster.Row row, Unit unit, EntityFrame entity, int tick) {
+      if (!action(entity).equals(ATTACK)) {
+        unit.heldStep = AttackClips.NO_STEP;
+        unit.lastAttackToken = null;
+        return null;
+      }
+      Roster.Attack attack = row.attack();
+      BodyArt look = bodyArt(row, entity);
+      int clips = AttackClips.count(look.clips());
+      AttackClips.Rule rule = AttackClips.rule(attack, clips);
+      // A first step with a VisualHitSpeed takes another frame rule, and lets go of the step held on
+      // every update: not drawn, it shows attack1 (docs/findings/attack-clips.md).
+      if (rule == AttackClips.Rule.ONE || rule != AttackClips.Rule.CYCLE && attack.visualHitSpeedMs() > 0) {
+        return null;
+      }
+      AttackTime time = AttackTime.of(entity, row.loadTimeMs(), row.hitSpeedMs(), tick - unit.stateTick);
+      int slot =
+          rule == AttackClips.Rule.CYCLE
+              ? AttackClips.cycleSlot(time.timerMs(), time.periodMs(), attack.finishTimeMs(), clips)
+              : sequenceSlot(row, unit, entity, look, time, rule == AttackClips.Rule.SEQUENCE_RESET);
+      String token = AttackClips.token(slot);
+      token = look.clips().has(token) ? token : ATTACK;
+      if (rule == AttackClips.Rule.SEQUENCE_RESET) {
+        // What the reset switch compares the step held against on the next tick.
+        unit.lastAttackToken = token;
+        unit.lastAttackFrame = attackClipFrame(attackClip(row, unit, look, token), time.timerMs(), time.periodMs());
+      }
+      return token;
+    }
+
+    /**
+     * The slot of a row drawn by its attack sequence: the battle's step is taken once its clip, timed
+     * on the attack timer within its cycle as a first attack is, shows a frame past 0, its wind-up
+     * begun; with {@code ResetHitTimerWhenNoTarget}, also once the step held has played its clip to
+     * the end. Until then the step held shows, timed on the whole timer.
+     */
+    private int sequenceSlot(Roster.Row row, Unit unit, EntityFrame entity, BodyArt look, AttackTime time, boolean reset) {
+      List<Integer> sequence = row.attack().sequence();
+      int battle = entity.attack().sequenceIndex();
+      int timer = time.timerMs();
+      int hitSpeed = time.periodMs();
+      if (unit.heldStep != battle && AttackClips.inSequence(sequence, battle) && hitSpeed > 0) {
+        int entry = sequence.get(battle);
+        int taken = reset ? AttackClips.switchSlot(entry) : AttackClips.stepSlot(entry);
+        boolean starts =
+            attackClipFrame(attackClip(row, unit, look, AttackClips.token(taken)), timer % hitSpeed, hitSpeed) > 0;
+        boolean ends = false;
+        if (reset && unit.heldStep != AttackClips.NO_STEP) {
+          String held = AttackClips.token(AttackClips.stepSlot(sequence.get(unit.heldStep)));
+          ScArt.Clip clip = attackClip(row, unit, look, held);
+          ends =
+              held.equals(unit.lastAttackToken)
+                  && AttackClips.playedOut(attackClipFrame(clip, timer, hitSpeed), unit.lastAttackFrame, clip.frameCount());
+        }
+        if (starts || ends) {
+          unit.heldStep = battle;
+          return taken;
+        }
+      }
+      return AttackClips.stepSlot(sequence.get(AttackClips.drawnStep(sequence, unit.heldStep, battle)));
+    }
+
+    /** A unit's attack clip of a token in its facing; {@code attack1}'s where the row lacks the token. */
+    private ScArt.Clip attackClip(Roster.Row row, Unit unit, BodyArt look, String token) {
+      String shown = look.clips().has(token) ? token : ATTACK;
+      int[] digits = look.clips().tokens().get(shown);
+      int index = Math.min(unit.facing.clip(), digits.length - 1);
+      return library.art(row.sc()).export(look.export() + "_" + shown + "_" + digits[index]);
+    }
+
+    /**
+     * The frame an attack clip shows at an attack timer, by W-05's schedule, or -1 for a clip the
+     * schedule does not time (no label past frame 0), as {@link #tokenSprite} draws it.
+     */
+    static int attackClipFrame(ScArt.Clip clip, int timerMs, int hitSpeedMs) {
+      int label = clip.label("action_frame");
+      label = label >= 0 ? label : clip.label("action_frame1");
+      if (hitSpeedMs <= 0 || label <= 0) {
+        return -1;
+      }
+      return ClipClock.attackFrame(timerMs, hitSpeedMs, clip.durationMs(), clip.frameCount(), label);
     }
 
     /**
@@ -648,19 +807,17 @@ final class Scene {
         EntityFrame previous,
         float share) {
       boolean blue = entity.side() == bottomSide;
-      Roster.ClipSet clips = clips(row, blue);
-      String export = blue ? row.blue() : row.red();
-      // The shield's art while the battle says one holds: docs/parity/README.md, shield-art.
-      Roster.ClipSet shield = blue ? row.blueShieldClips() : row.redShieldClips();
-      if (entity.shield() > 0 && !shield.tokens().isEmpty()) {
-        clips = shield;
-        export = blue ? row.blueShield() : row.redShield();
-      }
+      BodyArt body = bodyArt(row, entity);
+      Roster.ClipSet clips = body.clips();
+      String export = body.export();
       ScArt art = library.art(row.sc());
-      float scale = GAME_UNITS_PER_CLIP_UNIT * row.scalePercent() / 100f;
+      float scale = GAME_UNITS_PER_CLIP_UNIT * row.scalePercent() / 100f * buffFactor(entity);
       float alpha = entity.hidden() ? HIDDEN_ALPHA : 1f;
       int lift = lift(entity);
       String token = token(entity, clips);
+      if (ATTACK.equals(token) && unit.attackToken != null) {
+        token = unit.attackToken;
+      }
       if (token != null) {
         return tokenSprite(row, unit, entity, tick, x, y, clips, export, token, art, scale, lift, alpha);
       }
@@ -743,11 +900,12 @@ final class Scene {
       int clock = token.startsWith("run") ? inState + unit.runPhaseTicks : inState;
       int frame;
       boolean scheduled = true;
-      if (token.startsWith("attack") && row.hitSpeedMs() > 0 && label > 0) {
+      AttackTime attack = AttackTime.of(entity, row.loadTimeMs(), row.hitSpeedMs(), inState);
+      if (token.startsWith("attack") && attack.periodMs() > 0 && label > 0) {
         frame =
             ClipClock.attackFrame(
-                attackTimerMs(row.loadTimeMs(), inState),
-                row.hitSpeedMs(),
+                attack.timerMs(),
+                attack.periodMs(),
                 clip.durationMs(),
                 clip.frameCount(),
                 label);
@@ -808,8 +966,12 @@ final class Scene {
 
     private static int group(String layer) {
       return switch (layer) {
+        // The client's layers under `Shadow` (docs/findings/effects-composition.md, "Layers").
+        case "Background1", "Background2", "Background3", "Base" -> UNDER;
         case "Object" -> OBJECT;
         case "Above", "HealthBars", "Overlay" -> ABOVE;
+        // Not a scene layer of the client's: where the timer's container sits was not read.
+        case EffectsHook.TIMER_LAYER -> BARS;
         default -> GROUND;
       };
     }
@@ -843,7 +1005,7 @@ final class Scene {
       }
       return switch (entity.state()) {
         case MOVING, SPAWN_PATHFIND, INGAME_PATHFIND, ROUTE_FOLLOWING_ALTERNATE -> "run1";
-        case ATTACKING -> "attack1";
+        case ATTACKING -> ATTACK;
         case DEPLOYING, WAITING_TO_DEPLOY -> "deploy1";
         case DASHING -> "dash1";
         case JUMPING -> "jump1";
@@ -851,24 +1013,18 @@ final class Scene {
         default -> IDLE;
       };
     }
-
-    /**
-     * The attack timer of a unit attacking, derived, as the API does not tell it yet: the battle
-     * credits the load time and advances the timer in the tick the attack starts (crforge {@code
-     * core/.../pathfinding/target/AttackTimerAdvance.java} @
-     * a6bf6f4f4a54212dc10ed70ee4b3fa0b00c8085c). It holds for a unit that starts attacking afresh;
-     * a retarget keeps or rebases the battle's timer, which this cannot see
-     * (docs/parity/README.md, attack-timer).
-     */
-    static int attackTimerMs(int loadTimeMs, int ticksInState) {
-      return loadTimeMs + (ticksInState + 1) * ClipClock.TICK_MS;
-    }
   }
 
   /** Collects an entity's sprites by paint group. */
   private static final class Paint {
     final List<List<Item>> groups =
-        List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        List.of(
+            new ArrayList<>(),
+            new ArrayList<>(),
+            new ArrayList<>(),
+            new ArrayList<>(),
+            new ArrayList<>(),
+            new ArrayList<>());
 
     /** Items that are a character's own art, by identity: see {@link Scene#isOwnArt}. */
     final Set<Item> ownArt = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -972,7 +1128,7 @@ final class Scene {
     Map<Integer, Stage.KingPose> poses = new TreeMap<>();
     List<Sprite> decos = List.of();
     if (stage != null) {
-      stage.under(bottomSide, latest.tick()).forEach(sprite -> paint.add(GROUND, sprite));
+      stage.under(bottomSide, latest.tick()).forEach(sprite -> paint.add(UNDER, sprite));
       decos = stage.decos(bottomSide, latest.tick());
     }
     int nextDeco = 0;

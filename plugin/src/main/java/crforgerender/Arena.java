@@ -46,7 +46,11 @@ final class Arena {
   /** What a destroyed tower leaves. */
   record Ruin(String sc, String export) {}
 
-  /** A tower's art. Parts it has not are null. */
+  /**
+   * A tower's art. Parts it has not are null. {@code turretMovement} is the row's TurretMovement where
+   * it sets HasRotationOnTimeline, so the client poses its {@code turret} child, and -1 where it does
+   * not; {@code projectile} is the row's Projectile, or null.
+   */
   record Tower(
       String sc,
       String blue,
@@ -55,6 +59,8 @@ final class Arena {
       String redTop,
       int hitSpeedMs,
       int loadTimeMs,
+      int turretMovement,
+      String projectile,
       Troop troop,
       Ruler ruler,
       Ruin ruin) {}
@@ -101,6 +107,8 @@ final class Arena {
         value.getString("redTop", null),
         value.getInt("hitSpeedMs"),
         value.getInt("loadTimeMs"),
+        value.getInt("turretMovement", -1),
+        value.getString("projectile", null),
         troop == null
             ? null
             : new Troop(

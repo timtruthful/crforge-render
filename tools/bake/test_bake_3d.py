@@ -16,8 +16,10 @@ from bake_3d import (
     Refused,
     accessor,
     asm_states,
+    attack_sequence,
     check_hides,
     check_override,
+    overlay_textures,
     environment,
     face_direction,
     ktx2_level0,
@@ -339,7 +341,7 @@ class Materials(unittest.TestCase):
         with self.assertRaises(Refused):
             resolve_rmat("assets/a.rmat", read)
 
-    def test_an_override_with_another_shader_a_field_6_or_no_diffuse_is_refused(self):
+    def test_an_override_with_another_shader_or_a_field_6_is_refused(self):
         files = {
             "assets/wings.rmat": rmat(parent="vfx.rmat", textures=[("mainTex", "r.ktx")]),
             "assets/vfx.rmat": rmat(shader="vfx_mask2", blend=6),
@@ -348,9 +350,22 @@ class Materials(unittest.TestCase):
             "assets/base.rmat": BASE_PBR,
         }
         read, _ = package(files)
-        for path in ("assets/wings.rmat", "assets/glass.rmat", "assets/normal.rmat"):
+        for path in ("assets/wings.rmat", "assets/glass.rmat"):
             with self.assertRaises(Refused, msg=path):
                 check_override(resolve_rmat(path, read))
+        # No diffuse of its own is drawn: the override is laid over the embedded material.
+        check_override(resolve_rmat("assets/normal.rmat", read))
+
+    def test_an_override_is_laid_over_the_embedded_materials_textures(self):
+        # GiantHero's mat_hero_giant_lod1: only normalTex, over base_pbr's empty slots. The client
+        # keeps each slot the override gives and fills the rest from the embedded material.
+        read, _ = package({"assets/normal.rmat": rmat(parent="base.rmat", textures=[("normalTex", "n.ktx")]), "assets/base.rmat": BASE_PBR})
+        resolved = resolve_rmat("assets/normal.rmat", read)
+        embedded = {"diffuseTex": "body.ktx#repeat", "normalTex": "body_n.ktx", "maskTex": ""}
+        self.assertEqual(overlay_textures(resolved, embedded), {"diffuseTex": "body.ktx#repeat", "normalTex": "n.ktx"})
+        # One with its own diffuse keeps it.
+        own = {"chain": ["assets/eyes.rmat"], "shader": "uber_pbr", "blends": [], "textures": {"diffuseTex": "eye.ktx", "normalTex": ""}}
+        self.assertEqual(overlay_textures(own, embedded), {"diffuseTex": "eye.ktx", "normalTex": "body_n.ktx"})
 
     def overridden(self, name="eye", index=1, material="eyes_override"):
         return {"geomIndex": index, "name": name, "material": material, "resolved": {"chain": ["assets/%s.rmat" % material]}}
@@ -362,9 +377,19 @@ class Materials(unittest.TestCase):
         self.assertEqual(materials[1]["name"], "eyes_override")
         self.assertEqual(materials[1]["override"]["resolved"]["chain"], ["assets/eyes_override.rmat"])
 
-    def test_meshes_overridden_with_one_rmat_share_one_material(self):
+    def test_one_rmat_over_two_embedded_materials_is_two_materials(self):
+        # The override is laid over each mesh's own embedded material, so each pair is one material.
         overrides = [self.overridden("main", 0, "m"), self.overridden("eye", 1, "m")]
         model, materials, _ = read_model(*tiny_model(second_mesh=True), overrides)
+        self.assertEqual([p["material"] for p in model["mesh"]["parts"]], [0, 1])
+        self.assertEqual([m["name"] for m in materials], ["m", "m"])
+        self.assertEqual([m["embedded"]["name"] for m in materials], ["main", "eyes"])
+
+    def test_meshes_overridden_with_one_rmat_over_one_embedded_material_share_one_material(self):
+        gltf, binary = tiny_model(second_mesh=True)
+        gltf["meshes"][1]["primitives"][0]["material"] = 0
+        overrides = [self.overridden("main", 0, "m"), self.overridden("eye", 1, "m")]
+        model, materials, _ = read_model(gltf, binary, overrides)
         self.assertEqual([p["material"] for p in model["mesh"]["parts"]], [0, 0])
         self.assertEqual([m["name"] for m in materials], ["m"])
 
@@ -448,15 +473,45 @@ class Scenes(unittest.TestCase):
         states = asm_states(self.hiding(event), REMAPPING)
         self.assertEqual([h["part"] for h in states["Attack"]["hides"]], ["weapon_fx_s", "weapon_lod1"])
 
-    def test_a_hide_mesh_event_without_both_frames_is_refused(self):
-        # SkeletonTrooper's Deploy has neither; EliteArcherHero's Attack has no EndFrame.
-        for event in (
-            {"Event": "HideMesh", "GeometryNames": ["skydiver_wings_lod1"], "HideMesh": True},
-            {"Event": "HideMesh", "GeometryNames": ["WeaponArrow1_LOD1"], "HideMesh": True, "Frame": 17},
-            {"Event": "HideMesh", "GeometryNames": ["weapon_lod0"], "HideMesh": True, "HasEndFrame": True, "EndFrame": 127},
+    def test_a_hide_mesh_event_with_no_end_frame_at_the_clips_first_frame_hides_for_the_whole_state(self):
+        # SkeletonTrooper's Deploy: no Frame, no EndFrame. The client hides the part at frame 0 and
+        # shows it again only when the actor changes state, so it is hidden on every frame.
+        event = {"Event": "HideMesh", "GeometryNames": ["skydiver_wings_lod1"], "HideMesh": True}
+        states = asm_states(self.hiding(event), REMAPPING)
+        self.assertEqual(states["Attack"]["hides"], [{"part": "skydiver_wings_lod1", "from": 0, "to": None}])
+        check_hides(states, {"mesh": {"parts": [{"name": "skydiver_wings_lod1"}]}}, {"i": {"frames": 60}, "a": {"frames": 25}})
+        self.assertEqual(states["Attack"]["hides"], [{"part": "skydiver_wings_lod1", "from": 0, "to": 25}])
+        # An EndFrame without HasEndFrame does not count, as in the client.
+        states = asm_states(self.hiding(dict(event, EndFrame=12)), REMAPPING)
+        self.assertEqual(states["Attack"]["hides"], [{"part": "skydiver_wings_lod1", "from": 0, "to": None}])
+
+    def test_a_hide_mesh_event_with_no_frame_starts_at_frame_0(self):
+        # The data leaves Frame out where it is 0, as the hero Tombstone's collection Intro does.
+        event = {"Event": "HideMesh", "GeometryNames": ["weapon_lod0"], "HideMesh": True, "HasEndFrame": True, "EndFrame": 127}
+        states = asm_states(self.hiding(event), REMAPPING)
+        self.assertEqual(states["Attack"]["hides"], [{"part": "weapon_lod0", "from": 0, "to": 127}])
+
+    def test_a_whole_state_hide_in_a_clip_with_a_start_frame_hides_from_frame_0(self):
+        # The Dark Prince's mounted Charge_NoShield: Frame 9 in a clip that starts at frame 9.
+        event = {"Event": "HideMesh", "GeometryNames": ["Weapon2_LOD1"], "HideMesh": True, "Frame": 9}
+        asm = self.hiding(event)
+        asm["States"][1]["StartFrame"] = 9
+        states = asm_states(asm, REMAPPING)
+        self.assertEqual(states["Attack"]["hides"], [{"part": "Weapon2_LOD1", "from": 0, "to": None}])
+
+    def test_a_hide_mesh_event_with_no_end_frame_later_in_the_clip_is_refused(self):
+        # EliteArcherHero's Attack: from frame 17, no EndFrame. The client keeps the arrow hidden
+        # into the state's next entry, which a hide by the clip's frames cannot say.
+        for event, start_frame in (
+            ({"Event": "HideMesh", "GeometryNames": ["WeaponArrow1_LOD1"], "HideMesh": True, "Frame": 17}, None),
+            # The Dark Prince's Skill_NoShield: no Frame in a clip that starts at frame 10.
+            ({"Event": "HideMesh", "GeometryNames": ["Weapon2_LOD1"], "HideMesh": True}, 10),
         ):
+            asm = self.hiding(event)
+            if start_frame is not None:
+                asm["States"][1]["StartFrame"] = start_frame
             with self.assertRaises(Refused):
-                asm_states(self.hiding(event), REMAPPING)
+                asm_states(asm, REMAPPING)
 
     def test_a_hide_mesh_event_that_does_not_hide_or_runs_backwards_is_refused(self):
         for event in (
@@ -561,6 +616,48 @@ class Scenes(unittest.TestCase):
     def test_a_light_that_points_up_is_refused(self):
         with self.assertRaises(Refused):
             environment(self.env(light_rot=(60, 0, 0)))
+
+
+class AttackSequences(unittest.TestCase):
+    REMAP = {"0": "Walk", "1": "Idle", "2": "Attack", "6": "Attack2", "7": "Attack3", "8": "Attack4"}
+
+    def states(self, *names, frame=13):
+        return {name: {"clip": "c/" + name, "markers": {"action_frame": frame}} for name in names}
+
+    def test_a_row_drawn_by_its_sequence_keeps_its_entries_in_order(self):
+        row = {"AttackSequence": [0, 1, 2, 3]}
+        states = self.states("Attack", "Attack2", "Attack3", "Attack4")
+        self.assertEqual(attack_sequence(row, states, self.REMAP), [0, 1, 2, 3])
+
+    def test_no_sequence_one_entry_or_no_slot_6_or_7_state_is_not_drawn_by_it(self):
+        states = self.states("Attack", "Attack2")
+        self.assertIsNone(attack_sequence({}, states, self.REMAP))
+        self.assertIsNone(attack_sequence({"AttackSequence": [1]}, states, self.REMAP))
+        self.assertIsNone(attack_sequence({"AttackSequence": [0, 3]}, self.states("Attack", "Attack4"), self.REMAP))
+
+    def test_an_entry_past_3_picks_the_attacks_own_slot(self):
+        states = self.states("Attack", "Attack2")
+        self.assertEqual(attack_sequence({"AttackSequence": [1, 4]}, states, self.REMAP), [1, 4])
+
+    def test_a_step_whose_state_is_missing_random_or_untimed_is_refused(self):
+        row = {"AttackSequence": [0, 1, 2]}
+        missing = self.states("Attack", "Attack2")
+        random = dict(self.states("Attack", "Attack2"), Attack3={"random": ["Attack"], "markers": {}})
+        untimed = dict(self.states("Attack", "Attack2"), **self.states("Attack3", frame=0))
+        for states in (missing, random, untimed):
+            with self.assertRaises(Refused):
+                attack_sequence(row, states, self.REMAP)
+
+    def test_a_row_timed_by_attack_state_count_or_resetting_its_timer_is_refused(self):
+        states = self.states("Attack", "Attack2")
+        for extra in ({"AttackStateCount": 2}, {"ResetHitTimerWhenNoTarget": True}):
+            with self.assertRaises(Refused):
+                attack_sequence(dict({"AttackSequence": [0, 1]}, **extra), states, self.REMAP)
+
+    def test_a_sequence_that_is_not_a_list_of_entries_is_refused(self):
+        for order in ([0, -1], [0, "1"], [True, 1], "0,1"):
+            with self.assertRaises(Refused):
+                attack_sequence({"AttackSequence": order}, self.states("Attack", "Attack2"), self.REMAP)
 
 
 if __name__ == "__main__":

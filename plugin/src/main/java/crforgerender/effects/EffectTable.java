@@ -99,6 +99,10 @@ public final class EffectTable {
    * One entity table's use of a row name.
    *
    * @param numbers a buff's numbers its effects read, by column
+   * @param deployFilter a character's or building's DeployBaseAnimExportName, an export of the client's
+   *     own filter file, or null: the clip its art plays as it starts deploying (docs/findings/deploy.md)
+   * @param useAnimator UseAnimator at the end of the row's AttachedCharacter chain: a row with directional
+   *     clips plays its deploy clip only with it
    */
   public record Row(
       Map<String, String> columns,
@@ -109,12 +113,14 @@ public final class EffectTable {
       boolean kamikaze,
       String filter,
       String hitFilter,
-      String cloneFilter) {
+      String cloneFilter,
+      String deployFilter,
+      boolean useAnimator) {
 
     /** A row as before colours were read. */
     public Row(
         Map<String, String> columns, boolean flyingBody, String projectile, boolean loopMove, Map<String, Integer> numbers) {
-      this(columns, flyingBody, projectile, loopMove, numbers, false, null, null, null);
+      this(columns, flyingBody, projectile, loopMove, numbers, false, null, null, null, null, false);
     }
 
     int number(String column) {
@@ -132,6 +138,9 @@ public final class EffectTable {
 
   private final Map<String, Filter> filters = new HashMap<>();
 
+  /** Each buff's Scale its carrier's body takes, by row: docs/findings/unit-art-scale.md. */
+  private final Map<String, Integer> buffScales = new HashMap<>();
+
   /** The file the client's own filters are in, and its clone look. */
   private final String filterFile;
 
@@ -146,6 +155,12 @@ public final class EffectTable {
     }
     filterFile = root.getString("filterFile", "effects");
     cloneFilter = root.getString("cloneFilter", null);
+    JsonValue scales = root.get("buffScales");
+    if (scales != null) {
+      for (JsonValue value : scales) {
+        buffScales.put(value.name(), value.asInt());
+      }
+    }
     Set<String> ruins = new HashSet<>();
     for (JsonValue ruin : root.get("ruins")) {
       ruins.add(ruin.asString());
@@ -254,7 +269,9 @@ public final class EffectTable {
         value.getBoolean("kamikaze", false),
         value.getString("filter", null),
         value.getString("hitFilter", null),
-        value.getString("cloneFilter", null));
+        value.getString("cloneFilter", null),
+        value.getString("deployFilter", null),
+        value.getBoolean("useAnimator", false));
   }
 
   /**
@@ -271,6 +288,17 @@ public final class EffectTable {
   public Row row(String name, String section) {
     Map<String, Row> sections = rows.get(name);
     return sections == null ? null : sections.get(section);
+  }
+
+  /**
+   * The percent a buff scales its carrier's body by, or 0 for a buff that does not: 16.402.20's buff
+   * list on a character's graphics (docs/findings/unit-art-scale.md, "The buff factor").
+   *
+   * @param buff the buff's row
+   * @return its Scale, or 0
+   */
+  public int buffScalePercent(String buff) {
+    return buffScales.getOrDefault(buff, 0);
   }
 
   /** A filter by its key, or null. */

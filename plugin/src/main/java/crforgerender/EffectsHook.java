@@ -41,12 +41,35 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
 
   private final Map<Integer, Scene.Sprite> poses = new HashMap<>();
 
+  /** The deploy timers of card plays, or null for none: a scene with no HUD bake. */
+  private final DeployTimers timers;
+
+  private int timerTick;
+
+  /** The side at the bottom of the view the tick being taken was told in: a side's art is its own. */
+  private int tickBottomSide;
+
+  /** The paint layer a deploy timer takes: with the bars (docs/parity/README.md, deploy-timer). */
+  static final String TIMER_LAYER = "DeployTimer";
+
+  /** Each attacking unit's attack timer on the last tick, for the wind-up's crossing. */
+  private final Map<Integer, Integer> attackTimers = new HashMap<>();
+
+  /** The attack timers of the tick being taken. */
+  private final Map<Integer, Integer> nowAttackTimers = new HashMap<>();
+
   EffectsHook(EffectTable table, Roster roster, ArtLibrary library, Scene.Units units) {
+    this(table, roster, library, units, null);
+  }
+
+  /** As the other, with the HUD bake's cards, whose plays show a deploy timer. */
+  EffectsHook(EffectTable table, Roster roster, ArtLibrary library, Scene.Units units, HudData hud) {
     this.table = table;
     this.roster = roster;
     this.library = library;
     this.units = units;
     effects = new Effects(table, this, this::lift);
+    timers = hud == null ? null : new DeployTimers(hud);
   }
 
   /**
@@ -64,7 +87,12 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
 
   /** Takes a tick, after the units have. */
   void tick(TickFrame frame, int viewBottomSide) {
+    tickBottomSide = viewBottomSide;
     effects.tick(frame, viewBottomSide);
+    if (timers != null) {
+      timers.tick(frame, viewBottomSide, this::timerClip);
+      timerTick = frame.tick();
+    }
     Map<Integer, Scene.Sprite> nowPoses = new HashMap<>();
     for (EntityFrame entity : frame.entities()) {
       if (entity.kind() != EntityKind.TROOP && entity.kind() != EntityKind.BUILDING) {
@@ -75,6 +103,11 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
           || !row.columns().containsKey("MoveEffect") && !row.columns().containsKey("AttackStartEffect")) {
         continue;
       }
+      if (AttackTime.told(entity)) {
+        // The battle's timer, followed on every tick: a retarget it keeps the timer through is no
+        // new attack.
+        nowAttackTimers.put(entity.id(), entity.attack().timerMs());
+      }
       Scene.Sprite pose = units.pose(entity, frame.tick());
       if (pose == null) {
         continue;
@@ -84,6 +117,9 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
     }
     poses.clear();
     poses.putAll(nowPoses);
+    attackTimers.clear();
+    attackTimers.putAll(nowAttackTimers);
+    nowAttackTimers.clear();
   }
 
   /** Takes a change of view with no tick told, after the units have. */
@@ -128,25 +164,29 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
   }
 
   /**
-   * The wind-up fires as the attack rule enters its stretch (W-05), and on an attack's first tick if
-   * its timer is already in it, as no tick of the attack came before. Strikes are the battle's.
+   * The wind-up fires as the attack rule enters its stretch (W-05) from the tick before. The timer
+   * is the battle's ({@link AttackTime}), followed on every tick whatever the state, so the stretch
+   * follows a retarget and a speed buff; on a unit's first tick told, or a derived timer's first
+   * tick attacking, it fires if the timer is already in it, as no tick came before. Strikes are the
+   * battle's.
    */
   private void attack(EntityFrame entity, Scene.Sprite pose, ScArt.Clip clip) {
     Roster.Row row = roster.row(entity.name());
     int label = clip.label("action_frame");
     label = label >= 0 ? label : clip.label("action_frame1");
-    if (row == null || row.hitSpeedMs() <= 0 || label <= 0) {
+    if (row == null || label <= 0) {
       return;
     }
-    int period = row.hitSpeedMs();
     int inState = pose.timeMs() / ClipClock.TICK_MS;
-    int timer = Scene.Units.attackTimerMs(row.loadTimeMs(), inState);
-    int window = Math.min(period, clip.durationMs());
+    AttackTime attack = AttackTime.of(entity, row.loadTimeMs(), row.hitSpeedMs(), inState);
+    if (attack.periodMs() <= 0) {
+      return;
+    }
+    nowAttackTimers.put(entity.id(), attack.timerMs());
+    int window = Math.min(attack.periodMs(), clip.durationMs());
     int lead = Math.max(1, window * label / clip.frameCount());
-    int start = period - lead;
-    int was = timer - ClipClock.TICK_MS;
-    if (timer % period >= start
-        && (inState == 0 || was % period < start || was / period < timer / period)) {
+    int was = inState == 0 && !AttackTime.told(entity) ? -1 : attackTimers.getOrDefault(entity.id(), -1);
+    if (attack.windsUp(was, lead)) {
       effects.fire("AttackStartEffect", entity);
     }
   }
@@ -168,6 +208,39 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
               part.lift(), part.scale() * Scene.Units.GAME_UNITS_PER_CLIP_UNIT, part.angle(), part.timeMs(),
               part.alpha(), false, null, part.reach()));
     }
+    paintTimers(bottomSide, add);
+  }
+
+  /** A deploy timer clip's facts, or null for one the HUD bake has not. */
+  private DeployTimers.Clip timerClip(String export) {
+    ScArt.Clip clip = library.art(HudPainter.UI).export(export);
+    if (clip == null || clip.frameCount() == 0 || clip.label(DeployTimers.END) < 0) {
+      return null;
+    }
+    return new DeployTimers.Clip(clip.frameCount(), clip.fps(), clip.label(DeployTimers.END));
+  }
+
+  /**
+   * The deploy timers at the last tick, as sprites of the HUD's clips at their play's point: the
+   * renderer draws a HUD clip at the HUD's scale, as it draws a bar.
+   */
+  private void paintTimers(int bottomSide, BiConsumer<String, Scene.Sprite> add) {
+    if (timers == null) {
+      return;
+    }
+    for (DeployTimers.Timer timer : timers.timers()) {
+      String export = DeployTimers.export(timer.side() == bottomSide);
+      DeployTimers.Clip clip = timerClip(export);
+      int age = DeployTimers.ageMs(timer, timerTick);
+      int frame = clip == null ? -1 : DeployTimers.frame(clip, timer.deployMs(), age);
+      if (frame >= 0) {
+        add.accept(
+            TIMER_LAYER,
+            new Scene.Sprite(
+                timer.id(), timer.side(), "", HudPainter.UI, export, frame, false, timer.x(), timer.y(), 0, 1, 0,
+                age, 1f, false));
+      }
+    }
   }
 
   @Override
@@ -187,6 +260,16 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
           ScArt.Clip clip = library.art(sc).export(export);
           return clip == null ? new int[] {1, 0} : new int[] {Math.max(1, clip.frameCount()), clip.fps()};
         });
+  }
+
+  @Override
+  public boolean directional(EntityFrame entity) {
+    Roster.Row row = roster.row(entity.name());
+    if (row == null) {
+      return false;
+    }
+    Roster.ClipSet clips = entity.side() == tickBottomSide ? row.blueClips() : row.redClips();
+    return clips != null && !clips.tokens().isEmpty();
   }
 
   @Override

@@ -1,10 +1,10 @@
 {
  "bakes": {
   "audio": {
-   "code": "93424efd5aa36fe0653f30197fb0b224b18efbd2bca3c5530d8bbf858cbd228f",
+   "code": "ce0f77a8df1c8c34dc3a39c37f4f0db61538d1617d8397f3a8860c2261104c37",
    "files": {
-    "audio-gaps.tsv": "ed3e1e6d718b3189196dc8b31b02ab983969f3a5627d3d4fbe361d9b1215a3b1",
-    "audio-manifest.tsv": "9d499ea3b35174ec14256d7fb7161d9f377da500c722ad125c7ad3ae2428aef2",
+    "audio-gaps.tsv": "10f79712bab1ebc13e1d2c0da33bb55c30c8e06b84b2cd6b698b667d8f5f5fdc",
+    "audio-manifest.tsv": "c4c343b3055126abdb894c0e7784dcb5f54be886bd69b6aa553f8d83167d1367",
     "samples/card_champion_archer_queen/0.wav": "af425a62212ce72ec674754817c55f787c241aae10b6b898244615e316e7ffc8",
     "samples/card_champion_archer_queen/1.wav": "717962df21b27cbb309f3f65c922de1a7d871b56efa8c98eb7dce5b00bab28f5",
     "samples/card_champion_archer_queen/2.wav": "17c573702a925492a6b466a958829abe81df4f662a4806bde368f7ebde3df845",
@@ -312,6 +312,8 @@
     "samples/card_epic_giant_skeleton/2.wav": "be06507ffce0eeea2b48a828385150416628c1263256e19bafdd0ab9ce2bae2a",
     "samples/card_epic_giant_skeleton/3.wav": "5eecf2cda66075edd78ef15b99c298718daab0ed285c826c54f4ca5e72797353",
     "samples/card_epic_giant_skeleton/4.wav": "1889b0551662920286071d193b6de5c767d8c2594e75f1f0e46042f62ad5ce74",
+    "samples/card_epic_giant_skeleton/5.wav": "13ebe8c9848eee562ab5c8600ae4581d7ef05d7793005f9d19100aff6fe7511d",
+    "samples/card_epic_giant_skeleton/6.wav": "d8a96e61af5cca198fa752bc38fd43c2d41a129dc028d60662cec3b76d3da6fd",
     "samples/card_epic_goblin_barrel/0.wav": "4224534c76f8c4313c89d7cc0f229535c76d2b81c3f095f44b3e24ad3916afd4",
     "samples/card_epic_goblin_curse/0.wav": "6194b12f1aa58d2d7dacb5835aefbf3a9a413dae220ef01de1646c89f08d4ae5",
     "samples/card_epic_goblin_curse/1.wav": "2754ce1c663099248cd6b894db1a8795d968bdec5b4281af45ac090efca550e7",
@@ -373,6 +375,7 @@
     "samples/card_epic_skeleton_warrior/3.wav": "279f2c053445afe37beeca8f522ccae9c55d085161171559482f7c6f3a3eaccf",
     "samples/card_epic_tornado/0.wav": "3d3fa99bb0328efffe2e7f32f712494dc220628df37b6b8a8243d115861ea620",
     "samples/card_epic_vines/0.wav": "82f6f25247aecc69c93793a083f253e4ee6323b7724ccb9fb3bc6a7be60602df",
+    "samples/card_epic_vines/3.wav": "95ac8ef32d9f996eb9f33dd074fee6cd455fd74a6486ad3605942fc3f0f34fc2",
     "samples/card_epic_wallbreaker/0.wav": "88ff4364b6cb8f1d29d97b78b14e6980c18f9ad456a437dcb491d010835c72f8",
     "samples/card_epic_wallbreaker/1.wav": "6ebe7ec503b92e53675b289eaad7c8a886382ff988725fc61b8408730b22d48e",
     "samples/card_epic_wallbreaker/2.wav": "c1a50afbc381603102206918a002ed966ba4f11293424255410fef558ab175e3",
@@ -691,7 +694,9 @@
     "samples/card_rare_goblin_demolisher/5.wav": "68d0473e4076d763efee1181d2ebc4651ed11034aad977f1f843277e5f41a181",
     "samples/card_rare_goblin_demolisher/6.wav": "d57e46d3bcc97ec2a2cdbdc4a8dc3c174a177ce42eaa5121f9ace77b1f782ac6",
     "samples/card_rare_goblin_demolisher/7.wav": "5801d843f0388e5d59456b3f7443826b50a6fde73edb12cbe7b8e5007986d65e",
+    "samples/card_rare_goblin_hut/2.wav": "739a204337cc5237be66cacca262fb199ec52f8f35590eca79d70a1942db73a9",
     "samples/card_rare_goblin_hut/3.wav": "d77c1800b210da814c57a975b730e61ebae82b6911f8e870bbb82a0dd2ffbae1",
+    "samples/card_rare_goblin_hut/5.wav": "4a844b3feb04ede13afd88fd8a60994e89494413522365fc4df87427f8c07372",
     "samples/card_rare_heal/0.wav": "31d58e314c4c37fa2aa022c5f68d5f96750aeb771930e43c001857b73eec1c97",
     "samples/card_rare_heal_spirit/0.wav": "f08dc3c95403729f4179322a8d40524a851a6285fa98dc1509ac939a1431f6ec",
     "samples/card_rare_heal_spirit/1.wav": "c08159a8d6714cc1e287ce8e09c5ac97b4a3c1f25ce883a98e3baa2523f5e033",
@@ -813,13 +818,13 @@
     "samples/uncategorized/2.wav": "b41ab14b40c1e49b4069986d01560b92278a4944205d94cd25f48f6d5b0a253e",
     "samples/uncategorized/3.wav": "58b1fa16b265a6e57e6a3cbc393ba2dffc491a0f1094371eb9b17334315db29a"
    },
-   "tree": "827ad087d57f30e7d464603624f3befc1e875811bdb1f33efc1861817836db6b"
+   "tree": "1799c6b2de053ad68d3bcd1f31053310cf0b859c6a21836f2c76f88c42fb22fc"
   },
   "effects": {
-   "code": "9f47ddea2061906cbfd99f5fb7b1679bef088b9356d1ce69b985b9ede9ca3d71",
+   "code": "9e1ec9c99ecfb11bc682cab785f90b08ddb00ffb6cc0553b58980817c5f52be1",
    "files": {
-    "effects-manifest.json": "079493a55b1431d686615c5f8921ee4dc2cff8b22b048e3bf6099fcc25c14c7d",
-    "effects.json": "d5a0c4a21f71e6053bf067afd51a6aaf7f991a81aab9a74c098a2963f1b1686d",
+    "effects-manifest.json": "89e9f3c6a9b6f756dce6e0c6663f7a373bf1fd4f20d7e9a0dfecfae962826141",
+    "effects.json": "461b941cabff91e69b1fe61bea7843b175d18dc2df23e6d2d9b46ced1d339825",
     "sc/fx_building_clanwars_towers.json": "14f0bfca1ad534bdeb2598d00220306f99585f23b58a22beb52c188992e0e34c",
     "sc/fx_building_clanwars_towers_0.png": "6f3333b216f74e4a1028e085ed9000f5d4becebb67381a192ead269931046cd2",
     "sc/fx_building_mega_bomb.json": "6d39d1469d47f255a1c51e4e12d9cd12472c36c8790b5084d098ace76fa221ab",
@@ -836,7 +841,7 @@
     "sc/fx_chr_battle_ram_0.png": "fc2cde5fdd7c3fc9876f1af72486cd64553d331a6bff9b26628e6cd56d626133",
     "sc/fx_chr_battle_ram_evolution.json": "21e4e89692ff4497993e7ca02b8d853df7d3a9231852b1a89bdbe3a6a66e7aa9",
     "sc/fx_chr_battle_ram_evolution_0.png": "10bed2e7ec0e903c77f0bdd1be22f6970f28e8a4880f024a9e197c86767e7064",
-    "sc/fx_chr_boss_bandit.json": "75d033a8e16cad9946c9ccd0ef66aabfa635c14be1c9d06359431b5a07fb764e",
+    "sc/fx_chr_boss_bandit.json": "0108e744de577ec4be4f1915f3bd83523242448b5f66d5917ab1b780ec16c5a2",
     "sc/fx_chr_boss_bandit_0.png": "cc11cea9307becc4cf7004ff677bc8e1f30e4b4751cbc372a5ef7842ecd22a4b",
     "sc/fx_chr_executioner_evolution.json": "ef53422fb84b3890f00af70b848db8c380968ee108f31ed150ac8b8a59208b25",
     "sc/fx_chr_executioner_evolution_0.png": "d05a998b311161b710ecdabbab6ba6cd2a42bc417909c3733341c49f6d29c83a",
@@ -902,7 +907,7 @@
     "sc/fx_chr_witch_evolution_0.png": "a6392eb9a0144324c331b1cc4fa845090b250afccd7ff7f3b1e189bd9bd857ac",
     "sc/fx_chr_zap_machine.json": "b875e44140dc5e8e759253b149abe7ac353230ee15f7b84214607ea87ecd7083",
     "sc/fx_chr_zap_machine_0.png": "c146fc7b5d13f67a09c4e7fbd033505c7539ab500732f68c6ffd7f7a98e80c51",
-    "sc/fx_effects.json": "0cc7e29e5ee8f1ed4fbb65b3a934e78ce36c7cbdbfd792b835e13197e6698b12",
+    "sc/fx_effects.json": "0f9de7d97b74f27c6974063168a02eb10ce5a50a24d65dfb63848638be365fd7",
     "sc/fx_effects_0.png": "6700d4efcb74130cb7211063435157de3cbad1bd39347b2e4e59d6322ee1fd9f",
     "sc/fx_effects_evolution.json": "f5d5b02f6d06145dd7e821976e695acf1397b9b30d6cf4a94d51285ba3a1ccf9",
     "sc/fx_effects_evolution_0.png": "6638aeeb5ce46ec05172c44ca6348c04153ac2d133dfb62e931001829b65fb05",
@@ -912,19 +917,19 @@
     "sc/fx_spell_vine_0.png": "0bcc0e5795851b3d991a6487441c98033a5f87a37b62f4d057bba89c57d8bae8",
     "sc/fx_spell_zap.json": "b8814e405db2f719cdc02a2299d126cb25a7ea751225beaff908dfe010ec32b1",
     "sc/fx_spell_zap_0.png": "f6669098e6c3153c2e622b6ebd52493d8c1e11c2e917c2c9b758923d0916c783",
-    "sc/fx_vfx_autochess.json": "cb237df91d7f669772a5a8c891bdd30a6d9ceaf76a5efc214040467c84338e84",
+    "sc/fx_vfx_autochess.json": "3b5ee99abeef7b2f4a4916a8722104a5b64c32604f2976d1e51351702e535c96",
     "sc/fx_vfx_autochess_0.png": "cdbbb4b070348a21dda4dd14e0f5b8d745cd54d05b3f2ee601ddab8a412aa5a1"
    },
-   "tree": "ece3dca121ddd6fb544f74df19f3d34d907e2e27076cfa173f60badf160632f4"
+   "tree": "d7b1203477d6e0b5d0e9eb814fcede133bbb1172f0771c47131e9679a90a563b"
   },
   "hud": {
-   "code": "625f938f6cd3a2350d7f1b0df44becfffc5def16d13c966dcd2ba558c6c5fc10",
+   "code": "9050cfd98057d752cc15f839c46d0dbe3b7baf0121f287a9c5a7a5fde52da770",
    "files": {
-    "hud-manifest.json": "e8dac7b7a8f39728fe7b8072c4d5acd0f1caca9a39b3b2317182827c0a9cbff8",
-    "hud.json": "f065fc32622cfe801b513d106e6da1f6caf724861133b1cda8e47e6608921c5b",
+    "hud-manifest.json": "f81ffa4a36ad996ed5fa3636e68175e354f32a4594dfe3933bd4ec7bc507d632",
+    "hud.json": "e27f8d10a368c7b160070e37f82f136fb9ca64b1de84150dac4ade37962d3c5f",
     "sc/hud_font_backbeat.png": "bb261882536b4658fb72c57c75dc25445dd1d37575b223d4513124e6a213f6c9",
     "sc/hud_font_magic.png": "c3fd63fa708599c0f0563b6d5a23ffd3470519da731362a1c851e55513e36c60",
-    "sc/hud_ui.json": "e6e30c98e81fd9a3506d290ff74e16e2b0f6ca4bb102cf90d6d4075974a1d4ff",
+    "sc/hud_ui.json": "128002f7bbede85cccb4458c9c88b12e9cce354d5ab73761d3ec96851db7d6d4",
     "sc/hud_ui_0.png": "963def90aee25c277916ac6c02ccd359806eb311695aaf00c503a966ec6f9041",
     "sc/hud_ui_1.png": "e42c643f64a1ab5f0a6202f822ba7ebaa3a48481f4818786332bef5fc85e1018",
     "sc/hud_ui_2.png": "fcdaf672bda52987d4a9240e17691853d0cae90e39b561fe517bda98edae57c1",
@@ -979,14 +984,14 @@
     "sc/hud_ui_spells_0.png": "063d8d2960a516a25563932cd3ee69a7ee460dd2433100d007df7da1567c0ea9",
     "sc/hud_ui_spells_1.png": "4fd71803761703abe7bedceb1ce87a94db4687ca97d5babf39440d79a0084918"
    },
-   "tree": "61d1e81e80d753fb83d000da6a6c73fbd969205f571bbaed96523216a77c3270"
+   "tree": "75d212c2a6b223d386a360d2635268be52c960e83376cd85e12a6afb3e8cfb02"
   },
   "roster": {
-   "code": "7206faef0618721c81d2aba360c324212f3babba0d80757283a93287ddaf6093",
+   "code": "4bd5ce96048d7eda18063af5eef93e5fcff8a5d0d07e3a1cc69ed4212986a91f",
    "files": {
-    "arena.json": "5232c00c66b9fb6a0bff6efbe782c04113d34250ffa35bc636d58e876eb5895d",
-    "manifest.json": "ff81359aa4ec980cc4e48c0d369d79a686542947d181eb50ee6f0a8ddd94b185",
-    "roster.json": "9e19f47e0315884c74ccb45687ff67423fc5f879c20c643c7fba8a9986ede024",
+    "arena.json": "385221a2c576fba1ef39074cdf28ec624fbed7c22da21a42c76c45bb51de3fde",
+    "manifest.json": "f3daeeafb1c83486e19c55aa25dbed94448f65cb41e8121974528056bb2fede1",
+    "roster.json": "c771bf0a6777bef76a6cf15a1bb779fbfc6aa0ba974b4ea6e6ff062ed1e6b698",
     "sc/building_barbarian_hut.json": "9ccd5da7a7e46d697a85e3e53834ef20f753412fcdaffdb81bb69d653b2408ad",
     "sc/building_barbarian_hut_0.png": "d885e3303ed1c450ad8ff38d84b91959860cf43cda9b2331c9214a960493a8ab",
     "sc/building_basic_cannon.json": "a2458dcffac710c05e0af40eb6fe2fc6cc1689464577eb577ef721edfb179eca",
@@ -1299,7 +1304,7 @@
     "sc/vfx_autochess.json": "0edfd9c2177ec0f80b5738d8af81917bafb4569e517b37b96e4e4cc19a3a5c89",
     "sc/vfx_autochess_0.png": "cdbbb4b070348a21dda4dd14e0f5b8d745cd54d05b3f2ee601ddab8a412aa5a1"
    },
-   "tree": "9633cb93fcb7de8c5fcebc2ddcf9c79d790ee9d7e6bf2bc9c22ed144c1fc5ce1"
+   "tree": "471fc7edb6c7ff4bb1b223e457a36e17569b4f74fe95de64212d2637bed69e9c"
   }
  },
  "dataVersion": "16.635.3",

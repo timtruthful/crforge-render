@@ -206,7 +206,7 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | ArcherArrow | PROJECTILE | effects | yes | enemy, shadow |
 | ArcherQueen | CHARACTER | chr_archer_queen_dl | yes | ability1, attack1, idle1, run1 |
 | ArcherQueenArrow | PROJECTILE | effects | yes | elite, shadow |
-| Archer_EV1 | CHARACTER | chr_archer_evolution | yes | attack1, idle1, run1 |
+| Archer_EV1 | CHARACTER | chr_archer_evolution | yes | attack1, attack2, idle1, run1 |
 | Archer_EV1_Arrow | PROJECTILE | effects | yes | enemy, shadow |
 | Archer_EV1_ArrowDoubleDamage | PROJECTILE | chr_archer_evolution | yes | shadow, special |
 | ArrowsSpell | PROJECTILE | effects | yes | enemy, shadow |
@@ -236,7 +236,7 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | BattleHealer | CHARACTER | chr_battle_healer_dl | yes | attack1, idle1, run1 |
 | BattleRam | CHARACTER | chr_battle_ram | yes | idle1, run1 |
 | BattleRam_EV1 | CHARACTER | chr_battle_ram_evolution | yes | idle1, run1 |
-| Berserker | CHARACTER | chr_berserker | yes | attack1, idle1, run1 |
+| Berserker | CHARACTER | chr_berserker | yes | attack1, attack2, idle1, run1 |
 | BlowdartGoblin | CHARACTER | chr_goblin_blowdart | yes | attack1, idle1, run1 |
 | BlowdartGoblinEvoProjectile | PROJECTILE | chr_goblin_blowdart_evolution | yes | dart |
 | BlowdartGoblinEvoProjectile_Special | PROJECTILE | chr_goblin_blowdart_evolution | yes | dart, shadow |
@@ -318,7 +318,7 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | GoblinBarrelSpell | PROJECTILE | spell_goblin_barrel | yes | projectile, shadow |
 | GoblinBarrelSpell_EV1 | PROJECTILE | spell_goblin_barrel_evolution | yes | projectile, shadow |
 | GoblinBarrelSpell_EV1_Decoy | PROJECTILE | spell_goblin_barrel_evolution | yes | evo, shadow |
-| GoblinBrawler | CHARACTER | chr_goblin_thug_dl | yes | attack1, idle1, run1 |
+| GoblinBrawler | CHARACTER | chr_goblin_thug_dl | yes | attack1, attack2, idle1, run1 |
 | GoblinCage | BUILDING | chr_goblin_thug_dl | yes | red |
 | GoblinCage_EV1_GoblinBrawler | CHARACTER | chr_goblin_cage_evolution | yes | idle1, run1 |
 | GoblinCage_EV1_TEMPNAME | CHARACTER | chr_goblin_cage_evolution | yes | red, top |
@@ -336,7 +336,7 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | GoblinGiant | CHARACTER | chr_goblin_giant_dl | yes | attack1, idle1, run1 |
 | GoblinGiant_EV1 | CHARACTER | chr_goblin_giant_evolution | yes | attack1, idle1, run1 |
 | GoblinHut_Rework | BUILDING | building_goblin_hut | yes | Blue, Red |
-| GoblinMachine | CHARACTER | chr_goblin_machine | yes | attack1, idle1, run1 |
+| GoblinMachine | CHARACTER | chr_goblin_machine | yes | attack1, attack2, idle1, run1 |
 | GoblinMachineRocketProjectile | PROJECTILE | effects | yes | rocket |
 | Goblin_Stab | CHARACTER | chr_goblin | yes | attack1, idle1, run1 |
 | GoldenKnight | CHARACTER | chr_golden_knight_dl | yes | attack1, dash1, idle1, run1 |
@@ -368,12 +368,12 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | LavaHoundProjectile | PROJECTILE | effects | yes | coal1, shadow |
 | LavaPupProjectile | PROJECTILE | effects | yes | coal1, shadow |
 | LavaPups | CHARACTER | chr_lava_pups | yes | attack1, run1 |
-| LittlePrince | CHARACTER | chr_little_prince_dl | yes | ability1, attack1, idle1, run1 |
+| LittlePrince | CHARACTER | chr_little_prince_dl | yes | ability1, attack1, attack2, attack3, idle1, run1 |
 | LittlePrinceProjectile | PROJECTILE | effects | yes | enemy, shadow |
 | LogProjectile | PROJECTILE | effects | yes | projectile, shadow |
 | LogProjectileRolling | PROJECTILE | effects | yes | projectile, red, shadow |
 | MegaKnight | CHARACTER | chr_mega_knight | yes | attack1, deploy1, run1 |
-| MegaKnight_EV1 | CHARACTER | chr_mega_knight_evolution | yes | attack1, deploy1, idle1, run1 |
+| MegaKnight_EV1 | CHARACTER | chr_mega_knight_evolution | yes | attack1, attack2, deploy1, idle1, run1 |
 | MegaMinion | CHARACTER | chr_mega_minion | yes | attack1, idle1, run1 |
 | MegaMinionSpit | PROJECTILE | effects | yes | shadow, small |
 | MergeMaidenProjectile_Mounted | PROJECTILE | chr_merge_maiden | yes | projectile |
@@ -388,7 +388,7 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | MinionHorde_EV1 | CHARACTER | chr_minionhorde_evolution | yes | attack1, idle1, run1 |
 | MinionHorde_EV1_spit | PROJECTILE | effects | yes | shadow, small |
 | MinionSpit | PROJECTILE | effects | yes | shadow, small |
-| Monk | CHARACTER | chr_mighty_monk_dl | yes | ability1, attack1, idle1, run1 |
+| Monk | CHARACTER | chr_mighty_monk_dl | yes | ability1, attack1, attack2, attack3, idle1, run1 |
 | Mortar | BUILDING | building_mortar | yes | attack1, idle1 |
 | MortarProjectile | PROJECTILE | effects | yes | projectile1, shadow |
 | MortarProjectile_EV1 | PROJECTILE | effects_evolution | yes | v2 |
@@ -397,7 +397,7 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | MovingCannonProjectile | PROJECTILE | effects | yes | large, shadow |
 | Musketeer | CHARACTER | chr_musketeer | yes | attack1, idle1, run1 |
 | MusketeerProjectile | PROJECTILE | effects | yes | shadow, small |
-| Musketeer_EV1 | CHARACTER | chr_musketeer_evolution | yes | attack1, idle1, run1 |
+| Musketeer_EV1 | CHARACTER | chr_musketeer_evolution | yes | attack1, attack2, idle1, run1 |
 | Musketeer_EV1_normal_projectile | PROJECTILE | effects | yes | shadow, small |
 | Musketeer_EV1_snipe_projectile | PROJECTILE | chr_musketeer_evolution | yes | long, shadow |
 | Pekka | CHARACTER | chr_pekka | yes | attack1, idle1, run1 |
@@ -471,7 +471,7 @@ battle or a sweep battle, and "drew alone" that its own art, not a stand-in, put
 | Tesla_EV1 | BUILDING | building_tesla_evolution | yes | evolution |
 | ThreeMusketeer_Rework_Character_1 | CHARACTER | chr_three_musketeers | yes | attack1, idle1, run1 |
 | ThreeMusketeer_Rework_Character_2 | CHARACTER | chr_three_musketeers | yes | attack1, idle1, run1 |
-| ThreeMusketeer_Rework_Character_3 | CHARACTER | chr_three_musketeers | yes | attack1, idle1, run1 |
+| ThreeMusketeer_Rework_Character_3 | CHARACTER | chr_three_musketeers | yes | attack1, attack2, idle1, run1 |
 | ThreeMusketeer_Rework_Projectile | PROJECTILE | effects | yes | shadow, small |
 | Tombstone | BUILDING | building_tombstone | yes | blue, red |
 | Tornado | AEO | effects only | yes | blue, red |

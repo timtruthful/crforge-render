@@ -31,6 +31,18 @@ final class HudData {
   /** A card's icon. */
   record Icon(String sc, String export) {}
 
+  /**
+   * The deploy timer a play of a card shows (docs/findings/deploy.md): the row whose DeployTime it runs
+   * over, for a play of the viewer's own side and of the other, and how many units the play makes.
+   *
+   * @param player the row for the viewer's own side, or null for no timer
+   * @param playerMs its DeployTime
+   * @param enemy the row for the other side, or null for no timer
+   * @param enemyMs its DeployTime
+   * @param units the units a play makes, as the client counts them
+   */
+  record DeployTimer(String player, int playerMs, String enemy, int enemyMs, int units) {}
+
   /** One glyph: its advance, its cell's size and where its two layers sit in the atlas. */
   record Glyph(float advance, int width, int height, int fillX, int fillY, int outlineX, int outlineY) {}
 
@@ -48,6 +60,10 @@ final class HudData {
   private final Map<String, UnitBar> units = new HashMap<>();
 
   private final Map<String, Icon> icons = new HashMap<>();
+
+  private final Map<String, DeployTimer> timers = new HashMap<>();
+
+  private final Map<String, String> evolved = new HashMap<>();
 
   private final Map<String, String> labels = new HashMap<>();
 
@@ -73,6 +89,23 @@ final class HudData {
     }
     for (JsonValue card : root.get("cards")) {
       icons.put(card.name(), new Icon(card.getString("sc"), card.getString("export")));
+      JsonValue timer = card.get("deployTimer");
+      if (timer != null) {
+        JsonValue own = timer.get("player");
+        JsonValue other = timer.get("enemy");
+        timers.put(
+            card.name(),
+            new DeployTimer(
+                own == null ? null : own.getString("row"),
+                own == null ? 0 : own.getInt("ms"),
+                other == null ? null : other.getString("row"),
+                other == null ? 0 : other.getInt("ms"),
+                timer.getInt("units")));
+      }
+      String form = card.getString("evolved", null);
+      if (form != null) {
+        evolved.put(card.name(), form);
+      }
     }
     for (JsonValue label : root.get("labels")) {
       labels.put(label.name(), label.asString());
@@ -117,6 +150,15 @@ final class HudData {
   /** A card's icon, or null for a card the bake has none for. */
   Icon icon(String card) {
     return icons.get(card);
+  }
+
+  /**
+   * The deploy timer of a card's play, or null for a card whose play shows none: a spell, a row that
+   * tunnels in. An evolved play reads its evolved card's row, where the card names one.
+   */
+  DeployTimer deployTimer(String card, boolean evolvedPlay) {
+    String form = evolvedPlay ? evolved.get(card) : null;
+    return timers.get(form != null ? form : card);
   }
 
   /** A label's English text, or an empty string. */

@@ -58,7 +58,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - version: rule **16.402.20**; data 16.635.3
 - method: bake; `CueRulesTest` holds W-05's values for Archer, Pekka and Musketeer.
 - confidence: Known for the rule on 16.402.20; Believed for 16.635 and for once a cycle.
-- notes: the API tells no attack timer, so the wind-up inherits `attack-timer`. The first tick told, at a battle's start or after a step back, is what is already there: it sounds no deploy and no wind-up.
+- notes: the wind-up reads the battle's attack timer and hit speed the frame tells (`attack-timer`, `w22-attack-timer`), followed on every tick whatever the state, so a retarget it keeps the timer through sounds no new wind-up and a speed buff moves it. A frame built without attack timing derives the timer as the visual rule does. The first tick told, at a battle's start or after a step back, is what is already there: it sounds no deploy and no wind-up.
 
 ### audio-006: An effect's components start at `Time`
 - decision: a sound in a component at `Time` ms fires on the first tick at or past it, nested times adding, negatives at once.
@@ -207,7 +207,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - version: rule **16.402.20**; data 16.635.3
 - method: bake; `HeldSoundsTest`.
 - confidence: Known (code, 16.402.20) for start; Believed that they stop with the buff, as `effects-buffs`.
-- notes: `audio-buffs`. 22 moment lines over 10 buffs. No reached buff has a `PreContinuousEffect` with a sound, or one followed by a `ContinuousEffect` with a sound. Two buffs of one name on one entity are one, as the effects plugin has it. `MarkEffect`, `HitEffect` and `RemoveEffect` are not fired (`audio-buff-other`).
+- notes: `audio-buffs`. 22 moment lines over 10 buffs. No reached buff has a `PreContinuousEffect` with a sound, or one followed by a `ContinuousEffect` with a sound. Two buffs of one name on one entity are one, as the effects plugin has it. `MarkEffect` is not fired (`audio-buff-other`); `HitEffect` and `RemoveEffect` are audio-028.
 
 ### audio-020: A buff's `DeathEffectOverride`
 - decision: a death the API tells sounds the first buff last told on the dying entity that has a `DeathEffectOverride`, in place of the row's `DeathEffect`, even when the override is silent.
@@ -217,7 +217,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - version: rule **16.402.20**; data 16.635.3
 - method: bake, which lists each such buff as an `override` line; `HeldSoundsTest`.
 - confidence: Known (code, 16.402.20) for the order; the object's own value is not told, so it is never taken.
-- notes: `audio-death`. The two `EXT` vine rows that set it are evolutions, which the bake does not read.
+- notes: `audio-death`. The two `EXT` rows that set it, `Vines_Trap_Snare_XLarge` and `XXLarge`, are buffs over `Vines_Trap_Snare_Base`, read since audio-028: their override is `card_epic_vines_end`'s effect.
 
 ### audio-021: `Loop` and `ForcedLength` on the effect clock
 - decision: an effect's sounds follow W-16's clock. A component due at or after its effect's `ForcedLength` never starts, nor does anything nested past it. A `Loop` effect with `ForcedLength` restarts at that length, so its sounds come again while their owner keeps it. A `Loop` effect without one never restarts, so each of its sounds starts once, as a one-off does. A repeat on a one-off moment, which has no owner whose leaving would stop it, is a gap, as is a repeat inside a repeat.
@@ -283,7 +283,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - notes: `audio-landing`. The candidate audio-023 named, `FUN_00fbb11c`, is an action row's loader with its own `LandingEffect`, not a reader of this column. A dash's landing plays the same column by another path (audio-027).
 
 ### audio-027: Moments read but not sounded, and what is still unread
-- decision: `DashStartEffect`, a dash's `LandingEffect`, `ChargeEffect`, `DashEffect`, `TakeDamageEffect`, spell `CastSound`, area `HitEffect` and `SpawnEffect`, and buff `MarkEffect`, `HitEffect` and `RemoveEffect` stay silent.
+- decision: `DashStartEffect`, a dash's `LandingEffect`, `ChargeEffect`, `DashEffect`, `TakeDamageEffect`, spell `CastSound`, area `HitEffect` and `SpawnEffect`, and buff `MarkEffect` stay silent. Buff `HitEffect` and `RemoveEffect` sound since audio-028.
 - source:
     - libg, `DashStartEffect` (`+0xf0` [`FUN_00ee0674`]): the targeting update [`FUN_010c7e20`] plays it through the graphics as the dash wind-up timer (`+0x48`) is started from the row [`FUN_00ee05fc`], then counts the timer down and starts the dash [`FUN_010c7a78`] when it runs out. Known. The API tells no wind-up, only `DASHING` once the dash has begun
     - libg, a dash's landing: the dashing branch of the movement update [`FUN_010ccd94`], as the dash ends, calls [`FUN_01083484`], which runs the landing [`FUN_010834e4`]: `LandingEffect` through the graphics and the landing's area damage. It then sets the moving state at once only when the row's landing time [`FUN_00ee0bb0`] is below 1, else holds the unit. Known. How the hold ends, and whether a dash cut short lands, were not read, so leaving `DASHING` is not taken as the landing
@@ -298,3 +298,15 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - method: `GETTER`, `LIST`, `IMMR` and `DECOMPILE` over a private copy of `~/tools/cr-ghidra-proj`, read-only, removed after.
 - confidence: Known for what is said read; the rest is open.
 - notes: `audio-other-columns`, `audio-spell-cast`, `audio-area-hit`, `audio-buff-other`. Each needs an API moment (a wind-up, a dash's end, a charge, a card play) or a further read.
+
+### audio-028: A buff's `HitEffect` and `RemoveEffect`
+- decision: a buff's `HitEffect` sounds on each hit of its damage over time and its `RemoveEffect` as an instance goes, on the moments the effects plugin draws them. A hit: an instance's visits are its whole time less its time left, over 50 ms, and a hit comes each `HitFrequency` over 50 visits (at least 1), or on the first visit alone for a negative `HitFrequency`, for a row with `DamagePerSecond` above 0, or `CrownTowerDamagePerHit` above 0 on a crown tower; an instance last told with 50 ms or less left, gone now, hits as it goes; rows with `HitTickFromSource`, and instances that never run out, sound no hit. A removal: an instance told last tick and not now, on a carrier still told, once per instance, none when the API tells the carrier's death that tick. Neither sounds on the first tick told. Both are one-off sounds with no owner. The bake reads each `EXT` row whose `Base` names a buff row (directly or through another such `EXT` row) as a buff of its own name over that row, and leaves a command instrument out of an event's parts, playing the rest.
+- source:
+    - libg: the effects read's `effects-buff-moments` ([`effects.md`](effects.md); [`../findings/effects.md`](../findings/effects.md), "A buff's moments"): the 16.402.20 logic buff's tick [`FUN_01086668`] puts `HitEffect` (buff `+0x248`) in the damage packet on a hit, and the list's removal [`FUN_010c0558` calling `FUN_010c1884`] plays `RemoveEffect` (buff `+0x180`)
+    - table: `csv_logic/` `EXT` rows `Vines_Trap_Snare_Small`, `Medium`, `Large`, `XLarge` and `XXLarge`, `Base = "BUFF.Vines_Trap_Snare_Base"`, each with a `RemoveEffect` `vine_spell_<size>_trap_end` whose one sound is `card_epic_vines_end`. `Vines_Trap_Snare_Base`'s `HitEffect`, `vine_spell_hit_01`, has no sound, nor has `Goblin_Bush_Die_Spell`. Of the 199 `EXT` rows, 14 sit over a buff row. The crazy mode's `Vines_Trap_Snare_<size>_1` to `_3` and `Hunter_crazy_2_Invisibility` are in the fork's decoded tables (`tables/16.635.3/character_buffs.json`) and in no `csv_logic/` row file, so the bake does not reach them
+    - asset: `card_epic_vines.bank`: `card_epic_vines_end`'s timeline places a command instrument (`CMDI`, 0 to 9,600) naming `card_epic_vines_hit` with command word 0, and a waveform (0 to 101,042). The other three events with a command instrument: `card_epic_giant_skeleton_bomb_deploy` (naming `card_epic_balloon_steps`), `card_rare_goblin_hut_deploy2` and `die2` (naming `card_rare_goblin_hut_sleep`), each beside sampled parts
+    - crforge: fork `e7eecc41`, `StatusFrame.remainingMs` and `totalMs`, `TickFrame.deaths`; its own tests tell the snares by their size names (`Vines_Trap_Snare_Small`)
+- version: rule **16.402.20**; data 16.635.3
+- method: `python3 -I` scan of the package's rows, effects and the vines bank; bake; `BuffMomentsTest`, `test_bake_audio.py`.
+- confidence: Known (code, 16.402.20) for the rules; the moments are derived from the statuses, as the effects plugin's, and **Believed** to be the sim's. What command word 0 does was not read: no source here tells start from stop, so the command is not played.
+- notes: `audio-buff-moments`, `audio-unwalked-events`. 10 new moment lines, the Vines snares' `BUFF.RemoveEffect`, and the two `XLarge` and `XXLarge` overrides with 4 more. The command change also gives sounds to 11 rows' `SpawnEffect` or `DeathEffect`: the bomb and bottle rows (`GiantSkeletonBomb`, `BalloonBomb`, `BombTowerBomb` and the bottles) and Goblin Hut's (`GoblinHut_Rework`, `BarbarianHut`, `AxeManTower_SpookyChess`). No `hit` line is baked on 16.635.3, since no reached buff's `HitEffect` has a sound. `EXT` rows over the other kinds, evolutions and heroes, stay unread.

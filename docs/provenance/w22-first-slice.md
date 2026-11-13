@@ -28,6 +28,16 @@ Findings: [`../findings/first-slice-render.md`](../findings/first-slice-render.m
 - confidence: Known against the sim for a fresh attack; Believed against the client.
 - notes: an arrow is matched to "a shooter on its side", since the API does not name a projectile's owner.
 
+### w22-attack-timer: the attack timer is the battle's own, told on each frame
+- decision: every attack the renderer draws or sounds reads the timer and hit speed the frame tells (`EntityFrame.attack()`, `AttackTime.of` in the plugin, `CueRules.windUp` in the audio): the 2D and tower troop attack clips, a 3D attack and its `Random` draws, the `AttackStartEffect` wind-up and its sound, and an inferno beam's stage. The wind-up fires where the timer enters its stretch from the tick before, the timer followed on every tick whatever the state, so a retarget the battle keeps the timer through starts no new wind-up. Only a frame built without attack timing (`AttackFrame.NONE`: tests, `RosterSheet`) keeps the derivation of `w22-attack-clip`.
+- source:
+    - crforge: presentation-api/src/main/java/org/crforge/presentation/AttackFrame.java and desktop/.../presentation/TickFrames.java @ 02f70e6e41b0c34f1a777c8cbe2a38a16dda193d (fork PR #7): the timer, load and start-delay timers, hit speed and load time as the battle's targeting holds them after the tick, copied from `WorldEntity.getTargeting()`
+    - crforge: core/src/main/java/org/crforge/core/pathfinding/target/AttackTimerAdvance.java @ 02f70e6e: a hit is due as the timer crosses a multiple of the hit speed; the step is scaled by the buffs that change attack speed; a start delay holds the timer at 0
+- version: 16.635.3; `libg` 16.402.20 for the rules the timer feeds
+- method: copied, not derived. The fork's `TickFramesTest` holds each frame's attack timing equal to the core's on every tick of its example replay. The plugin's and audio's unit tests hold the clips, the wind-up, its sound and the beam's stage to a told timer through a retarget and a speed buff. Not re-measured on the committed traces here: renders and cue logs are staging's.
+- confidence: Known against the sim, by construction. The rules it feeds keep their own confidence.
+- notes: for an attack that starts afresh the told timer is what `w22-attack-clip` derived, as both follow `AttackTimerAdvance`, except where the load countdown has not run out since the last hit, where the battle credits less than the whole load. The derived audio timer was one tick behind the visual one (it counted no step on the attack's first tick), so the wind-up sound now falls a tick earlier, on the tick of the visual wind-up.
+
 ### w22-run-clip: the run clip loops from the state's first tick
 - decision: frame = `ticks in state × 50 × 24 / 1000 mod 16`.
 - source:

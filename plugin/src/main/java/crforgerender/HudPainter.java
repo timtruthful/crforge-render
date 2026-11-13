@@ -3,10 +3,12 @@ package crforgerender;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Matrix4;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.EntityFrame;
+import org.crforge.presentation.PresentContext;
 
 /**
  * Paints the HUD's clips, with the frame's values in their named children
@@ -35,6 +37,9 @@ final class HudPainter {
 
   private static final int ELIXIR_DIVIDERS = 9;
 
+  /** How far right of the whole elixir's place the client puts the bar's tip (16.402.20). */
+  private static final float TIP_PAST = 2;
+
   private static final int ALIGN_MASK = 3;
 
   private static final int ALIGN_RIGHT = 1;
@@ -50,6 +55,12 @@ final class HudPainter {
 
   private static final float BADGE_MIDDLE = 61;
 
+  /**
+   * How far each hand card stands raised towards the arena: the client's move for a selected card, in
+   * the panel's units (docs/parity/README.md, hand-input).
+   */
+  private final CardRaise raised = new CardRaise(System::nanoTime);
+
   private final ArtLibrary library;
 
   private final ArtBatch batch;
@@ -61,6 +72,14 @@ final class HudPainter {
   private final Matrix4 projection = new Matrix4();
 
   private float[] points = new float[256];
+
+  /** The hand cards the last paint drew, in pixels, for the viewer's presses on them. */
+  private final List<HandInput.Cell> hand = new ArrayList<>();
+
+  /** The view's size while a paint runs, from which a cell's pixels follow. */
+  private int viewWidth;
+
+  private int viewHeight;
 
   /** While a clip is measured rather than drawn: the least and most x its vertices reach. */
   private float[] measure;
@@ -82,8 +101,8 @@ final class HudPainter {
       return null;
     }
 
-    /** Moves a child of a clip, in the clip's units. */
-    default void place(ScArt art, int clipId, String name, float[] local) {}
+    /** Moves a child of a clip, in the clip's units. {@code clipName} is the clip's own name. */
+    default void place(ScArt art, int clipId, String clipName, String name, float[] local) {}
 
     /** Takes a text field that marks where something goes rather than showing text. */
     default boolean marker(String name, ScArt.TextField field, float[] matrix) {
@@ -104,8 +123,14 @@ final class HudPainter {
    * @param hud what it shows
    * @param viewportWidth the rectangle's width in pixels
    * @param viewportHeight the rectangle's height in pixels
+   * @param selectedSide the side whose card the host has selected, or {@link
+   *     PresentContext#NO_SELECTION}
+   * @param selectedSlot that card's hand slot, or {@link PresentContext#NO_SELECTION}
    */
-  void paint(Hud hud, int viewportWidth, int viewportHeight) {
+  void paint(Hud hud, int viewportWidth, int viewportHeight, int selectedSide, int selectedSlot) {
+    hand.clear();
+    viewWidth = viewportWidth;
+    viewHeight = viewportHeight;
     float stageHeight = STAGE_WIDTH * viewportHeight / viewportWidth;
     projection.setToOrtho(0, STAGE_WIDTH, stageHeight, 0, -1, 1);
     batch.begin(projection);
@@ -115,12 +140,59 @@ final class HudPainter {
     // In a replay the client takes these two layouts, side 0's view at the bottom.
     Hud.Panel bottom = hud.panels().get(0);
     Hud.Panel top = hud.panels().get(1);
-    export(art, "Replay_HUD_player_bottomMiddle", 0, centre, stageHeight, time, new PanelValues(bottom));
-    export(art, "Replay_HUD_enermy_topMiddle", 0, centre, 0, time, new PanelValues(top));
+    // The arena lies up the stage from the bottom panel and down it from the top one.
+    export(
+        art, "Replay_HUD_player_bottomMiddle", 0, centre, stageHeight, time,
+        new PanelValues(bottom, hud.subTick(), -1, selectedIn(bottom, selectedSide, selectedSlot)));
+    export(
+        art, "Replay_HUD_enermy_topMiddle", 0, centre, 0, time,
+        new PanelValues(top, hud.subTick(), 1, selectedIn(top, selectedSide, selectedSlot)));
     clock(art, hud, centre, time);
     export(art, "HUD_rightMiddle", 0, STAGE_WIDTH, stageHeight / 2, time, new CrownValues(bottom, top));
     banner(art, hud, centre, stageHeight / 2, time);
     batch.flush();
+  }
+
+  /** The hand cards the last paint drew, in pixels of its rectangle. */
+  List<HandInput.Cell> hand() {
+    return List.copyOf(hand);
+  }
+
+  /** The panel's selected slot, or {@link PresentContext#NO_SELECTION} when its side has none. */
+  static int selectedIn(Hud.Panel panel, int selectedSide, int selectedSlot) {
+    return panel.side() == selectedSide && selectedSlot >= 0 && selectedSlot < panel.hand().size()
+        ? selectedSlot
+        : PresentContext.NO_SELECTION;
+  }
+
+  /**
+   * A cell of the hand's box in the view's pixels, columns from its left and rows from its bottom:
+   * the bounds of its four corners placed by the marker's matrix on the stage, whose y runs down and
+   * whose unit is the view's width over {@link #STAGE_WIDTH} pixels.
+   *
+   * @param m the marker's placement on the stage
+   * @param left the cell's left edge, in the marker's units
+   * @param top its top edge
+   * @param right its right edge
+   * @param bottom its bottom edge, below its top: the marker's y runs down
+   * @return the pixel bounds: left, bottom, right, top
+   */
+  static float[] cellPixels(
+      float[] m, float left, float top, float right, float bottom, int viewWidth, int viewHeight) {
+    float perUnit = viewWidth / STAGE_WIDTH;
+    float minX = Float.POSITIVE_INFINITY;
+    float maxX = Float.NEGATIVE_INFINITY;
+    float minY = Float.POSITIVE_INFINITY;
+    float maxY = Float.NEGATIVE_INFINITY;
+    for (float[] corner : new float[][] {{left, top}, {right, top}, {left, bottom}, {right, bottom}}) {
+      float x = (m[0] * corner[0] + m[2] * corner[1] + m[4]) * perUnit;
+      float y = viewHeight - (m[1] * corner[0] + m[3] * corner[1] + m[5]) * perUnit;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    return new float[] {minX, minY, maxX, maxY};
   }
 
   /**
@@ -260,7 +332,7 @@ final class HudPainter {
       }
       float[] local = new float[6];
       System.arraycopy(art.matrices, placed[i + 1] * 6, local, 0, 6);
-      values.place(art, id, name, local);
+      values.place(art, id, clipName, name, local);
       float[] m = SceneRenderer.compose(parent, local, 0);
       int[] color = SceneRenderer.compose(parentColor, art.colors, placed[i + 2] * 7);
       int blend = clip.blend(slot) != 0 ? clip.blend(slot) : parentBlend;
@@ -447,41 +519,38 @@ final class HudPainter {
   }
 
   /**
-   * The requirement bar's frame, where frame n reaches n elixir: the cost of the hand's cheapest card.
-   * The client's rule was not read, and a replay selects no card (docs/parity/README.md, hud-elixir).
+   * The bar's tip's x: where the client puts its origin when the whole elixir changes, the whole
+   * elixir's share of the bar from the body's x, plus 2 (a code read of 16.402.20). Its art runs left
+   * of its origin.
+   *
+   * @param left the body's x, the bar's left end
+   * @param width the bar's width
+   * @param whole the whole elixir
    */
-  static int requirementFrame(List<CardFrame> hand, int frames) {
-    int cheapest =
-        hand.stream().filter(card -> !card.name().isEmpty()).mapToInt(CardFrame::cost).min().orElse(0);
-    return Math.clamp(cheapest, 0, frames - 1);
+  static float tipX(float left, float width, int whole) {
+    return left + width * Math.clamp(whole, 0, Hud.MAX_WHOLE) / Hud.MAX_WHOLE + TIP_PAST;
   }
 
   /**
-   * Puts the bar's tip, whose art runs left of its origin, with its right edge on the fill's end, and
-   * narrows it so that it stays on the bar. Not read (docs/parity/README.md, hud-elixir).
+   * A clip played once from its first frame, a time after it started: its frame, held on the last.
    *
-   * @param local its placement in the bar's units
-   * @param reach its authored reach along x in the bar's units
-   * @param left the bar's left end
-   * @param filled how far the fill reaches from there
+   * @param ageTicks the ticks since it started
+   * @param subTick how far the refresh is towards the next tick
+   * @param frames its frame count
    */
-  static void placeTip(float[] local, float[] reach, float left, float filled) {
-    float narrowed = Math.min(1, filled / (reach[2] - reach[0]));
-    local[4] = left + filled - narrowed * (reach[2] - local[4]);
-    local[0] *= narrowed;
+  static int onceFrame(int ageTicks, float subTick, int frames) {
+    return (int) Math.clamp((long) ((ageTicks + (double) subTick) * Hud.CLIP_FRAMES_A_TICK), 0, frames - 1);
   }
 
   /**
-   * Fits the bar's flow, authored to cross the whole bar, to the share the fill covers. Not read
-   * (docs/parity/README.md, hud-elixir).
+   * A clip playing from its first frame and looping, a time after it started: its frame.
    *
-   * @param local its placement in the bar's units
-   * @param left the bar's left end
-   * @param share the share of the bar's width the fill covers
+   * @param ageTicks the ticks since it started
+   * @param subTick how far the refresh is towards the next tick
+   * @param frames its frame count
    */
-  static void placeFlow(float[] local, float left, float share) {
-    local[4] = left + (local[4] - left) * share;
-    local[0] *= share;
+  static int loopFrame(int ageTicks, float subTick, int frames) {
+    return (int) Math.floorMod((long) ((ageTicks + (double) subTick) * Hud.CLIP_FRAMES_A_TICK), frames);
   }
 
   /** The client's rule for a health bar: frame 0 is full (a code read of 16.402.20). */
@@ -591,27 +660,63 @@ final class HudPainter {
     }
   }
 
-  /** A panel: its elixir bar by the client's bar rule, its labels, and its cards in their areas. */
+  /**
+   * A panel: its elixir bar by the client's rules, its labels, and its cards in their areas. The body
+   * moves to each whole number, and the `ghost` under it follows the elixir. The tip plays once at
+   * each change of the whole elixir, and the flow plays while the bar is full. The requirement bar is
+   * hidden, as the client hides it in a replay (a code read of 16.402.20, docs/findings/hud.md).
+   */
   private final class PanelValues implements Values {
     private final Hud.Panel panel;
 
-    PanelValues(Hud.Panel panel) {
+    private final float subTick;
+
+    /** The way to the arena along the stage's y: -1 up, from the bottom panel; 1 down, from the top. */
+    private final int towardArena;
+
+    /** The slot selected in this panel's hand, or {@link PresentContext#NO_SELECTION}. */
+    private final int selectedSlot;
+
+    PanelValues(Hud.Panel panel, float subTick, int towardArena, int selectedSlot) {
       this.panel = panel;
+      this.subTick = subTick;
+      this.towardArena = towardArena;
+      this.selectedSlot = selectedSlot;
+    }
+
+    @Override
+    public boolean hidden(String name) {
+      return switch (name) {
+        case "elixirRequirementBar" -> true;
+        case "bar_tip" -> panel.wholeAgeTicks() >= Hud.LONG_AGO;
+        case "bar_flow" -> panel.fullAgeTicks() == Hud.NOT_FULL;
+        default -> false;
+      };
     }
 
     @Override
     public int frame(String name, ScArt.Clip child) {
       return switch (name) {
-        case "bar_tip", "bar_flow" -> -1;
-        case "elixirRequirementBar" -> requirementFrame(panel.hand(), child.frameCount());
+        case "bar_tip" -> onceFrame(panel.wholeAgeTicks(), subTick, child.frameCount());
+        case "bar_flow" -> loopFrame(panel.fullAgeTicks(), subTick, child.frameCount());
         default -> 0;
       };
     }
 
     @Override
-    public void place(ScArt art, int clipId, String name, float[] local) {
+    public void place(ScArt art, int clipId, String clipName, String name, float[] local) {
+      if ("elixirAmount".equals(clipName) && "txt".equals(name)) {
+        // The client sets the number's text field's scales while the body moves, about the field's
+        // own origin; the authored ones are 1.
+        float pulse = panel.pulse(subTick);
+        local[0] *= 1 + pulse;
+        local[1] *= 1 + pulse;
+        local[2] *= 1 - pulse;
+        local[3] *= 1 - pulse;
+        return;
+      }
       boolean divider = name.length() == 2 && name.charAt(0) == 'd' && Character.isDigit(name.charAt(1));
-      if (!divider && !name.startsWith("bar_")) {
+      if (!divider && !name.startsWith("bar_") && !"ghost".equals(name)) {
         return;
       }
       float[] background = art.childReach(clipId, "bar_bg");
@@ -627,9 +732,11 @@ final class HudPainter {
         local[4] += left + width * index / (ELIXIR_DIVIDERS + 1) - art.childCentre(clipId, name);
         return;
       }
-      // The body keeps its origin and scales to (bar - end) * share; the end sits at its right edge.
+      // The body keeps its origin and scales to (bar - end) * share; the end sits at its right edge,
+      // which stays at the origin while the share is below 0. The ghost has no end and scales to
+      // bar * share.
       float endWidth = end[2] - end[0];
-      float shown = (width - endWidth) * panel.fill();
+      float shown = (width - endWidth) * panel.bodyShare(subTick);
       switch (name) {
         case "bar_body" -> {
           float full = body[2] - body[0];
@@ -637,14 +744,14 @@ final class HudPainter {
             local[0] *= shown / full;
           }
         }
-        case "bar_end" -> local[4] += left + shown - end[0];
-        case "bar_tip" -> {
-          float[] reach = art.childReach(clipId, name);
-          if (reach != null) {
-            placeTip(local, reach, left, shown + endWidth);
+        case "bar_end" -> local[4] += left + Math.max(shown, 0) - end[0];
+        case "ghost" -> {
+          float[] ghost = art.childReach(clipId, name);
+          if (ghost != null && ghost[2] > ghost[0]) {
+            local[0] *= width * panel.ghostShare() / (ghost[2] - ghost[0]);
           }
         }
-        case "bar_flow" -> placeFlow(local, left, (shown + endWidth) / width);
+        case "bar_tip" -> local[4] = tipX(left, width, panel.wholeElixir());
         default -> {}
       }
     }
@@ -656,7 +763,11 @@ final class HudPainter {
         float cell = (float) (field.right() - field.left()) / Math.max(hand.size(), 1);
         for (int i = 0; i < hand.size(); i++) {
           float left = field.left() + i * cell;
-          card(hand.get(i), matrix, left, field.top(), left + cell, field.bottom(), true);
+          // The cell the viewer presses is the slot's place, raised or not.
+          float[] pixels = cellPixels(matrix, left, field.top(), left + cell, field.bottom(), viewWidth, viewHeight);
+          HudPainter.this.hand.add(new HandInput.Cell(panel.side(), i, pixels[0], pixels[1], pixels[2], pixels[3]));
+          float raise = raise(matrix, towardArena * raised.raise(panel.side(), i, hand.get(i).name(), i == selectedSlot));
+          card(hand.get(i), matrix, left, field.top() + raise, left + cell, field.bottom() + raise, true);
         }
         return true;
       }
@@ -665,6 +776,14 @@ final class HudPainter {
         return true;
       }
       return false;
+    }
+
+    /**
+     * A move along the stage's y of {@code distance} panel units, which the panel draws at the stage's
+     * scale, in the marker's own units: the marker may be scaled or flipped.
+     */
+    private float raise(float[] matrix, float distance) {
+      return distance == 0 || matrix[3] == 0 ? 0 : distance / matrix[3];
     }
 
     @Override

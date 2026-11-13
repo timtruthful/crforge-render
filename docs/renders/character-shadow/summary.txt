@@ -1,12 +1,11 @@
-shadows.png: crops of traces/roster-battle.json at 2.5x, from the staging run on staging b7bf629 (:harness:renderBattle frames):
+shadows.png: crops of traces/roster-battle.json at 2.5x, from the staging run on staging 56a8985 (with main merged, fm/crv-staging-3 1138019) (:harness:renderBattle frames):
 left, the P.E.K.K.A at tick 400 with an arrow on it; middle, the P.E.K.K.A and a Baby Dragon at tick 639 by
 the blue princess tower; right, the red Tesla (hidden) and a Wizard at tick 639.
-NO CHARACTER SHADOW SHOWS. Since the real arena (#27, Scene.java: the location's ground is a GROUND-layer
-item) the ground is painted after ShadowPass, which SceneRenderer.paint runs before every item, so the
-arena covers every silhouette. The silhouettes are still in the scene text and its hash. Projectile shadows
-(sprites) still show. Reported to the staging batch; not fixed here.
+Character shadows show again: since #101 the shadow layers are composited over the location's ground
+(the second staging validation's finding, bug #91). That the ground lies under them is Believed (shadow in
+docs/parity/README.md). Not compared with the game.
 The earlier still (character shadows on the stand-in ground, before the arena) is in git history (428bd31).
 Crops made by a scratch script: frame t<tick>-3.png, centre and size in pixels of the 720x1280 frame,
 (177,790) 152x152; (171,820) 184x280; (190,515) 152x192.
-roster-battle scenes sha256 f3c310f0aa746bf051dbbb6927b40ba42b9e680a01aef241e03fe5d7470001d5
+roster-battle scenes sha256 8f83d5a5acff0f50e585804f57341c8ef25c7c412a53a8d33f52b10dcd310a8f
 GL llvmpipe (LLVM 21.1.8, 256 bits)

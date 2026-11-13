@@ -7,6 +7,6 @@ tick 321 (16.05 s), attack wind-ups, the Archers' own arrows (first at tick 330,
 at tick 502 (25.1 s). A spell's cast and looping sounds are silent: see docs/parity/audio.md.
 
 Full mix, before the listening copy (stereo 48 kHz): ticks 0..640 plus 2 s.
-PCM sha256 8a92b2fd4872c7c892a69536f8abd15a96fb6b473b1463b92f8667fb30e8d80f
+PCM sha256 a763488722690bc3c5bda6cfe05bdd06619cfe717d5ed4a36ce8482804b2618f
 Reported, not held: the cue log is the gate.
 Cue log traces/archer-duel.cues.txt.

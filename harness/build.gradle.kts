@@ -278,8 +278,17 @@ tasks.register<JavaExec>("renderRandom3d") {
     renders("traces/3d-random.json", "traces/3d-random.scenes.sha256", "render-random-3d")
 }
 
-// Writes traces/minion-giant.json, traces/3d-forms.json and traces/3d-random.json anew: the 3D
-// actors' fixed replays.
+// Renders the battle of the 3D forms whose attacks the battle's attack sequence index picks (the
+// hero Berserker, through its bear form, and the hero Bowler, with and without its siege) to PNG
+// frames, with the same gates.
+tasks.register<JavaExec>("renderSequences3d") {
+    group = "application"
+    description = "Renders traces/3d-sequences.json to PNG frames (needs a GL context)."
+    renders("traces/3d-sequences.json", "traces/3d-sequences.scenes.sha256", "render-sequences-3d")
+}
+
+// Writes traces/minion-giant.json, traces/3d-forms.json, traces/3d-random.json and
+// traces/3d-sequences.json anew: the 3D actors' fixed replays.
 tasks.register<JavaExec>("writeActorTrace") {
     group = "application"
     description = "Plays the scripted 3D actor battles on the battle core and writes them as replays."

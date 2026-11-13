@@ -196,6 +196,16 @@ class RowTest(unittest.TestCase):
         self.assertEqual(value["numbers"], {"LoadTime": 1200, "VariableDamageTime1": 2000, "VariableDamageTime2": 2000})
         self.assertIn("effects:filter_damage_right", state.filters)
 
+    def test_a_unit_keeps_its_landing_and_its_limit_effect_only_with_destroy_at_limit(self):
+        rows = {
+            ("CHARACTER", "Egg"): {"DestroyAtLimit": True, "DestroyAtLimitEffect": "boom", "LandingEffect": "boom"},
+            ("CHARACTER", "Other"): {"DestroyAtLimitEffect": "boom"},
+        }
+        table, state = self.state(rows)
+        value = bake_effects.row_value(table, state, "Egg")["CHARACTER"]
+        self.assertEqual(value["columns"], {"LandingEffect": "boom", "DestroyAtLimitEffect": "boom"})
+        self.assertIsNone(bake_effects.row_value(table, state, "Other"))
+
     def test_a_buff_keeps_its_hit_clock_damage_and_remove_scale(self):
         rows = {
             ("BUFF", "Snare"): {
@@ -222,9 +232,36 @@ class RowTest(unittest.TestCase):
             },
         )
 
+    def test_a_unit_keeps_its_deploy_clip_and_whether_its_chain_ends_in_an_animator(self):
+        rows = {
+            ("CHARACTER", "Knight"): {"DeployBaseAnimExportName": "custom"},
+            ("CHARACTER", "Giant3d"): {"DeployBaseAnimExportName": "custom", "UseAnimator": True},
+            ("CHARACTER", "Rider"): {"DeployBaseAnimExportName": "custom", "AttachedCharacter": "Giant3d"},
+            ("BUILDING", "Hut"): {"DeployBaseAnimExportName": "missing"},
+        }
+        table, state = self.state(rows)
+        self.assertEqual(bake_effects.row_value(table, state, "Knight"), {"CHARACTER": {"deployFilter": "custom"}})
+        animator = {"CHARACTER": {"deployFilter": "custom", "useAnimator": True}}
+        self.assertEqual(bake_effects.row_value(table, state, "Giant3d"), animator)
+        self.assertEqual(bake_effects.row_value(table, state, "Rider"), animator)
+        self.assertIsNone(bake_effects.row_value(table, state, "Hut"))
+        self.assertIn({"where": "Hut", "filter": "missing", "file": "sc/effects.sc", "why": "no such filter clip"}, state.gaps)
+
     def test_a_buff_with_only_a_filter_is_kept(self):
         table, state = self.state({("BUFF", "Freeze"): {"FilterFile": "sc/effects.sc", "FilterExportName": "f"}})
         self.assertEqual(bake_effects.row_value(table, state, "Freeze"), {"BUFF": {"filter": "effects:f"}})
+
+    def test_a_buff_scales_its_carrier_unless_it_scales_through_a_filter(self):
+        table = FakeRowTable(
+            {
+                ("BUFF", "Pulse"): {"Scale": 80, "EnableStacking": True},
+                ("BUFF", "Growth"): {"Scale": 130, "FilterFile": "sc/effects.sc", "FilterExportName": "filter_growth"},
+                ("BUFF", "HalfFilter"): {"Scale": 110, "FilterFile": "sc/effects.sc"},
+                ("BUFF", "Plain"): {"SpeedMultiplier": 50},
+                ("CHARACTER", "Giant"): {"Scale": 120},
+            }
+        )
+        self.assertEqual(bake_effects.buff_scales(table), {"HalfFilter": 110, "Pulse": 80})
 
 
 if __name__ == "__main__":

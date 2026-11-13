@@ -1,0 +1,68 @@
+# Attack clips: which of a 2D row's attack clips shows
+
+Issue [#105](https://github.com/timtruthful/crforge-render/issues/105). The client's code is 16.402.20, read in the analysed Ghidra project (`~/tools/cr-ghidra-proj`, read-only), so every rule from it is **approximated** for 16.635. Data 16.635.3, crforge fork `a8877a5f` (the sequence index since `02f70e6e`). Sources: [`../provenance/attack-clips.md`](../provenance/attack-clips.md), cited as `attack-clips-0nn`. Parity: `attack-sequences` in [`../parity/README.md`](../parity/README.md).
+
+## Answer
+
+Before this, every hit of the 2D roster showed `attack1`. The client picks the attack clip in the attacking branch of its character graphics update, the one W-05 read for the attack schedule ([`event-emission.md`](event-emission.md), "Clip selection") and #63 read for the 3D actors ([`3d-more-actors.md`](3d-more-actors.md#attack-sequences)). That branch is now read in full for the 2D rows (`attack-clips-001`). It has three ways of picking a clip. 12 of the 14 rows with an `attack2` clip take one of them, and the renderer now draws those 12. Mighty Miner and the evolved Baby Dragon still show `attack1`; both are tracked gaps.
+
+| Row | Clips past `attack1` | Columns | Rule | Now |
+|---|---|---|---|---|
+| `Archer_EV1` | `attack2` | `AttackSequence` 0, 1; mode `None` | Sequence | Drawn |
+| `Berserker` | `attack2`, `attack3` | 0, 1, 2; `None` | Sequence | Drawn |
+| `MegaKnight_EV1` | `attack2` | 0, 1; `None` | Sequence | Drawn |
+| `Monk` | `attack2`, `attack3` | 0, 1, 2; no mode named, so `StaticLoop` | Sequence | Drawn |
+| `Musketeer_EV1` | `attack2` | 0, 1; `None` | Sequence | Drawn |
+| `ThreeMusketeer_Rework_Character_1` to `_3` | `attack2` | 0, 1; `None` | Sequence | Drawn |
+| `GoblinBrawler`, `GoblinCage_EV1_GoblinBrawler`, `GoblinMachine` | `attack2` | `AttackStateCount` 2, `AttackFinishTime` 500 | By hits | Drawn |
+| `LittlePrince` | `attack2`, `attack3` | 0, 1, 2; `None`; `ResetHitTimerWhenNoTarget` | Sequence, with its own switch | Drawn |
+| `MightyMiner` | `attack2`, `attack3` | No `AttackSequence`. `VariableDamageTime1` and `2` make 0, 1, 2 in mode `Hittime`. `VisualHitSpeed` 450 | Sequence, with a `VisualHitSpeed` | **Not drawn**: `attack1` |
+| `BabyDragon_EV1` | `attack2` | None of these | `attack1`, by this branch | **Gap**: what shows `attack2` is not read |
+
+The 4 rows with `attack3` are the Berserker, the Monk and the Little Prince, which are drawn, and the Mighty Miner, which is not.
+
+## The client's rule (Known from code, approximated)
+
+**Which clips count.** The branch counts the row's clips at slot 2 (`attack1`, always counted) and at slots 6 and 7 (`attack2`, `attack3`): 1, plus 1 for each of those two the row has. Slot 8 (`attack4`) is not counted. With fewer than 2, the attack shows slot 2 (`attack-clips-001`).
+
+**By hits: `AttackStateCount` 2 or more.** Take the battle's attack timer, minus `AttackFinishTime`, floored at 0. Divide it by `HitSpeed` to count hits, and take that count modulo the number of clips. 0 is slot 2, 1 is slot 6, 2 is slot 7. For the Goblin Brawler and the Goblin Machine (`AttackFinishTime` 500, two clips), the clips alternate, one per hit. Each changes 500 ms after a hit. Their follow-throughs are shorter than that under W-05's schedule (at most 401 ms), so each hit's follow-through finishes in its own clip. The row's `AttackSequence` is not read on this path (`attack-clips-001`).
+
+**Sequence: `AttackStateCount` under 2 and more than one step.** This is the rule #63 read and the 3D actors already use. The graphic holds a step. While the battle's sequence index differs from it, the client times the battle's step's clip on the attack timer within its cycle, as a first attack is timed. Once that gives a frame past 0, the clip's wind-up has begun, and from then the graphic holds that step. Until then the held step's clip shows, timed on the whole timer. A step shows slot 5 + its entry for entries 1 to 3 (`attack2` to `attack4`), else slot 2 (`attack-clips-001`).
+
+**`ResetHitTimerWhenNoTarget` (the Little Prince).** The same, with two differences (`attack-clips-002`):
+- The battle's step is also taken once the held step's clip has played to its end. That is, its frame on the whole timer has gone back below the last frame shown, and that last frame was its last.
+- On the update a step is taken, the slot is 6 for entry 1, 7 for entry 2, and 2 otherwise. Entry 3 gives slot 2 here, not 8 as on the update after. No row has an entry 3 here.
+
+For the Little Prince this takes the next step when the follow-through ends, not when the next wind-up begins.
+
+**When the held step is let go (`attack-clips-003`).** Any update outside an attack sets the held step to none (-1). The exception is a row with `TryToFinishAttackAnimationBeforeNextAttack` while it finishes its attack clip. Two more cases let it go. A row whose `AttackSequenceMode` is not `None` lets it go when its attack clip has played out. A row whose first step has a `VisualHitSpeed` lets it go on every update, whatever its mode. While no step is held, the battle's step is tested as above. If its clip is not yet winding up, the slot comes from the step list's entry at index -1, a read outside the list's bounds (`attack-clips-004`).
+
+**The step list (`attack-clips-005`).** The client's loader builds the order the index counts in:
+- A row with an `AttackSequence` column takes it as the order, with mode `AttackSequenceMode`. Where the mode names nothing, the loader takes 1, `StaticLoop`: this is the Monk.
+- A row without one has the order 0. If it also has no `AttackSequenceList`, then while the last entry has a variable damage time, the next numbered entry joins: 1 for `VariableDamageTime1`, then 2 for `VariableDamageTime2`. The first of them makes the mode 3, `Hittime`: this is the Mighty Miner and the Inferno Dragon. The evolved Inferno Dragon names its order and mode (`Manual`).
+
+crforge's loader builds the same order (`UnitRecords.attackSequence`). The index the API tells is crforge's, moved by the battle's own rules: by actions such as `ActionSetAttackSequenceIndex` and `ActionBerserk`, after each hit in `StaticLoop`, and by the time on target in `Hittime`. The `None` rows each name attack actions (for example `Archer_EV1_AttackSelect`, `ThreeMusketeer_Rework_Select_Attack`, `LP_OnStartingAttack`), and the Berserker runs `ActionBerserk`. Which action moves which row's index was not checked here. The renderer shows the index it is told; a wrong index would be a simulation finding.
+
+## What the renderer does
+
+- The roster bake writes each character row's `attack` columns: the order and its mode, `AttackStateCount` and `AttackFinishTime`, `ResetHitTimerWhenNoTarget`, and the first step's `VisualHitSpeed`. It writes them only where they differ from a one-step row. 16 rows gain them. The Inferno Dragon, its evolution and the evolved Princess have no second attack clip, so they still show `attack1`, as the client does.
+- Each tick, `AttackClips` and `Scene.Units` pick the clip by the rules above. Each unit holds its step and lets it go outside an attack. The clip is timed as before: W-05's schedule on the battle's attack timer, told on the frame (`attack-timer`; derived only for a frame that tells none), using the clip in the unit's facing. That includes the label used for the wind-up test, `action_frame` or else `action_frame1`.
+- A slot whose clip the row lacks shows `attack1`. The client reports a missing clip as an error. No drawn row lacks one.
+- The 3D actors take the same correction: they let go of their step outside an attack ([`3d-more-actors.md`](3d-more-actors.md#attack-sequences)).
+
+## What is left out, each tracked (`attack-sequences`)
+
+- **The Mighty Miner is not drawn.** Every one of its attack clips marks `action_frame` on frame 0. So the battle's step never tests as winding up (the frame stays 0), and its first step's `VisualHitSpeed` lets go of the held step on every update. Its clip then comes from the out-of-bounds read, which is not established. It shows `attack1`. Its stages may have been picked another way by 16.635.
+- **The evolved Baby Dragon's `attack2`** is not reached by this branch: its order has one step and no `AttackStateCount`. What shows it (its evolution's wind action, a status, or another slot path) is not read.
+- **While no step is held**, the renderer draws the battle's step, because the client's out-of-bounds read is not established. In a first cycle this is the clip's rest frame, frame 0, until the wind-up takes the step. So only which clip's frame 0 shows is at issue.
+- **The frame rule of a mode other than `None`, and of `VisualHitSpeed`, is not drawn.** These were read (`attack-clips-006`) but not drawn:
+  - In a mode other than `None` (`StaticLoop`, `Hittime`), the client does not wrap the clip per cycle. Its follow-through runs to the clip's last frame, even past the next cycle. Then the held step is let go, and the timer is rebased by the whole cycles passed.
+  - With a first-step `VisualHitSpeed`, the period is the step's `VisualHitSpeed`. In a mode other than `None` the clip then runs linearly over it, `(timer mod P) * frames / P`, with no label (except `InfernoDragon_EV1`, which keeps the schedule).
+
+  The renderer times every attack clip by W-05's cyclic schedule on `HitSpeed`. Of the roster's rows, only four take these rules: the Monk (`StaticLoop`), and the Mighty Miner and both Inferno Dragons (a first-step `VisualHitSpeed`). Of the drawn rows, only the Monk is affected. Under the client's rule its follow-through runs on the same lead as the schedule's, but to the clip's end rather than to where the cycle's window ends. Those differ only where the clip is longer than `HitSpeed`, and the Monk's clips are not (23 frames at 30 a second, 767 ms, against 800). So its frames are believed to differ at most on the tick its follow-through ends. The other three keep `attack1`, whose timing is in `attack-clip-phase`.
+- **`DisableAttackAnimationFrameMatching`** on a step plays that step's clip at its own rate from when its slot was entered, not on the schedule (`attack-clips-006`). Only `ElectroWizardHero`'s list sets it, and that is no 2D roster row. The bake leaves a row that would need it on `attack1` and lists it as a gap.
+- **`TryToFinishAttackAnimationBeforeNextAttack`** (`MegaKnight_EV1`) keeps the attack showing after the battle leaves it, until its clip finishes ([`event-emission.md`](event-emission.md), "Attack clip timing"). The renderer switches to the battle's state at once, so it lets go of the step at once too.
+- **The timer is the battle's**, told on the frame (`attack-timer`), so a retarget, a reset while the Little Prince has no target, and a change of speed are followed as the battle's hits are. The client's attack frame routine also adds a start-delay term to the timer it is given; the renderer's schedule does not (the told start delay drives nothing, `attack-timer`).
+- **Between ticks.** The client interpolates the timer, checks that a switch does not cross a cycle, and keeps the last frame shown per slot. The renderer draws ticks. Its played-out test compares with the frame it drew on the tick before, and only when that tick showed the same clip.
+- **Slot 9.** On the path to slot 2, the client takes slot 9 instead when the attacker has a target and a test on its targeting list fails. Slot 9 is not decoded ([`event-emission.md`](event-emission.md), "Clip selection"), as before.
+- **No trace has these rows attacking** in a staged render, so no scene hash has shown a second clip yet.

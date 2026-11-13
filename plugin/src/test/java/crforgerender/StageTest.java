@@ -1,6 +1,7 @@
 package crforgerender;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -60,6 +61,7 @@ class StageTest {
             "redClips":{"tokens":{"idle1":[1,2],"attack1":[1,2]}}},
           "ruin":{"sc":"s","export":"ruin"}},
         "KingTower":{"sc":"s","blue":"king_b","red":"king_r","hitSpeedMs":1000,"loadTimeMs":500,
+          "turretMovement":5,"projectile":"KingProjectile",
           "ruler":{"sc":"s","blue":"ruler_b","red":"ruler_r"},
           "ruin":{"sc":"s","export":"ruin"}}}}
       """;
@@ -123,6 +125,44 @@ class StageTest {
   /** The clips of what belongs to an entity, in paint order. */
   private static List<String> clips(Scene scene, int id) {
     return sprites(scene).stream().filter(sprite -> sprite.id() == id).map(Scene.Sprite::clip).toList();
+  }
+
+  @Test
+  @DisplayName("on a location, a character's silhouette lies over the ground and under the character")
+  void silhouetteOverGround() {
+    Roster roster =
+        Roster.parse(
+            "{\"rows\":{\"Knight\":{\"kind\":\"CHARACTER\",\"sc\":\"s\",\"blue\":\"t\",\"red\":\"t\","
+                + "\"scalePercent\":100,\"blueClips\":{\"tokens\":{\"idle1\":[1,2]}},"
+                + "\"redClips\":{\"tokens\":{\"idle1\":[1,2]}},"
+                + "\"shadow\":{\"scaleX\":80,\"scaleY\":60,\"skew\":0,\"x\":0,\"y\":0}}},"
+                + "\"shadowLook\":{\"r\":0,\"g\":30,\"b\":0,\"a\":55,\"offsetX\":100,\"offsetY\":200,"
+                + "\"blurDistance\":170}}");
+    Scene.Units withShadows = new Scene.Units(roster, LIBRARY);
+    EntityFrame knight =
+        new EntityFrame(
+            7, EntityKind.TROOP, 0, "Knight", 9000, 12000, 500, 50, 100, 0, 0, false, false,
+            EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+    TickFrame frame = frame(1, knight);
+    stage.tick(frame, 0);
+    withShadows.tick(frame, 0);
+    List<Scene.Item> items = Scene.of(null, frame, 1f, withShadows, stage, 0).items();
+    int ground = -1;
+    int shadow = -1;
+    int body = -1;
+    for (int i = 0; i < items.size(); i++) {
+      Scene.Item item = items.get(i);
+      if (item.silhouette() != null) {
+        shadow = i;
+      } else if (item.sprite() != null && item.sprite().clip().equals("ground")) {
+        ground = i;
+      } else if (item.sprite() != null && item.sprite().id() == 7) {
+        body = i;
+      }
+    }
+    assertThat(ground).isNotNegative();
+    assertThat(shadow).isGreaterThan(ground);
+    assertThat(body).isGreaterThan(shadow);
   }
 
   @Test
@@ -253,6 +293,18 @@ class StageTest {
   }
 
   @Test
+  @DisplayName("a troop's attack follows the tower's attack timer as the battle tells it, not the ticks it has attacked")
+  void troopAttackFollowsTheToldTimer() {
+    // Told already at a hit on its first tick attacking, as after a retarget the battle kept the
+    // timer through: the label shows now, where a timer counted from this tick would show frame 0.
+    EntityFrame attacking =
+        AttackTimeTest.told(
+            tower(1, "PrincessTower", false, 0, 3500, 6500, 100, EntityState.ATTACKING, true, 3500, 12000),
+            1600, 800, 0);
+    assertThat(troopOf(scene(frame(0, attacking), 0)).frame()).isEqualTo(3);
+  }
+
+  @Test
   @DisplayName("a troop's attack frame comes from the attack timer: children as long as it follow it")
   void troopAttackChildrenFollowTheFrame() {
     Scene.Sprite idle = troopOf(scene(frame(0, princess(1, 0)), 0));
@@ -358,8 +410,57 @@ class StageTest {
     Stage.KingPose left = scene(frame(73, king(99, true, 6000, 3000), a, b), 0).pose(9);
     assertThat(left.turretMirrored()).isTrue();
     // With nothing to look at, it holds.
-    assertThat(scene(frame(74, king(99, false, 0, 0), a, b), 0).pose(9)).isEqualTo(left);
+    Stage.KingPose held = scene(frame(74, king(99, false, 0, 0), a, b), 0).pose(9);
+    assertThat(held.turretFrame()).isEqualTo(left.turretFrame());
+    assertThat(held.turretMirrored()).isEqualTo(left.turretMirrored());
     assertThat(scene(frame(75, king(99, false, 0, 0), a, b), 0).text()).contains("9 KingPose[");
+  }
+
+  private static EntityFrame projectile(int id, int side, String name) {
+    return new EntityFrame(
+        id, EntityKind.PROJECTILE, side, name, 9000, 4000, 100, 1, 1, 0, 0, false, false,
+        EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+  }
+
+  @Test
+  @DisplayName("a cannonball of the King's row first told on its side pushes its turret back, easing as 1 over time")
+  void turretPush() {
+    EntityFrame a = princess(1, 0);
+    EntityFrame b = princess(2, 0);
+    // Before any shot the client's timer has run from 100 s: the push is all but nothing. A
+    // cannonball told on the first tick was not just fired, nor is it as it goes on being told.
+    Stage.KingPose before = scene(frame(0, king(100, false, 0, 0), a, b, projectile(50, 0, "KingProjectile")), 0).pose(9);
+    assertThat(before.turretPushY()).isCloseTo(5f / 501, within(1e-6f));
+    assertThat(scene(frame(1, king(100, false, 0, 0), a, b, projectile(50, 0, "KingProjectile")), 0)
+            .pose(9)
+            .turretPushY())
+        .isLessThan(0.01f);
+    // Another side's, or another row's, is not the King's.
+    assertThat(
+            scene(
+                    frame(2, king(100, false, 0, 0), a, b, projectile(51, 1, "KingProjectile"),
+                        projectile(52, 0, "TowerPrincessProjectile")),
+                    0)
+                .pose(9)
+                .turretPushY())
+        .isLessThan(0.01f);
+    // A new one is: looking up the screen, the turret is pushed TurretMovement down it.
+    Stage.KingPose shot = scene(frame(3, king(100, false, 0, 0), a, b, projectile(53, 0, "KingProjectile")), 0).pose(9);
+    assertThat(shot.turretPushX()).isCloseTo(0f, within(1e-6f));
+    assertThat(shot.turretPushY()).isEqualTo(5f);
+    // Four ticks, 0.2 s, later: 5 / (5 × 0.2 + 1).
+    assertThat(scene(frame(7, king(100, false, 0, 0), a, b, projectile(53, 0, "KingProjectile")), 0).pose(9).turretPushY())
+        .isEqualTo(2.5f);
+  }
+
+  @Test
+  @DisplayName("the turret is drawn at its art's place plus the push, its x scale 1 or -1 for the mirror")
+  void turretMatrix() {
+    ScArt art = LIBRARY.art("s");
+    ScArt.Clip clip = art.export("king_b");
+    Stage.KingPose pose = new Stage.KingPose(2, true, -1.5f, 4f, "s", "ruler_b");
+    float[] m = SceneRenderer.turretMatrix(art, clip, 0, 0, pose);
+    assertThat(m).containsExactly(-1f, 0f, 0f, 1f, -1.5f, 4f);
   }
 
   @Test

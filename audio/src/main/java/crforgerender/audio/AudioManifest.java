@@ -59,6 +59,12 @@ public final class AudioManifest {
   /** An instrument on the event's timeline, at a sample offset at 48 kHz. */
   public record Part(int start, int length, List<Choice> choices) {}
 
+  /**
+   * The numbers that time a buff's hits, for a buff whose `HitEffect` has a sound: `HitFrequency`,
+   * `DamagePerSecond`, `CrownTowerDamagePerHit` and `HitTickFromSource`, 0 where the row has none.
+   */
+  public record BuffHit(int frequency, int damagePerSecond, int towerDamagePerHit, int tickFromSource) {}
+
   /** An event: its path, whether its timeline loops, and what it places. */
   public record Event(String path, boolean loops, List<Part> parts) {}
 
@@ -76,6 +82,8 @@ public final class AudioManifest {
 
   private final Set<String> kamikazes;
 
+  private final Map<String, BuffHit> hits;
+
   private AudioManifest(
       String version,
       Map<String, Row> rows,
@@ -83,7 +91,8 @@ public final class AudioManifest {
       Map<String, String> globals,
       Map<String, Event> events,
       Set<String> overrides,
-      Set<String> kamikazes) {
+      Set<String> kamikazes,
+      Map<String, BuffHit> hits) {
     this.version = version;
     this.rows = rows;
     this.moments = moments;
@@ -91,6 +100,7 @@ public final class AudioManifest {
     this.events = events;
     this.overrides = overrides;
     this.kamikazes = kamikazes;
+    this.hits = hits;
   }
 
   /** The baked manifest, or null when no bake has run. */
@@ -115,6 +125,7 @@ public final class AudioManifest {
     Map<String, List<List<Object>>> parts = new HashMap<>();
     Set<String> overrides = new HashSet<>();
     Set<String> kamikazes = new HashSet<>();
+    Map<String, BuffHit> hits = new HashMap<>();
     try (BufferedReader lines = new BufferedReader(text)) {
       String line;
       while ((line = lines.readLine()) != null) {
@@ -133,6 +144,11 @@ public final class AudioManifest {
                           f.length > 6 ? Integer.parseInt(f[6]) : 0));
           case "override" -> overrides.add(f[1]);
           case "kamikaze" -> kamikazes.add(f[1]);
+          case "hit" ->
+              hits.put(
+                  f[1],
+                  new BuffHit(
+                      Integer.parseInt(f[2]), Integer.parseInt(f[3]), Integer.parseInt(f[4]), Integer.parseInt(f[5])));
           case "global" -> globals.put(f[1], f[2]);
           case "event" -> {
             loops.put(f[1], f[2].equals("1"));
@@ -175,7 +191,7 @@ public final class AudioManifest {
       }
       events.put(event.getKey(), new Event(event.getValue(), loops.get(event.getKey()), List.copyOf(built)));
     }
-    return new AudioManifest(version, rows, moments, globals, events, Set.copyOf(overrides), Set.copyOf(kamikazes));
+    return new AudioManifest(version, rows, moments, globals, events, Set.copyOf(overrides), Set.copyOf(kamikazes), Map.copyOf(hits));
   }
 
   private static Row row(String[] f) {
@@ -242,6 +258,11 @@ public final class AudioManifest {
    */
   public boolean kamikaze(String row) {
     return kamikazes.contains(row);
+  }
+
+  /** The numbers that time a buff's hits, or null when its `HitEffect` has no sound. */
+  public BuffHit buffHit(String buff) {
+    return hits.get(buff);
   }
 
   /** The event of a named global, or null. */

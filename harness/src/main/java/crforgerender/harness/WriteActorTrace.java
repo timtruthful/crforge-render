@@ -30,18 +30,37 @@ import org.crforge.desktop.battle.BattleSession;
  *       lane and its hero Goblins in the right, both of whose attacks are ASM {@code Random} states,
  *       and both walk to side 1's princess towers and attack them; side 1 plays a Knight to meet the
  *       Ronin.
+ *   <li>{@code 3d-sequences.json} (docs/findings/3d-more-actors.md): side 1 plays its hero Bowler
+ *       and its hero Berserker in the right lane, whose attacks are picked by the battle's attack
+ *       sequence index; it taps the Berserker's ability once it attacks the tower, for its bear
+ *       form, and the Bowler's once it attacks with its plain roll, for its siege rolls, the close
+ *       one at the Skeletons side 0 plays beside it and the far one at the tower.
  * </ul>
  *
  * <p>A side's plays are given in order, each as soon as its tick has come, its card is in the hand
  * and the side can pay for it. The deal is the first, by the players' words counted from 0, under
- * which every play is given before the end. Built and written as {@link WriteTrace} does, after
- * crforge's {@code desktop/src/main/java/org/crforge/desktop/replay/ExampleReplay.java} @
+ * which every play is given before the end. An ability tap is given, as a play is, once its tick
+ * has come and the button of the champion slot that follows its card can be tapped. Built and
+ * written as {@link WriteTrace} does, after crforge's {@code desktop/src/main/java/org/crforge/desktop/replay/ExampleReplay.java} @
  * a6bf6f4f4a54212dc10ed70ee4b3fa0b00c8085c.
  */
 public final class WriteActorTrace {
 
-  /** A card a side plays at a point, no earlier than a tick. */
-  record Play(int side, String card, int tick, int x, int y) {}
+  /**
+   * A card a side plays at a point, no earlier than a tick; or, as an {@link #ability}, the tap of
+   * the button of the champion slot that follows the card, no earlier than a tick.
+   */
+  record Play(int side, String card, int tick, int x, int y, boolean tap) {
+
+    Play(int side, String card, int tick, int x, int y) {
+      this(side, card, tick, x, y, false);
+    }
+
+    /** The tap of the ability button of the slot that follows a side's card. */
+    static Play ability(int side, String card, int tick) {
+      return new Play(side, card, tick, 0, 0, true);
+    }
+  }
 
   /** A battle to write: the decks and their slot flags, the plays, and the tick it ends on. */
   record Script(
@@ -131,7 +150,43 @@ public final class WriteActorTrace {
               new Play(1, "Knight", 300, LEFT_LANE_X, 22000)),
           2000);
 
-  static final List<Script> SCRIPTS = List.of(MINION_GIANT, FORMS, RANDOM);
+  /**
+   * Side 0 meets the heroes with Skeletons only. The Giant is not in its evolution slot: crforge
+   * refuses the evolved Giant's row and halts the battle (docs/findings/3d-more-actors.md, "The
+   * attack sequences' trace").
+   * The cards past Skeletons are filler that side 0 never plays; they stay so the deal, and the
+   * committed trace, do not change.
+   */
+  private static final List<String> SEQUENCES_DECK_0 =
+      List.of("Skeletons", "IceSpirits", "Bats", "Knight", "Archer", "Giant", "Arrows", "Fireball");
+
+  /** Side 1: the Berserker and the Bowler in the hero slots. */
+  private static final List<String> SEQUENCES_DECK_1 =
+      List.of("Berserker", "Bowler", "Skeletons", "IceSpirits", "Knight", "Archer", "Arrows", "Zap");
+
+  private static final int[] SEQUENCES_SLOTS_1 = {
+    MatchSide.HERO_SLOT, MatchSide.HERO_SLOT, 0, 0, 0, 0, 0, 0
+  };
+
+  static final Script SEQUENCES =
+      new Script(
+          "3d-sequences.json",
+          SEQUENCES_DECK_0,
+          new int[SEQUENCES_DECK_0.size()],
+          SEQUENCES_DECK_1,
+          SEQUENCES_SLOTS_1,
+          List.of(
+              new Play(1, "Bowler", 200, RIGHT_LANE_X, 24000),
+              new Play(1, "Berserker", 200, RIGHT_LANE_X, 22000),
+              // Once the Berserker attacks side 0's tower: its bear form, under its buff.
+              Play.ability(1, "Berserker", 400),
+              // Once the Bowler attacks the tower with its plain roll: its siege, which picks the
+              // close roll for the Skeletons beside it and the far roll for the tower after them.
+              Play.ability(1, "Bowler", 500),
+              new Play(0, "Skeletons", 500, RIGHT_LANE_X, 10000)),
+          1000);
+
+  static final List<Script> SCRIPTS = List.of(MINION_GIANT, FORMS, RANDOM, SEQUENCES);
 
   private static final String ARENA = "Arena1";
 
@@ -200,6 +255,9 @@ public final class WriteActorTrace {
     if (session.tick() < play.tick()) {
       return false;
     }
+    if (play.tap()) {
+      return tap(session, play);
+    }
     int slot = slot(session, play.side(), play.card());
     if (slot < 0 || session.cardUnavailableReason(play.side(), slot) != null) {
       return false;
@@ -209,6 +267,26 @@ public final class WriteActorTrace {
           "side " + play.side() + " could not play its " + play.card() + ": " + session.messages());
     }
     return true;
+  }
+
+  /** Taps the ability button of the champion slot that follows the play's card, when it can be. */
+  private static boolean tap(BattleSession session, Play play) {
+    for (int slot = 0; slot < BattleSession.ABILITY_SLOTS; slot++) {
+      var view = session.abilityView(play.side(), slot);
+      if (view == null || !play.card().equals(view.champion())) {
+        continue;
+      }
+      if (session.abilityUnavailableReason(play.side(), slot) != null) {
+        return false;
+      }
+      if (!session.useAbility(play.side(), slot)) {
+        throw new IllegalStateException(
+            "side " + play.side() + " could not tap its " + play.card() + "'s ability: "
+                + session.messages());
+      }
+      return true;
+    }
+    return false;
   }
 
   private static int slot(BattleSession session, int side, String name) {

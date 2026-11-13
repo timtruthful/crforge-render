@@ -46,7 +46,9 @@ The scene's 14 layers are an array, and the shadow holder's add routine picks on
 
 **Believed:** that object is the "special class" W-16 saw, and this route is the one that feeds the target below. The flag's writers were not read. Nor was what a shape in `ShadowGameObjects` looks like with the flag off, as the holder's colour is plain white there. This renderer assumes the flag is on.
 
-Both are under `Ground` (8). So a shadow never covers ground art, which is why this renderer paints them first.
+Both are under `Ground` (8), and over `Background1` to `Base` (0 to 3). So a shadow never covers a `Ground` effect, and lies over what those lower layers hold.
+
+**Believed:** the location's ground lies under the shadows. The client adds the location's export to the battle layer (`FUN_009589a4`, [`unit-art-scale.md`](unit-art-scale.md)), and which of the 14 it lands in was not read. On `PvP_goblin` that export covers the whole arena with opaque art, so with it over the shadow layers no shadow could ever show, while the client builds a shadow target and gives each location its own shadow colour. The same holds for a tower's ruin, whose layer was not read either; this renderer paints both under the shadows (`shadow-layer`).
 
 ### The target and its colour (**Known**, code and shader)
 
@@ -72,7 +74,7 @@ A quality test picks the route: a settings pair equal to 2 and non-zero. If it f
 
 - `tools/bake/bake_roster.py` writes each drawing row's five columns, and one location's look with the blur global. Two source files joined the lock.
 - `Scene.Silhouette` holds the values, and they are part of the scene text, so the determinism hash covers them.
-- `ShadowPass` draws them through a half-size target and composites, with the package shader's formula. `Scene` paints them before everything else, so under ground art.
+- `ShadowPass` draws them through a half-size target and composites, with the package shader's formula. `Scene` paints them after the location's ground, a tower's ruins and effect parts on `Background1` to `Base`, and before everything else. The renderer runs the shadow pass where the first silhouette falls in that order. Until issue #91 they were painted first of all, so a location's opaque ground covered every one; the stand-in ground, drawn before the scene, never did.
 
 The scene counts 40 game units a clip unit, and on a location's camera that is one art unit a clip unit, the client's scale (`placement-scale`, [`unit-art-scale.md`](unit-art-scale.md)). Offsets and the lean are in the same clip units, so they move with the body.
 

@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.crforge.presentation.EntityKind;
+import org.crforge.presentation.PresentContext;
 
 /** Paints a {@link Scene} with libGDX, on the viewport the host has set up for the arena. */
 final class SceneRenderer implements AutoCloseable {
@@ -84,6 +85,9 @@ final class SceneRenderer implements AutoCloseable {
   /** Where the last paint drew each character's own art, for the host's pick. */
   private final DrawnArt drawn = new DrawnArt();
 
+  /** Whether the last paint drew the HUD, and so the hand {@link #hand} tells. */
+  private boolean drawnHud;
+
   SceneRenderer(ArtLibrary library, HudData hud, Roster.ShadowLook shadowLook) {
     this(library, hud, shadowLook, Map.of());
   }
@@ -103,8 +107,16 @@ final class SceneRenderer implements AutoCloseable {
    * arena keeps the host's whole rectangle, so the panels cover its ends; a location's camera frames
    * the arena as the client frames a replay (docs/parity/README.md, camera and hud-layout). The
    * plugin reports the same camera to the host, which maps its clicks and hovers back through it.
+   *
+   * <p>The card the host has selected draws as selected in its hand.
+   *
+   * @param scene what to paint
+   * @param hud the HUD over it, or null for none
+   * @param camera the camera
+   * @param selectedSide the side whose card is selected, or {@link PresentContext#NO_SELECTION}
+   * @param selectedSlot its hand slot, or {@link PresentContext#NO_SELECTION}
    */
-  void paint(Scene scene, Hud hud, ArenaCamera camera) {
+  void paint(Scene scene, Hud hud, ArenaCamera camera, int selectedSide, int selectedSlot) {
     float left = camera.left();
     float right = camera.right();
     float near = camera.near();
@@ -127,14 +139,24 @@ final class SceneRenderer implements AutoCloseable {
     };
     Gdx.gl.glEnable(GL20.GL_BLEND);
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-    shadows.paint(scene, batch, projection, (shape, bottomSide) -> silhouette(shape, scene));
     boolean drawing = false;
+    boolean shaded = false;
     int time = scene.tick() * ClipClock.TICK_MS;
     // Pixels a game unit across the arena covers, for the 3D actors' offscreen size.
     float pixelsPerGameUnit = viewWidth / (2 * camera.halfWidth());
     drawn.clear();
     for (Scene.Item item : scene.items()) {
       if (item.silhouette() != null) {
+        // The silhouettes go through the shadow pass together, where the first falls in the order:
+        // over the location's ground, under what stands on it.
+        if (!shaded) {
+          if (drawing) {
+            batch.flush();
+            drawing = false;
+          }
+          shadows.paint(scene, batch, projection, (shape, bottomSide) -> silhouette(shape, scene));
+          shaded = true;
+        }
         continue;
       }
       if (scene.isOwnArt(item)) {
@@ -156,7 +178,7 @@ final class SceneRenderer implements AutoCloseable {
           drawing = true;
         }
         if (item.sprite() != null) {
-          sprite(item.sprite(), scene);
+          sprite(item.sprite(), scene, perClipUnit);
         } else {
           bar(item.bar(), scene, time, perClipUnit);
         }
@@ -173,8 +195,9 @@ final class SceneRenderer implements AutoCloseable {
     if (drawing) {
       batch.flush();
     }
+    drawnHud = hud != null;
     if (hud != null) {
-      hudPainter.paint(hud, viewWidth, viewHeight);
+      hudPainter.paint(hud, viewWidth, viewHeight, selectedSide, selectedSlot);
     }
     Gdx.gl.glDisable(GL20.GL_BLEND);
     release();
@@ -183,6 +206,11 @@ final class SceneRenderer implements AutoCloseable {
   /** Where the last paint drew each character's own art. */
   DrawnArt drawn() {
     return drawn;
+  }
+
+  /** Where the last paint drew each hand card, in pixels; none when it drew no HUD. */
+  List<HandInput.Cell> hand() {
+    return drawnHud ? hudPainter.hand() : List.of();
   }
 
   private static int itemId(Scene.Item item) {
@@ -278,10 +306,17 @@ final class SceneRenderer implements AutoCloseable {
     clip(art, id, shape.frame(), shape.timeMs(), matrix, color, 0, shape.syncChildren(), 0);
   }
 
-  private void sprite(Scene.Sprite sprite, Scene scene) {
+  private void sprite(Scene.Sprite sprite, Scene scene, float[] perClipUnit) {
     int bottomSide = scene.bottomSide();
     ScArt art = library.art(sprite.sc());
     Integer id = art.exports.get(sprite.clip());
+    if (HudPainter.UI.equals(sprite.sc()) && id != null) {
+      // A HUD clip at a point of the arena, a deploy timer: at the HUD's scale, as a bar is.
+      float above = bottomSide == 0 ? 1 : -1;
+      float[] hud = {above * perClipUnit[0], 0, 0, -above * perClipUnit[1], sprite.x(), sprite.y()};
+      clip(art, id, sprite.frame(), sprite.timeMs(), hud, new int[] {255, 255, 255, 255, 0, 0, 0}, 0, false, 0);
+      return;
+    }
     // Under the location's camera a game unit is longer across the arena than along it.
     float across = across(scene);
     float along = along(scene);
@@ -381,16 +416,39 @@ final class SceneRenderer implements AutoCloseable {
         int childFrame = clip.childFrame(slot, child, frame, timeMs, syncChildren);
         int childTime = clip.childTimeMs(slot, frame, timeMs);
         if (pose != null && depth == 0 && slot == clip.named("turret")) {
-          // The turret's frames sweep one half of the turn; the other half is them mirrored.
+          // As the client sets the turret (FUN_009455cc): its frame, its x scale to 1 or -1 for the
+          // mirror, and its place to where it stood at set-up plus a shot's push.
           childFrame = pose.turretFrame();
-          if (pose.turretMirrored()) {
-            m[0] = -m[0];
-            m[1] = -m[1];
-          }
+          m = compose(parent, turretMatrix(art, clip, slot, placed[i + 1], pose), 0);
         }
         clip(art, object, childFrame, childTime, m, color, blend, syncChildren, depth + 1);
       }
     }
+  }
+
+  /**
+   * The turret's matrix in its parent clip as the client sets it: the art's, with its x scale (the
+   * matrix's {@code a}) 1, or -1 mirrored, and its place the one it has on the clip's first frame, as
+   * the graphics' set-up reads it, plus the pose's push.
+   */
+  static float[] turretMatrix(ScArt art, ScArt.Clip clip, int slot, int matrix, Stage.KingPose pose) {
+    int rest = matrix;
+    int[] first = clip.frames()[0];
+    for (int i = 0; i < first.length; i += 3) {
+      if (first[i] == slot) {
+        rest = first[i + 1];
+        break;
+      }
+    }
+    int at = matrix * 6;
+    return new float[] {
+      pose.turretMirrored() ? -1f : 1f,
+      art.matrices[at + 1],
+      art.matrices[at + 2],
+      art.matrices[at + 3],
+      art.matrices[rest * 6 + 4] + pose.turretPushX(),
+      art.matrices[rest * 6 + 5] + pose.turretPushY()
+    };
   }
 
   static float[] compose(float[] p, float[] matrices, int at) {

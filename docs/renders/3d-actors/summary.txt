@@ -1,10 +1,15 @@
 Each 3D actor at the first tick of each of its ASM states (at most six), cropped around it at 2x and
-labelled name, state, tick, from the staging run on staging b7bf629. Made by a scratch script from each
+labelled name, state, tick, from the staging run on staging 56a8985 (with main merged, fm/crv-staging-3 1138019). Made by a scratch script from each
 run's scenes.txt Actor lines and frames/t<tick>-3.png (two ticks after the state starts).
-minion-giant.png  traces/minion-giant.json (:harness:renderActor), scenes sha256 16daf9d4872503c6692dd87be20fb7c811a67ec7be240cdb9b330411c1be7edb
-3d-forms.png      traces/3d-forms.json (:harness:renderForms3d), scenes sha256 641a0dd0203b18a579c3fb4b1703075f90bce0190a1e0a865eb38a61f4cd87a7
+minion-giant.png  traces/minion-giant.json (:harness:renderActor), scenes sha256 8f20083ece2f31e09df45a5d3c01b2b66551fed6965800535d1fb648ed770c76
+3d-forms.png      traces/3d-forms.json (:harness:renderForms3d), scenes sha256 da0a0af37154b0fae2ffb60176cc4dd1dbf7faffb40abfa76bea050c95a2d9f7
                   The hero Tombstone draws as a red stand-in square (tracked: 3d-remaining in docs/parity/README.md).
-3d-random.png     traces/3d-random.json (:harness:renderRandom3d), scenes sha256 5dc93cbd21d1799e8e9d7d5623e3e79bc3e963ad827d794511f5aabc9fde2763
+3d-random.png     traces/3d-random.json (:harness:renderRandom3d), scenes sha256 89fe801027a8cf16c6eb13ae8418cbbf635ec577972f97820b730b1840527610
                   The Ronin's two Random attack states, Attack_01 and Attack_02.
+3d-sequences.png traces/3d-sequences.json (:harness:renderSequences3d), scenes sha256 58a5ed15dbb8f05086a5fd481b6574e72b4a83b5080f67f98263f49eff64ae4c
+                  The hero Berserker (and its bear form) and hero Bowler's Attack, Attack2 and Attack3 states, drawn by
+                  the battle's sequence index (#108). Where a crop shows the blue princess tower, the hero stands behind it.
+The Deploy and Walk crops of 3d-forms and 3d-random now show the deploy timer (#107); a Walk crop two ticks after
+the deploy ends can catch the timer's white finish pop over the body.
 No 3D actor has a shadow (3d-shadow). Nothing here is compared with the game.
 GL llvmpipe (LLVM 21.1.8, 256 bits)
