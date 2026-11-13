@@ -109,7 +109,7 @@ Each is a tracked gap (`3d-remaining` and the `3d-*` rows of the parity list). F
 | Several meshes or skins in one model | Heroes (Bowler: 3 meshes) | The bake takes exactly one today |
 | Forms with a 2D body and 3D parts (23 mixed forms) | All heroes and three evolutions | A rule for which part draws in which pass |
 | `Mirror_EV1`, the one strict 3D form | — | Its only art is a prefab |
-| The 3D flyers `BalloonHero`, `MegaMinionHero` and `WizardHero_air` | — | Still stand-ins on the ground; shots at them still end above them (`3d-forms`) |
+| The 3D flyers `BalloonHero` and `WizardHero_air` | — | Still stand-ins on the ground; shots at them still end above them (`3d-forms`). `MegaMinionHero` now draws in 3D with this lift (#66) |
 | Shading, scale, pass order, shadows | All, MinionGiant included | `3d-shading`, `3d-scale`, `3d-z-order`, `3d-shadow` |
 | Deploy and death | All | A 3D actor vanishes on the tick it dies, with no death clip (none of MinionGiant's ASM states is one) (`3d-death`) |
 | The 2D rows a 3D form reaches | MinionGiant: `MinionGiant_Projectile` (art in `sc/chr_miniongiant.sc`) and its effects `vfx_miniongiant_deploy`, `_die`, `_hit`, `_projectile_trail`, all 2D `legacy_vfx` effects | The roster bake skips every row a 3D form reaches, so its shot draws as a white stand-in dot and these effects do not play. Widening the roster bake to them, and re-locking it, is the next step (`3d-2d-parts`) |

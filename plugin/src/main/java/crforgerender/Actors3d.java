@@ -39,6 +39,12 @@ final class Actors3d {
      */
     int shownStep = AttackClips.NO_STEP;
 
+    /**
+     * The run variant a dash or jump shows, drawn on entering one ({@link #runVariant}), or -1
+     * outside them, as the client lets its draw go on any update in another state.
+     */
+    int runVariant = -1;
+
     /** The last heading the battle told, in the arena: x along the width, y towards side 1. */
     int headingX;
 
@@ -88,7 +94,15 @@ final class Actors3d {
         // facing).
         track.headingY = entity.side() == 0 ? 1 : -1;
       }
-      String state = state(actor, entity);
+      String action = Scene.Units.action(entity);
+      if (!action.equals("dash1") && !action.equals("jump1")) {
+        track.runVariant = -1;
+      } else if (track.runVariant < 0) {
+        int variants = runVariants(actor);
+        track.runVariant =
+            variants < 1 ? 0 : drawIndex(variants, track.random.nextInt(RANDOM_15_BITS + 1));
+      }
+      String state = state(actor, entity, track.runVariant);
       if (!state.equals(track.state)) {
         track.state = state;
         track.stateTick = frame.tick();
@@ -116,15 +130,23 @@ final class Actors3d {
     tracks.putAll(kept);
   }
 
+  /** The run variants' AnimState slots, in the order the client draws among them. */
+  static final int[] RUN_VARIANT_SLOTS = {4, 13, 14, 15};
+
   /**
    * The ASM state a battle state asks for: the 2D clip slot its token stands for (W-05's slot
    * table), through the client's AnimState remapping, as W-06 and W-05 read it. A state the ASM
-   * lacks falls back to its default, as a 2D row's missing clip falls back to idle.
+   * lacks falls back to its default, as a 2D row's missing clip falls back to idle. A dash or a
+   * jump shows its run variant ({@link #runVariantSlot}).
+   *
+   * @param runVariant the run variant drawn for a dash or jump, from 0
    */
-  static String state(Actor3d actor, EntityFrame entity) {
+  static String state(Actor3d actor, EntityFrame entity, int runVariant) {
+    String action = Scene.Units.action(entity);
     int slot =
-        switch (Scene.Units.action(entity)) {
-          case "run1", "dash1", "jump1" -> 0;
+        switch (action) {
+          case "run1" -> 0;
+          case "dash1", "jump1" -> runVariantSlot(actor, action, runVariant);
           case "attack1" -> 2;
           case "deploy1" -> 5;
           case "ability1" -> 12;
@@ -132,6 +154,37 @@ final class Actors3d {
         };
     String name = actor.remap.get(slot);
     return name != null && actor.states.containsKey(name) ? name : actor.defaultState;
+  }
+
+  /** Whether the actor's ASM has a baked state at an AnimState slot. */
+  private static boolean has(Actor3d actor, int slot) {
+    String name = actor.remap.get(slot);
+    return name != null && actor.states.containsKey(name);
+  }
+
+  /**
+   * How many run variants the client counts for a dash or jump (client 16.402.20, so approximated;
+   * docs/findings/3d-more-actors.md, "Which battle value selects each slot"): slot 13 counts with
+   * slot 4 for two, alone for one, and without it slot 4 counts one; slots 14 and 15 add one each.
+   * For a 3D actor, a slot counts where the remapping names a state its ASM has (Believed).
+   */
+  static int runVariants(Actor3d actor) {
+    int count = has(actor, 13) ? (has(actor, 4) ? 2 : 1) : (has(actor, 4) ? 1 : 0);
+    return count + (has(actor, 14) ? 1 : 0) + (has(actor, 15) ? 1 : 0);
+  }
+
+  /**
+   * The slot a dash or jump shows: with run variants, the drawn one's ({@link
+   * #RUN_VARIANT_SLOTS}); with none, a dash shows slot 1, idle, and a jump slot 0, the run. The
+   * index maps to its slot whether or not the lower slots exist, as the client's does: an actor
+   * missing one asks for a slot with no clip (the client logs "Do not have animator for animation
+   * state"), and the state lookup shows the default state there.
+   */
+  static int runVariantSlot(Actor3d actor, String action, int runVariant) {
+    if (runVariants(actor) < 1) {
+      return action.equals("dash1") ? 1 : 0;
+    }
+    return RUN_VARIANT_SLOTS[Math.max(0, Math.min(runVariant, RUN_VARIANT_SLOTS.length - 1))];
   }
 
   /**
@@ -158,7 +211,7 @@ final class Actors3d {
             attack.periodMs(),
             clip.frames() * 1000 / clip.fps(),
             clip.frames(),
-            state.markers().get("action_frame"))
+            state.release())
         > 0;
   }
 
@@ -226,8 +279,7 @@ final class Actors3d {
   }
 
   private static int label(Actor3d actor, String state) {
-    Integer label = actor.states.get(state).markers().get("action_frame");
-    return label == null ? 0 : label;
+    return actor.states.get(state).release();
   }
 
   /** A {@code Random} state's draw n since it was entered, drawing up to it in order. */
@@ -253,13 +305,13 @@ final class Actors3d {
   /**
    * The frame of a state's clip at a tick. An attack is scheduled to the battle's attack timer by
    * the same rule as a 2D attack clip ({@link ClipClock#attackFrame}), with the ASM's {@code
-   * action_frame} as its label. A looping state wraps at its clip's length, the time of its last key;
+   * action_frame}, else its {@code action_frame1}, as its label ({@link Actor3d.State#release}). A looping state wraps at its clip's length, the time of its last key;
    * any other plays once and holds its last key, as its ASM gives no Loop.
    */
   static int frame(Actor3d actor, Actor3d.State state, String token, int ticksInState, AttackTime attack) {
     Actor3d.Clip clip = actor.clips.get(state.clip());
-    Integer label = state.markers().get("action_frame");
-    if (token.equals("attack1") && attack.periodMs() > 0 && label != null && label > 0) {
+    int label = state.release();
+    if (token.equals("attack1") && attack.periodMs() > 0 && label > 0) {
       return ClipClock.attackFrame(
           attack.timerMs(),
           attack.periodMs(),

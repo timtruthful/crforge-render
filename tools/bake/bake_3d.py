@@ -58,7 +58,8 @@ from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sh
 # The actors this bake draws: the first (docs/findings/3d-first-actor.md), then the forms that need
 # nothing more than several meshes on one skin and the rest-pose face rule, then the forms whose attack
 # is a Random state, then the forms whose attacks follow their row's attack sequence, then the hero
-# Wizard, whose wings are effect materials (docs/findings/3d-more-actors.md). Every other 3D form is
+# Wizard, whose wings are effect materials, then the hero Mega Minion, whose attack is timed by its
+# action_frame1 (docs/findings/3d-more-actors.md). Every other 3D form is
 # refused by a gate here or is left out for a reason that page lists.
 ACTORS = (
     "MinionGiant",
@@ -76,6 +77,7 @@ ACTORS = (
     "BerserkerHero_BearForm",
     "BowlerHero",
     "WizardHero",
+    "MegaMinionHero",
 )
 
 GLOBALS = "assets/csv_client/client_globals.csv"
@@ -611,7 +613,7 @@ def attack_sequence(row, states, remap):
     animation at slot 6 or 7 (docs/findings/3d-more-actors.md, "Attack sequences"). A row the client
     times by `AttackStateCount`, or that sets `ResetHitTimerWhenNoTarget` (another branch of the
     switch, not read in full), is refused rather than drawn by the wrong rule; so is a step whose
-    state is not baked, is a `Random`, or has no `action_frame` to time its switch by."""
+    state is not baked, is a `Random`, or has no release marker to time its switch by (release_frame)."""
     order = row.get("AttackSequence") or []
     if not isinstance(order, list) or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in order):
         raise Refused("AttackSequence is not a list of entries: %r" % (order,))
@@ -628,9 +630,29 @@ def attack_sequence(row, states, remap):
             raise Refused("attack sequence entry %d's ASM state %s is not baked" % (entry, name))
         if "random" in state:
             raise Refused("attack sequence entry %d's ASM state %s is a Random" % (entry, name))
-        if state["markers"].get("action_frame", 0) <= 0:
-            raise Refused("attack sequence entry %d's ASM state %s has no action_frame" % (entry, name))
+        if release_frame(state["markers"]) <= 0:
+            raise Refused("attack sequence entry %d's ASM state %s has no release marker" % (entry, name))
     return list(order)
+
+
+def release_frame(markers):
+    """The marker frame the client times an attack by: `action_frame`, else `action_frame1`, else 0.
+
+    Read in client 16.402.20's attack frame routine (docs/findings/3d-more-actors.md, "The Mega
+    Minion's attack marker"; so approximated): with no `action_frame` it takes `action_frame1`, except
+    for a `Kamikaze` row under a second test not identified, which check_release refuses."""
+    return markers.get("action_frame", markers.get("action_frame1", 0))
+
+
+def check_release(row, states, remap):
+    """Refuses a `Kamikaze` row whose attack state has no `action_frame`: for it the client may time
+    no hit at all, by a test of the row not identified (docs/findings/3d-more-actors.md)."""
+    if not row.get("Kamikaze"):
+        return
+    for slot in (str(ATTACK_SLOT),) + tuple(str(s) for s in SEQUENCE_SLOTS.values()):
+        state = states.get(remap.get(slot))
+        if state is not None and "action_frame" not in state.get("markers", {}):
+            raise Refused("a Kamikaze row whose attack state %s has no action_frame" % remap.get(slot))
 
 
 def remap_table(remapping):
@@ -1227,6 +1249,7 @@ def bake_actor(context, name, gaps):
         "loadTimeMs": int(number(row, "LoadTime")),
         "deployTimeMs": int(number(row, "DeployTime")),
     }
+    check_release(row, states, remap)
     sequence = attack_sequence(row, states, remap)
     if sequence is not None:
         # Written only for a row the client draws by its sequence, so the other actors' bytes stay.
