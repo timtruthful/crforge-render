@@ -1,10 +1,10 @@
 {
  "bakes": {
   "audio": {
-   "code": "0356b367a07e16c856898cffbdbb93834500afa5bb24c48abeec34d7cb9a0859",
+   "code": "a6357a544cf864ed8c316b77c8946f2392f6d04c43f1f9d733478733c15e0401",
    "files": {
     "audio-gaps.tsv": "83f8db86bbc13a60cccb3177293720e535a1d96c0c0157b64bfcce93b967217b",
-    "audio-manifest.tsv": "dbb5cece4bb047ae4d1346748111e088504f4e8e750f34eade6510cf51a6a058",
+    "audio-manifest.tsv": "dcd0d270ac55fae2da91393c9b39ff44eb79f1c3d6a4dddd7eabef994c1aba1b",
     "samples/card_champion_archer_queen/0.wav": "af425a62212ce72ec674754817c55f787c241aae10b6b898244615e316e7ffc8",
     "samples/card_champion_archer_queen/1.wav": "717962df21b27cbb309f3f65c922de1a7d871b56efa8c98eb7dce5b00bab28f5",
     "samples/card_champion_archer_queen/2.wav": "17c573702a925492a6b466a958829abe81df4f662a4806bde368f7ebde3df845",
@@ -1036,10 +1036,10 @@
     "samples/uncategorized/2.wav": "b41ab14b40c1e49b4069986d01560b92278a4944205d94cd25f48f6d5b0a253e",
     "samples/uncategorized/3.wav": "58b1fa16b265a6e57e6a3cbc393ba2dffc491a0f1094371eb9b17334315db29a"
    },
-   "tree": "60e3205cea9534c5cb0891a04b00dec2e7af923c5a3d0693d2693f336b2a0713"
+   "tree": "4acde9827563d0ccd88c8e236bb0c5a65559da99bf276966dea3429d38372b04"
   },
   "effects": {
-   "code": "0a4718eb39fd902f5e72c21a545294d016ed500329ee44a377b3ecc9b6abc391",
+   "code": "f636e112113227e50dcdcabb0c47f1ec484e7aaf05f16c8de887440348c6cee4",
    "files": {
     "effects-manifest.json": "89e9f3c6a9b6f756dce6e0c6663f7a373bf1fd4f20d7e9a0dfecfae962826141",
     "effects.json": "461b941cabff91e69b1fe61bea7843b175d18dc2df23e6d2d9b46ced1d339825",
@@ -1141,7 +1141,7 @@
    "tree": "d7b1203477d6e0b5d0e9eb814fcede133bbb1172f0771c47131e9679a90a563b"
   },
   "hud": {
-   "code": "f0b0d261a2ab93c9e0a5028261749df0fd031a7b0b882e3929c7f4268be3a25f",
+   "code": "e6c3a19065aef9275ae198104eeea671c0fa33bda55600fdc91d90182c6aa75d",
    "files": {
     "hud-manifest.json": "0aa085433783464073b4811b7ce7963b54e003448b47b686d73e327df4514dd1",
     "hud.json": "46da5c5cc0ace7ac9004eddbb987b1ff568cf3a35efa3ca38790c114df261257",
@@ -1205,11 +1205,11 @@
    "tree": "866f8873eb9d941fff17255d0d0443d815635f72bd7fe72f4901cec49acdddf1"
   },
   "roster": {
-   "code": "7050695bc48801f7209941c5adc76059fc8df8faff08e88c5aeb9156992cca45",
+   "code": "c610680924df1a389986ed1c34af7db2a2c89a100707cae876ebdb3ab4ea336e",
    "files": {
     "arena.json": "ba4398c9a500b64395f2328893003d1671020fdef10d64114c26c89938d8ea14",
-    "manifest.json": "62a63b14311d292ce99a1759113a1605e059f5f03c4e287ba8b3ade7d8f2aaef",
-    "roster.json": "cb720476cc57046d3d33335264270f9722455f2f71974bcab7beee1cc970b05f",
+    "manifest.json": "6c96c96e12ed13959d43917fae88b1dee16391df8fe9158889cf2ed897fbb0b8",
+    "roster.json": "d493f352c1aec1deda86803fcd1c13299df7cbed84c516b4070894a72542a4a0",
     "sc/building_barbarian_hut.json": "9ccd5da7a7e46d697a85e3e53834ef20f753412fcdaffdb81bb69d653b2408ad",
     "sc/building_barbarian_hut_0.png": "d885e3303ed1c450ad8ff38d84b91959860cf43cda9b2331c9214a960493a8ab",
     "sc/building_basic_cannon.json": "a2458dcffac710c05e0af40eb6fe2fc6cc1689464577eb577ef721edfb179eca",
@@ -1836,7 +1836,7 @@
     "sc/vfx_autochess.json": "0edfd9c2177ec0f80b5738d8af81917bafb4569e517b37b96e4e4cc19a3a5c89",
     "sc/vfx_autochess_0.png": "cdbbb4b070348a21dda4dd14e0f5b8d745cd54d05b3f2ee601ddab8a412aa5a1"
    },
-   "tree": "ff801c2069cf0fe0538367becd670259ea3fca6f04d7b1a078321f96cd4ed74c"
+   "tree": "ed45e93bb5c9873b60e81784ab6f29c404075553cddf1c3cd5a2c0c8fc7045a0"
   }
  },
  "dataVersion": "16.635.3",

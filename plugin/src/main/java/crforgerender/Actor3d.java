@@ -175,6 +175,12 @@ final class Actor3d {
    */
   final List<Integer> attackSequence;
 
+  /**
+   * The row's {@code IngamePathfindVisible}, by which the client shows the run in {@code
+   * INGAME_PATHFIND} (docs/findings/state-clips.md).
+   */
+  final boolean ingamePathfindVisible;
+
   /** The prefab's model node: its place and scale under the prefab's root. */
   final float[] modelPos;
 
@@ -255,6 +261,7 @@ final class Actor3d {
       }
     }
     attackSequence = List.copyOf(sequenceList);
+    ingamePathfindVisible = row.getBoolean("ingamePathfindVisible", false);
     JsonValue prefab = root.get("prefab");
     modelPos = prefab.get("pos").asFloatArray();
     modelScale = prefab.get("scl").asFloatArray();

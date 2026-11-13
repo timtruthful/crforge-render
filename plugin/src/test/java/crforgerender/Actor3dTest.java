@@ -137,9 +137,29 @@ class Actor3dTest {
   void aBattleStateReachesItsAsmStateThroughTheRemapping() {
     Actor3d actor = actor();
     assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.MOVING, false, 0, 1))).isEqualTo("Walk");
-    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.INGAME_PATHFIND, false, 0, 1))).isEqualTo("Walk");
+    // The client's slot 1 for these (docs/findings/state-clips.md): this row has no
+    // IngamePathfindVisible.
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.INGAME_PATHFIND, false, 0, 1))).isEqualTo("Idle");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.SPAWN_PATHFIND, false, 0, 1))).isEqualTo("Idle");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.ROUTE_FOLLOWING_ALTERNATE, false, 0, 1)))
+        .isEqualTo("Idle");
     assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.ATTACKING, false, 0, 1))).isEqualTo("Attack");
     assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.STANDING, false, 0, 1))).isEqualTo("Idle");
+  }
+
+  @Test
+  void anIngamePathfindVisibleRowWalksWhilePathfinding() {
+    Actor3d actor =
+        Actor3d.parse(ACTOR.replace("\"row\":{", "\"row\":{\"ingamePathfindVisible\":true,"));
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.INGAME_PATHFIND, false, 0, 1))).isEqualTo("Walk");
+  }
+
+  @Test
+  void theAbilityFollowUpTakesSlot17() {
+    Actor3d actor =
+        Actor3d.parse(
+            ACTOR.replace("\"5\":\"Deploy\"}", "\"5\":\"Deploy\",\"17\":\"Attack\"}"));
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.ABILITY_FOLLOW_UP, false, 0, 1))).isEqualTo("Attack");
   }
 
   @Test
@@ -231,7 +251,9 @@ class Actor3dTest {
 
   @Test
   void aStateRestartsItsClipOnlyWhenTheAsmStateChanges() {
-    Actors3d actors = new Actors3d(Map.of("Giantling", actor()));
+    // A row with IngamePathfindVisible walks while pathfinding.
+    Actor3d visible = Actor3d.parse(ACTOR.replace("\"row\":{", "\"row\":{\"ingamePathfindVisible\":true,"));
+    Actors3d actors = new Actors3d(Map.of("Giantling", visible));
     actors.tick(tick(10, giantling(7, 0, EntityState.MOVING, false, 0, 1)));
     EntityFrame path = giantling(7, 0, EntityState.INGAME_PATHFIND, false, 0, 1);
     actors.tick(tick(11, path));

@@ -154,6 +154,21 @@ class CharacterShadows(unittest.TestCase):
             bake_roster.character_shadow(dict(self.COLUMNS, ShadowSkew="lean"), "K", [])
 
 
+class IngamePathfindVisible(unittest.TestCase):
+    """The column by which the client shows the run in INGAME_PATHFIND (docs/findings/state-clips.md)."""
+
+    def art(self, columns):
+        row = dict({"FileName": "sc/chr_guard.sc", "BlueExportName": "guard"}, **columns)
+        return bake_roster.row_art(None, "G", "CHARACTER", row, lambda name: FakeSc("guard"), [])
+
+    def test_a_row_that_sets_it_carries_it(self):
+        self.assertIs(self.art({"IngamePathfindVisible": True})["ingamePathfindVisible"], True)
+
+    def test_a_row_without_it_carries_nothing(self):
+        self.assertNotIn("ingamePathfindVisible", self.art({}))
+        self.assertNotIn("ingamePathfindVisible", self.art({"IngamePathfindVisible": False}))
+
+
 class CharacterHiding(unittest.TestCase):
     """The columns of a row that hides while it does not attack (docs/findings/hiding-buildings.md)."""
 

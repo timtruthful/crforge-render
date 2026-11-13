@@ -530,7 +530,7 @@ public final class CueRules {
       // no new attack; a derived one starts again.
       track.attackTimerMs = entity.attack().hitSpeedMs() > 0 ? entity.attack().timerMs() : -1;
     }
-    if (isRunning(entity.state())) {
+    if (isRunning(entity.state(), manifest.ingamePathfindVisible(entity.name()))) {
       track.runTicks++;
       if (!row.loopMove()) {
         int steps = footsteps(row, track.runTicks);
@@ -543,11 +543,13 @@ public final class CueRules {
     }
   }
 
-  private static boolean isRunning(EntityState state) {
-    return switch (state) {
-      case MOVING, SPAWN_PATHFIND, INGAME_PATHFIND, ROUTE_FOLLOWING_ALTERNATE -> true;
-      default -> false;
-    };
+  /**
+   * Whether a state shows the run, whose clip's labels sound the footsteps: client 16.402.20 takes
+   * the run's slot in MOVING, and in INGAME_PATHFIND only for a row with IngamePathfindVisible;
+   * SPAWN_PATHFIND and ROUTE_FOLLOWING_ALTERNATE show idle (docs/findings/state-clips.md).
+   */
+  static boolean isRunning(EntityState state, boolean ingamePathfindVisible) {
+    return state == EntityState.MOVING || state == EntityState.INGAME_PATHFIND && ingamePathfindVisible;
   }
 
   /**

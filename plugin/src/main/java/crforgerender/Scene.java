@@ -614,7 +614,7 @@ final class Scene {
      * whose clip the row lacks shows {@code attack1} (the client reports it as an error).
      */
     private String attackToken(Roster.Row row, Unit unit, EntityFrame entity, int tick) {
-      if (!action(entity).equals(ATTACK)) {
+      if (!action(entity, row.ingamePathfindVisible()).equals(ATTACK)) {
         unit.heldStep = AttackClips.NO_STEP;
         unit.lastAttackToken = null;
         return null;
@@ -916,7 +916,7 @@ final class Scene {
       float scale = GAME_UNITS_PER_CLIP_UNIT * row.scalePercent() / 100f * buffFactor(entity);
       float alpha = entity.hidden() ? HIDDEN_ALPHA : 1f;
       int lift = lift(entity);
-      String token = token(entity, clips);
+      String token = token(entity, row, clips);
       if (ATTACK.equals(token) && unit.attackToken != null) {
         token = unit.attackToken;
       }
@@ -1084,11 +1084,11 @@ final class Scene {
      * A state whose clip the row lacks falls back: to idle, as the client does for deploy,
      * and for the others as a tracked choice (docs/parity/README.md, state-clips).
      */
-    static String token(EntityFrame entity, Roster.ClipSet clips) {
+    static String token(EntityFrame entity, Roster.Row row, Roster.ClipSet clips) {
       if (clips.tokens().isEmpty()) {
         return null;
       }
-      String wanted = action(entity);
+      String wanted = action(entity, row.ingamePathfindVisible());
       if (clips.has(wanted)) {
         return wanted;
       }
@@ -1099,18 +1099,30 @@ final class Scene {
       return clips.has(IDLE) ? IDLE : null;
     }
 
-    /** The token a state asks for. */
-    static String action(EntityFrame entity) {
+    /**
+     * The token a state asks for, by the clip slot client 16.402.20's character graphics update
+     * takes for the logic state (docs/findings/state-clips.md; approximated): crforge's state n is
+     * the client's n less one. Run 0, idle 1, attack 2, deploy 5, ability 12, ability idle 17.
+     *
+     * @param ingamePathfindVisible the row's IngamePathfindVisible: in INGAME_PATHFIND, the run with
+     *     it and idle without
+     */
+    static String action(EntityFrame entity, boolean ingamePathfindVisible) {
       if (entity.deploying()) {
         return "deploy1";
       }
       return switch (entity.state()) {
-        case MOVING, SPAWN_PATHFIND, INGAME_PATHFIND, ROUTE_FOLLOWING_ALTERNATE -> "run1";
+        case MOVING -> "run1";
+        case INGAME_PATHFIND -> ingamePathfindVisible ? "run1" : IDLE;
         case ATTACKING -> ATTACK;
-        case DEPLOYING, WAITING_TO_DEPLOY -> "deploy1";
+        // The client takes slot 5 for MORPHING (9) as for deploying (4).
+        case DEPLOYING, WAITING_TO_DEPLOY, MORPHING -> "deploy1";
         case DASHING -> "dash1";
         case JUMPING -> "jump1";
-        case CASTING, ABILITY_FOLLOW_UP -> "ability1";
+        case CASTING -> "ability1";
+        case ABILITY_FOLLOW_UP -> "idle_ability1";
+        // STANDING, and the client's slot 1 for SPAWN_PATHFIND (6), CLONE_SETUP (8),
+        // ROUTE_FOLLOWING_ALTERNATE (15) and every other state its branch does not name.
         default -> IDLE;
       };
     }

@@ -893,6 +893,11 @@ def row_art(rows, name, kind, row, load_sc, gaps):
             attack = character_attack(row, name, gaps)
             if attack:
                 entry["attack"] = attack
+            # The client shows the run in logic state 7 (INGAME_PATHFIND) only for a row with
+            # IngamePathfindVisible, else idle (docs/findings/state-clips.md). Written only where
+            # set, so other rows' entries are unchanged.
+            if truthy(row.get("IngamePathfindVisible")):
+                entry["ingamePathfindVisible"] = True
         shadow = character_shadow(row, name, gaps)
         if shadow:
             entry["shadow"] = shadow

@@ -15,6 +15,7 @@ from bake_3d import (
     KTX2_IDENTIFIER,
     Refused,
     accessor,
+    actor_row,
     asm_states,
     attack_sequence,
     check_hides,
@@ -723,6 +724,23 @@ class Scenes(unittest.TestCase):
     def test_a_light_that_points_up_is_refused(self):
         with self.assertRaises(Refused):
             environment(self.env(light_rot=(60, 0, 0)))
+
+
+class ActorRow(unittest.TestCase):
+    """The row's columns an actor carries; IngamePathfindVisible only where set
+    (docs/findings/state-clips.md)."""
+
+    def test_ingame_pathfind_visible_is_carried_only_where_set(self):
+        self.assertIs(actor_row({"IngamePathfindVisible": True}, "p", {}, {})["ingamePathfindVisible"], True)
+        self.assertNotIn("ingamePathfindVisible", actor_row({}, "p", {}, {}))
+        self.assertNotIn("ingamePathfindVisible", actor_row({"IngamePathfindVisible": False}, "p", {}, {}))
+
+    def test_the_timing_columns_are_carried(self):
+        row = {"FlyingHeight": 2000, "HitSpeed": 1200, "LoadTime": 700, "DeployTime": 1000}
+        self.assertEqual(
+            actor_row(row, "p", {}, {}),
+            {"prefab": "p", "flyingHeight": 2000, "hitSpeedMs": 1200, "loadTimeMs": 700, "deployTimeMs": 1000},
+        )
 
 
 class AttackSequences(unittest.TestCase):

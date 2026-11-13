@@ -73,7 +73,9 @@ final class Roster {
   /**
    * A row's art. {@code turretMovement} is the row's TurretMovement where the client poses its
    * {@code turret} child (HasRotationOnTimeline with no UseAnimator), and -1 where it does not;
-   * {@code projectile} is then the row's Projectile, or null.
+   * {@code projectile} is then the row's Projectile, or null. {@code ingamePathfindVisible} is the
+   * row's IngamePathfindVisible, by which the client shows the run in state INGAME_PATHFIND
+   * ({@link Scene.Units#action}).
    */
   record Row(
       String name,
@@ -106,6 +108,7 @@ final class Roster {
       Shadow shadow,
       Hide hiding,
       Attack attack,
+      boolean ingamePathfindVisible,
       List<EffectParts> effects) {
 
     boolean hasOwnArt() {
@@ -184,6 +187,7 @@ final class Roster {
         shadow(value.get("shadow")),
         hiding(value.get("hiding")),
         attack(value.get("attack")),
+        value.getBoolean("ingamePathfindVisible", false),
         List.copyOf(effects));
   }
 
