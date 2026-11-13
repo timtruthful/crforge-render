@@ -256,3 +256,10 @@ Findings: [`../findings/3d-more-actors.md`](../findings/3d-more-actors.md). Buil
 - method: the bake, into scratch space writing the lock, then into the committed folder (`:plugin:bake3d`) against it: 13 new files (`WizardHero.json`, five textures for each wing and the body's and eyes' diffuse), the 14 earlier rows' files unchanged byte for byte, and new lock sources only. The shader port compiled and linked in a headless browser's WebGL (GLSL ES 1.00, swiftshader), all 25 uniforms active.
 - confidence: Known that it bakes. Not run: any render of it; no trace plays the hero Wizard.
 
+### actor3d-128: the hero Wizard's trace
+- decision: `traces/3d-wings.json`, a fixed script, written as `actor3d-107`'s: side 0's deck has `Wizard` in a hero slot; it plays the Wizard in the left lane at (3500, 2500) from tick 0. Side 1 plays Skeletons in the left lane at (3500, 19000) from 300. No ability is tapped. The trace ends on 700. A new staging gate, `renderWings3d`, renders it.
+- source:
+    - table: `spells_hero_form` `Wizard_hero` (`SummonCharacter` `WizardHero`); `characters` row `WizardHero`
+    - code: `harness/src/main/java/crforgerender/harness/WriteActorTrace.java`
+- method: `:harness:writeActorTrace`, which also wrote `traces/minion-giant.json`, `traces/3d-forms.json`, `traces/3d-random.json` and `traces/3d-sequences.json` again, byte for byte the same; the cue log by `:harness:audioReplay -Pcrforge.updateGolden`, which moved no other log. Then a replay on the battle core alone with a throwaway probe outside the repository (crforge's `SmokeObserver` each tick, printing each character's state changes): as the findings' table (The hero Wizard's trace). Not run: any render of it.
+- confidence: Known (for crforge `f3e0ae79` and data 16.635.3).

@@ -69,6 +69,8 @@ flag:
 ./gradlew --no-daemon --console=plain :harness:renderRandom3d -Pcrforge.renderOut=<dir>
 ./gradlew --no-daemon --console=plain :harness:renderSequences3d -Pcrforge.renderOut=<dir> -Pcrforge.updateGolden
 ./gradlew --no-daemon --console=plain :harness:renderSequences3d -Pcrforge.renderOut=<dir>
+./gradlew --no-daemon --console=plain :harness:renderWings3d -Pcrforge.renderOut=<dir> -Pcrforge.updateGolden
+./gradlew --no-daemon --console=plain :harness:renderWings3d -Pcrforge.renderOut=<dir>
 ```
 
 then every committed trace's simulation trace, twice, in fresh JVMs; the two files must be equal
