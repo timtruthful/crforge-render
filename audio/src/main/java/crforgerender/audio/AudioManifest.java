@@ -82,6 +82,8 @@ public final class AudioManifest {
 
   private final Set<String> kamikazes;
 
+  private final Set<String> pathfindVisible;
+
   private final Map<String, BuffHit> hits;
 
   private AudioManifest(
@@ -92,6 +94,7 @@ public final class AudioManifest {
       Map<String, Event> events,
       Set<String> overrides,
       Set<String> kamikazes,
+      Set<String> pathfindVisible,
       Map<String, BuffHit> hits) {
     this.version = version;
     this.rows = rows;
@@ -100,6 +103,7 @@ public final class AudioManifest {
     this.events = events;
     this.overrides = overrides;
     this.kamikazes = kamikazes;
+    this.pathfindVisible = pathfindVisible;
     this.hits = hits;
   }
 
@@ -125,6 +129,7 @@ public final class AudioManifest {
     Map<String, List<List<Object>>> parts = new HashMap<>();
     Set<String> overrides = new HashSet<>();
     Set<String> kamikazes = new HashSet<>();
+    Set<String> pathfindVisible = new HashSet<>();
     Map<String, BuffHit> hits = new HashMap<>();
     try (BufferedReader lines = new BufferedReader(text)) {
       String line;
@@ -144,6 +149,7 @@ public final class AudioManifest {
                           f.length > 6 ? Integer.parseInt(f[6]) : 0));
           case "override" -> overrides.add(f[1]);
           case "kamikaze" -> kamikazes.add(f[1]);
+          case "pathfindvisible" -> pathfindVisible.add(f[1]);
           case "hit" ->
               hits.put(
                   f[1],
@@ -191,7 +197,7 @@ public final class AudioManifest {
       }
       events.put(event.getKey(), new Event(event.getValue(), loops.get(event.getKey()), List.copyOf(built)));
     }
-    return new AudioManifest(version, rows, moments, globals, events, Set.copyOf(overrides), Set.copyOf(kamikazes), Map.copyOf(hits));
+    return new AudioManifest(version, rows, moments, globals, events, Set.copyOf(overrides), Set.copyOf(kamikazes), Set.copyOf(pathfindVisible), Map.copyOf(hits));
   }
 
   private static Row row(String[] f) {
@@ -258,6 +264,14 @@ public final class AudioManifest {
    */
   public boolean kamikaze(String row) {
     return kamikazes.contains(row);
+  }
+
+  /**
+   * Whether a row's run shows while it pathfinds in game (`IngamePathfindVisible`): the client
+   * shows idle in INGAME_PATHFIND otherwise (docs/findings/state-clips.md).
+   */
+  public boolean ingamePathfindVisible(String row) {
+    return pathfindVisible.contains(row);
   }
 
   /** The numbers that time a buff's hits, or null when its `HitEffect` has no sound. */

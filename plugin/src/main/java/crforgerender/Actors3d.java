@@ -94,7 +94,7 @@ final class Actors3d {
         // facing).
         track.headingY = entity.side() == 0 ? 1 : -1;
       }
-      String action = Scene.Units.action(entity);
+      String action = Scene.Units.action(entity, actor.ingamePathfindVisible);
       if (!action.equals("dash1") && !action.equals("jump1")) {
         track.runVariant = -1;
       } else if (track.runVariant < 0) {
@@ -109,7 +109,7 @@ final class Actors3d {
         track.draws.clear();
       }
       int step = entity.attack().sequenceIndex();
-      String token = Scene.Units.action(entity);
+      String token = Scene.Units.action(entity, actor.ingamePathfindVisible);
       if (!token.equals("attack1")) {
         track.shownStep = AttackClips.NO_STEP;
       } else if (step != track.shownStep
@@ -142,7 +142,7 @@ final class Actors3d {
    * @param runVariant the run variant drawn for a dash or jump, from 0
    */
   static String state(Actor3d actor, EntityFrame entity, int runVariant) {
-    String action = Scene.Units.action(entity);
+    String action = Scene.Units.action(entity, actor.ingamePathfindVisible);
     int slot =
         switch (action) {
           case "run1" -> 0;
@@ -150,6 +150,7 @@ final class Actors3d {
           case "attack1" -> 2;
           case "deploy1" -> 5;
           case "ability1" -> 12;
+          case "idle_ability1" -> 17;
           default -> 1;
         };
     String name = actor.remap.get(slot);
@@ -333,7 +334,7 @@ final class Actors3d {
       return null;
     }
     Actor3d actor = actors.get(entity.name());
-    String token = Scene.Units.action(entity);
+    String token = Scene.Units.action(entity, actor.ingamePathfindVisible);
     int ticksInState = tick - track.stateTick;
     Shown shown =
         shown(

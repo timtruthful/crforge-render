@@ -290,6 +290,18 @@ class Tables(unittest.TestCase):
             ],
         )
 
+    def test_a_row_running_while_it_pathfinds_is_listed(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Guard]\nIngamePathfindVisible = true\nMoveEffect = "step"\n'
+            '[CHARACTER.Miner]\nIngamePathfindVisible = false\nMoveEffect = "step"\n',
+            rows,
+        )
+        effects = {"step": {"RenderableComponents": [{"Sound": "soundbanks/b/step"}]}}
+        with mock.patch.object(bake, "clips_of", return_value=("-", "-")):
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        self.assertEqual([m for m in moments if m.startswith("pathfindvisible")], ["pathfindvisible\tGuard"])
+
     def test_a_limit_effect_needs_destroy_at_limit_and_landing_is_kept(self):
         rows = {}
         bake.read_rows(

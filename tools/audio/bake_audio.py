@@ -71,6 +71,9 @@ MOMENTS = (
 # A row whose kamikaze attack ends it: its death told with cause KAMIKAZE sounds its
 # `KamikazeEffect`, if any, and no death effect (docs/provenance/audio.md, audio-024).
 KAMIKAZE = "Kamikaze"
+# A row whose run shows while it pathfinds in game: client 16.402.20 takes the run's slot in logic
+# state 7 only for it, else idle, so its footsteps follow (docs/findings/state-clips.md).
+PATHFIND_VISIBLE = "IngamePathfindVisible"
 # `DestroyAtLimitEffect` fires only on a row with `DestroyAtLimit`, as it leaves at its spawn limit
 # (audio-025); a row without the flag keeps no such moment.
 LIMIT = ("DestroyAtLimitEffect", "DestroyAtLimit")
@@ -870,7 +873,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
                 )
     shutil.rmtree(bank_dir, ignore_errors=True)
 
-    moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t", "hit\t")) or m.split("\t")[5] in plans]
+    moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t", "pathfindvisible\t", "hit\t")) or m.split("\t")[5] in plans]
     for m in moments:
         fields = m.split("\t")
         if fields[0] == "moment" and fields[5] not in plans:
@@ -1001,6 +1004,9 @@ def walk_rows(rows, effects, read_asset):
                 projectile if isinstance(projectile, str) and projectile else "-",
             )
         )
+        if row_value(rows, kind, name, PATHFIND_VISIBLE):
+            # The run, and so its footsteps, shows in INGAME_PATHFIND only for such a row.
+            moments.append("pathfindvisible\t%s" % name)
         add_moments(effects, name, found, keys, moments, gaps)
         add_moments(effects, name, held, keys, moments, gaps, lasting=True)
     return keys, moments, row_lines, gaps
