@@ -175,7 +175,10 @@ final class Actors3d {
 
   /**
    * The slot a dash or jump shows: with run variants, the drawn one's ({@link
-   * #RUN_VARIANT_SLOTS}); with none, a dash shows slot 1, idle, and a jump slot 0, the run.
+   * #RUN_VARIANT_SLOTS}); with none, a dash shows slot 1, idle, and a jump slot 0, the run. The
+   * index maps to its slot whether or not the lower slots exist, as the client's does: an actor
+   * missing one asks for a slot with no clip (the client logs "Do not have animator for animation
+   * state"), and the state lookup shows the default state there.
    */
   static int runVariantSlot(Actor3d actor, String action, int runVariant) {
     if (runVariants(actor) < 1) {

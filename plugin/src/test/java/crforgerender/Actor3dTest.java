@@ -212,6 +212,23 @@ class Actor3dTest {
   }
 
   @Test
+  void aMissingLowerRunVariantSlotShowsTheDefaultState() {
+    Actor3d actor =
+        Actor3d.parse(
+            ACTOR
+                .replace("\"remap\":{", "\"remap\":{\"13\":\"Dash2\",\"15\":\"Dash4\",")
+                .replace(
+                    "\"Idle\":{",
+                    "\"Dash2\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                        + "\"Dash4\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                        + "\"Idle\":{"));
+    assertThat(Actors3d.runVariants(actor)).isEqualTo(2);
+    EntityFrame dashing = giantling(1, 0, EntityState.DASHING, false, 0, 1);
+    assertThat(Actors3d.state(actor, dashing, 0)).isEqualTo(Actors3d.state(actor, giantling(1, 0, EntityState.IDLE, false, 0, 1), 0));
+    assertThat(Actors3d.state(actor, dashing, 1)).isEqualTo("Dash2");
+  }
+
+  @Test
   void anAttackWithNoActionFrameIsTimedByItsActionFrame1() {
     Actor3d actor = actor();
     Actor3d.State attack = actor.states.get("Attack");
