@@ -1,15 +1,19 @@
 Each 3D actor at the first tick of each of its ASM states (at most six), cropped around it at 2x and
-labelled name, state, tick, from the staging run on staging 56a8985 (with main merged, fm/crv-staging-3 1138019). Made by a scratch script from each
+labelled name, state, tick, from the staging run on staging 5a391c0 (fm/crv-staging-4). Made by a scratch script from each
 run's scenes.txt Actor lines and frames/t<tick>-3.png (two ticks after the state starts).
 minion-giant.png  traces/minion-giant.json (:harness:renderActor), scenes sha256 8f20083ece2f31e09df45a5d3c01b2b66551fed6965800535d1fb648ed770c76
-3d-forms.png      traces/3d-forms.json (:harness:renderForms3d), scenes sha256 da0a0af37154b0fae2ffb60176cc4dd1dbf7faffb40abfa76bea050c95a2d9f7
+3d-forms.png      traces/3d-forms.json (:harness:renderForms3d), scenes sha256 584a2b9a4095f31cb0675b1aad046bb0b53ece9334212fac201c513ebcb2f65e
                   The hero Tombstone draws as a red stand-in square (tracked: 3d-remaining in docs/parity/README.md).
-3d-random.png     traces/3d-random.json (:harness:renderRandom3d), scenes sha256 89fe801027a8cf16c6eb13ae8418cbbf635ec577972f97820b730b1840527610
+3d-random.png     traces/3d-random.json (:harness:renderRandom3d), scenes sha256 bdf5fdec5f8bee12f55b855598fc4f454dc5713c2342444e3c51f684aa18b6d6
                   The Ronin's two Random attack states, Attack_01 and Attack_02.
-3d-sequences.png traces/3d-sequences.json (:harness:renderSequences3d), scenes sha256 58a5ed15dbb8f05086a5fd481b6574e72b4a83b5080f67f98263f49eff64ae4c
+3d-sequences.png traces/3d-sequences.json (:harness:renderSequences3d), scenes sha256 8a3b13aca5ff38db533549cabff9673fc75c65ccaaa6bb1fab71008b8f799477
                   The hero Berserker (and its bear form) and hero Bowler's Attack, Attack2 and Attack3 states, drawn by
                   the battle's sequence index (#108). Where a crop shows the blue princess tower, the hero stands behind it.
-The Deploy and Walk crops of 3d-forms and 3d-random now show the deploy timer (#107); a Walk crop two ticks after
-the deploy ends can catch the timer's white finish pop over the body.
+3d-wings.png      traces/3d-wings.json (:harness:renderWings3d), scenes sha256 b09eea843321cb3f7979a35a21a95179041018627f88d69853f892cd3db383b5
+                  The hero Wizard: its vfx_mask2 wings draw as yellow to orange flames while it deploys (Deploy t113),
+                  and not after, as its clips scale the wing joints to 0.01 (3d-effect-materials, #129, #136).
+The Deploy and Walk crops show the deploy timer at each play's point, for a card of any number of units
+(#107, #132); a Walk crop two ticks after the deploy ends can catch the timer's white finish pop over the
+body, sized by the client's HUD stage rule (#141).
 No 3D actor has a shadow (3d-shadow). Nothing here is compared with the game.
 GL llvmpipe (LLVM 21.1.8, 256 bits)
