@@ -382,6 +382,42 @@ class HudTest {
   }
 
   @Test
+  void aCardsDeployColumnsAreReadAndTheOverlaysFlagFollowsTheSelectedCard() {
+    HudData data =
+        HudData.parse(
+            "{\"bars\":{},\"units\":{},\"cards\":{"
+                + "\"Knight\":{\"sc\":\"hud_ui_spells\",\"export\":\"knight\",\"deploy\":{\"summons\":true}},"
+                + "\"Rage\":{\"sc\":\"hud_ui_spells\",\"export\":\"rage\","
+                + "\"deploy\":{\"summons\":true,\"radius\":true,\"enemySide\":true}},"
+                + "\"RoyalRecruits\":{\"sc\":\"hud_ui_spells\",\"export\":\"recruits\","
+                + "\"deploy\":{\"summons\":true,\"fullLane\":true}},"
+                + "\"Fireball\":{\"sc\":\"hud_ui_spells\",\"export\":\"fireball\"}},"
+                + "\"labels\":{},\"fonts\":{},\"replayFraming\":{\"height\":1200,\"offset\":250}}");
+    assertThat(data.deploy("RoyalRecruits"))
+        .isEqualTo(new HudData.CardDeploy(true, false, false, false, false, false, true));
+    assertThat(data.deploy("Fireball")).isEqualTo(HudData.CardDeploy.NONE);
+    assertThat(data.deploy("NoSuchCard")).isEqualTo(HudData.CardDeploy.NONE);
+    // Shown for a troop, kept by Rage, cleared by Fireball, kept cleared by Rage, cleared with none.
+    boolean shown = CrForgeRenderPlugin.overlayShown(false, data.deploy("Knight"));
+    assertThat(shown).isTrue();
+    shown = CrForgeRenderPlugin.overlayShown(shown, data.deploy("Rage"));
+    assertThat(shown).isTrue();
+    shown = CrForgeRenderPlugin.overlayShown(shown, data.deploy("Fireball"));
+    assertThat(shown).isFalse();
+    assertThat(CrForgeRenderPlugin.overlayShown(shown, data.deploy("Rage"))).isFalse();
+    assertThat(CrForgeRenderPlugin.overlayShown(true, null)).isFalse();
+  }
+
+  @Test
+  void theSelectedCardIsTheSidesCardInItsSlot() {
+    TickFrame frame = frame(0, 180_000, 1, false);
+    assertThat(CrForgeRenderPlugin.selectedCard(frame, 1, 0)).isEqualTo("Knight");
+    assertThat(CrForgeRenderPlugin.selectedCard(frame, 1, 1)).isEmpty();
+    assertThat(CrForgeRenderPlugin.selectedCard(frame, 1, 5)).isEmpty();
+    assertThat(CrForgeRenderPlugin.selectedCard(frame, 2, 0)).isEmpty();
+  }
+
+  @Test
   void barRowsLeftOutFallBackToTheirOwnSize() {
     assertThat(HudData.barRow("Summoner", EntityKind.TOWER)).isEqualTo("Tower");
     assertThat(HudData.barRow("Small_EV1", EntityKind.TROOP)).isEqualTo("Small");
@@ -417,9 +453,39 @@ class HudTest {
     assertThat((SceneRenderer.towerBarY(princess, 0, -12, along) - 25500) * ART_ALONG).isCloseTo(77f, within(0.01f));
     // In the replay window at 9:16, the far bar's place is 250 - (y - 32000) art units below the top,
     // a share of the view's 1200; Replay_HUD_enermy_topMiddle reaches 151 stage units down from the
-    // top (sc/ui.sc, 16.635.3), a share of the stage's height at the chosen width of 640.
+    // top (sc/ui.sc, 16.635.3), a share of the stage's height by the client's rule.
     float fromTop = (250 - (y - 32000) * ART_ALONG) / 1200;
-    float panel = 151.01f / (HudPainter.STAGE_WIDTH * 1280f / 720);
+    float panel = 151.01f * HudPainter.pixelsPerUnit(720, 1280) / 1280;
     assertThat(fromTop).isGreaterThan(panel);
+  }
+  /** The stage takes the client's size: 1024 units high, or 1024 / 1.77 wide on a taller view. */
+  @Test
+  void stageSize() {
+    // At 9:16 the view is taller than 1.77, so its width holds 1024 / 1.77 units.
+    assertThat(HudPainter.pixelsPerUnit(720, 1280)).isCloseTo(1.77f * 720 / 1024, within(1e-5f));
+    assertThat(HudPainter.stageWidth(720, 1280)).isEqualTo(578f);
+    assertThat(HudPainter.stageHeight(720, 1280)).isEqualTo(1028f);
+    // The replay layout's reach of 289 from the centre fits the narrowest stage.
+    assertThat(HudPainter.stageWidth(720, 1600) / 2).isGreaterThanOrEqualTo(289f);
+    // A view at 3:4 is 1024 units high.
+    assertThat(HudPainter.pixelsPerUnit(1536, 2048)).isCloseTo(2f, within(1e-5f));
+    assertThat(HudPainter.stageWidth(1536, 2048)).isEqualTo(768f);
+    assertThat(HudPainter.stageHeight(1536, 2048)).isEqualTo(1024f);
+    // The scale goes with the view's size alone, not its pixels' count.
+    assertThat(HudPainter.stageHeight(1080, 1920)).isEqualTo(HudPainter.stageHeight(720, 1280));
+  }
+
+  /** A HUD clip unit covers the game units its stage unit spans across and along the view. */
+  @Test
+  void clipUnitInGameUnits() {
+    // A 720x1280 view is 578.5 stage units wide and 1028.4 high; a camera showing 8000 game units
+    // across and 16000 along gives 8000 / 578.5 and 16000 / 1028.4 game units a stage unit.
+    float[] unit = SceneRenderer.perClipUnit(4000, 8000, 720, 1280);
+    assertThat(unit[0]).isCloseTo(8000f / 578.5f, within(0.02f));
+    assertThat(unit[1]).isCloseTo(16000f / 1028.4f, within(0.02f));
+    // At 3:4 the stage is exactly 768 x 1024 units.
+    float[] fourThirds = SceneRenderer.perClipUnit(3840, 5120, 1536, 2048);
+    assertThat(fourThirds[0]).isCloseTo(7680f / 768f, within(1e-4f));
+    assertThat(fourThirds[1]).isCloseTo(10240f / 1024f, within(1e-4f));
   }
 }

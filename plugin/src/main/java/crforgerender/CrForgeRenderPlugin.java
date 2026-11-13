@@ -2,6 +2,7 @@ package crforgerender;
 
 import crforgerender.audio.BattleAudio;
 import crforgerender.effects.EffectTable;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -9,8 +10,11 @@ import java.util.function.IntPredicate;
 import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.BattleStart;
 import org.crforge.presentation.CardCommand;
+import org.crforge.presentation.DeployArea;
+import org.crforge.presentation.PlacementPreview;
 import org.crforge.presentation.PresentContext;
 import org.crforge.presentation.PresentationPlugin;
+import org.crforge.presentation.SideFrame;
 import org.crforge.presentation.TickFrame;
 
 /**
@@ -81,6 +85,21 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
 
   private final HandInput handInput = new HandInput();
 
+  /** The deploy-area overlay of the side whose card is selected. */
+  private DeployOverlay overlay = new DeployOverlay();
+
+  /** The client's show flag for the overlay, kept from refresh to refresh as the client keeps it. */
+  private boolean overlayShown;
+
+  /** When the last refresh came, by the wall clock, for the overlay's fades; 0 before one. */
+  private long lastPresentNanos;
+
+  /** The last refresh's rectangle width, in pixels, for the drag's start. */
+  private int viewWidth = 640;
+
+  /** The last refresh's rectangle height, in pixels. */
+  private int viewHeight = 1138;
+
   public CrForgeRenderPlugin() {
     clock = nextClock != null ? nextClock : new SubTickClock.Wall();
     sceneListener = nextSceneListener;
@@ -138,7 +157,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       if (arena == null) {
         arena = ArtLibrary.Baked.arena();
       }
-      stage = new Stage(arena, library);
+      stage = new Stage(arena, library, TowerSkins.of(battle, arena.skinSets));
     } else {
       stage = null;
     }
@@ -154,6 +173,9 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     previous = null;
     latest = null;
     drawnArena = null;
+    // A new battle's towers all stand: nothing opens from the last one's.
+    overlay = new DeployOverlay();
+    overlayShown = false;
   }
 
   @Override
@@ -168,7 +190,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     }
     hud = huds.of(frame, viewBottomSide);
     clock.ticked();
-    audio.tick(frame);
+    audio.tick(frame, effects.interfaceSounds());
   }
 
   @Override
@@ -205,12 +227,120 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       sceneListener.accept(
           (hud == null ? scene.text() : scene.text() + hud.text()) + selectionText(selectedSide, selectedSlot));
     }
+    SceneRenderer.Playing playing = playing(context, camera, scene.tick());
     if (paintTick == null || paintTick.test(scene.tick())) {
       if (renderer == null) {
         renderer = new SceneRenderer(library, hudData, roster.shadowLook, actorRows);
       }
-      renderer.paint(scene, hud == null ? null : hud.at(subTick), camera, selectedSide, selectedSlot);
+      renderer.paint(scene, hud == null ? null : hud.at(subTick), camera, selectedSide, selectedSlot, playing);
     }
+  }
+
+  /**
+   * What playing from the hand draws this refresh (docs/parity/README.md, hand-input): the selected
+   * side's deploy-area overlay, shown as the client's flag follows the selected card ({@link
+   * DeployOverlay#show}); a dragged card at its fade towards the arena's near edge; and, once it has
+   * faded out, the ghost of the host's placement of it.
+   */
+  private SceneRenderer.Playing playing(PresentContext context, ArenaCamera camera, int tick) {
+    long now = System.nanoTime();
+    float seconds = lastPresentNanos == 0 ? 0 : (now - lastPresentNanos) / 1e9f;
+    lastPresentNanos = now;
+    viewWidth = context.viewportWidth();
+    viewHeight = context.viewportHeight();
+    boolean selection = selectedSide != PresentContext.NO_SELECTION && selectedSlot != PresentContext.NO_SELECTION;
+    HudData.CardDeploy card = selection ? hudData.deploy(selectedCard(latest, selectedSide, selectedSlot)) : null;
+    overlayShown = overlayShown(overlayShown, card);
+    overlay.update(
+        selection ? deployArea(latest, selectedSide) : DeployArea.NONE,
+        overlayShown,
+        card != null && card.fullLane(),
+        seconds);
+    HandInput.Drag drag = handInput.drag();
+    float fade = 1;
+    if (drag != null) {
+      fade = dragFade(drag, camera.projection(), battle.arenaHeightUnits(), context.viewportWidth(), context.viewportHeight());
+      handInput.faded(fade);
+      drag = handInput.drag();
+    }
+    List<Scene.Sprite> ghosts = new ArrayList<>();
+    PlacementPreview placement = context.placement();
+    if (drag != null && drag.ghost() && placement.placed() && drag.cell().side() == selectedSide) {
+      float alpha = HandInput.ghostAlpha(fade);
+      if (alpha > HandInput.HIDDEN_FADE) {
+        for (PlacementPreview.PlacedUnit unit : placement.units()) {
+          Scene.Sprite ghost = units.ghost(unit.name(), selectedSide, unit.x(), unit.y(), tick, alpha);
+          if (ghost != null) {
+            ghosts.add(ghost);
+          }
+        }
+      }
+    }
+    return new SceneRenderer.Playing(overlay, ghosts, drag, fade);
+  }
+
+  /**
+   * The client's show flag for the overlay after a refresh: cleared with no card selected, and else as
+   * {@link DeployOverlay#show} has it for the card's row, kept as it was where that keeps it.
+   *
+   * @param shown the flag before
+   * @param card the selected card's row, or null for no card selected
+   */
+  static boolean overlayShown(boolean shown, HudData.CardDeploy card) {
+    if (card == null) {
+      return false;
+    }
+    return switch (DeployOverlay.show(card)) {
+      case SHOWN -> true;
+      case HIDDEN -> false;
+      case KEPT -> shown;
+    };
+  }
+
+  /** The name of a side's card in a hand slot in a frame, or an empty string for none. */
+  static String selectedCard(TickFrame frame, int side, int slot) {
+    for (SideFrame sideFrame : frame.sides()) {
+      if (sideFrame.side() == side && slot >= 0 && slot < sideFrame.hand().size()) {
+        return sideFrame.hand().get(slot).name();
+      }
+    }
+    return "";
+  }
+
+  /** A side's deploy area in a frame, or {@link DeployArea#NONE}. */
+  static DeployArea deployArea(TickFrame frame, int side) {
+    for (SideFrame sideFrame : frame.sides()) {
+      if (sideFrame.side() == side) {
+        return sideFrame.deployArea();
+      }
+    }
+    return DeployArea.NONE;
+  }
+
+  /**
+   * A dragged card's fade ({@link HandInput#fade}), in the HUD stage's units: from its cell's centre
+   * towards the arena's edge on its hand's side, the deploy line. The client draws the line a number
+   * of tiles in from that edge given by a logic global, which its loader leaves at 0 in this build
+   * (docs/findings/hud.md, "The drag").
+   */
+  static float dragFade(HandInput.Drag drag, ArenaProjection projection, int arenaHeight, int viewWidth, int viewHeight) {
+    float perPixel = 1 / HudPainter.pixelsPerUnit(viewWidth, viewHeight);
+    float place = (drag.cell().bottom() + drag.cell().top()) / 2;
+    float near = projection.pixelY(0);
+    float far = projection.pixelY(arenaHeight);
+    int toward = place < (near + far) / 2 ? 1 : -1;
+    float line = toward > 0 ? Math.min(near, far) : Math.max(near, far);
+    return HandInput.fade(place * perPixel, line * perPixel, drag.y() * perPixel, toward);
+  }
+
+  /**
+   * The pointer's moves, for a drag from the hand the HUD draws: once it is held more than {@link
+   * HandInput#DRAG_START} of the HUD stage's units from a press on a card, the card follows it
+   * (docs/parity/README.md, hand-input).
+   */
+  @Override
+  public void pointerMoved(float pixelX, float pixelY, boolean held) {
+    handInput.pointerMoved(pixelX, pixelY, held, HandInput.DRAG_START * HudPainter.pixelsPerUnit(viewWidth, viewHeight));
   }
 
   /**

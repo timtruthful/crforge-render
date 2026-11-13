@@ -1,16 +1,18 @@
-Stills of traces/sweep/sweep-19.json from the staging run on staging 56a8985 (with main merged, fm/crv-staging-3 1138019):
+Stills of traces/sweep/sweep-19.json from the staging run on staging 5a391c0 (fm/crv-staging-4):
 :harness:renderStills -Pcrforge.trace=traces/sweep/sweep-19.json -Pcrforge.ticks=300,2425,2470,3601,3604,3607,3640,4875,5425,362..430 (every 2nd)
 and a second run with -Pcrforge.ticks=2985,5385. ticks 0..6000, 720x1280
 battle with the plugin = battle alone, every tick
-scenes sha256 7ca699c9502207419232324dc1a8600c52a9cc2be95a5c4a614bdd970d1d6a09 (both runs)
+scenes sha256 c990abbd4b09a38a59527748124693d8d47fc297a801d517289cb3516dc63aab (both runs)
 GL llvmpipe (LLVM 21.1.8, 256 bits)
 
 level-badges.png         tick 300, the left lane from the red princess tower to the blue one (x 100-308,
                          y 300-980) at 2x: each unit's, building's and tower's bar shows its level (11)
 banners.png              ticks 2425, 2470, 4875, 5425, the band y 570-730: "60 Seconds Left", then
                          "X2 Elixir"; "X3 Elixir" in overtime; "30 Seconds Left"
-overtime-clock-move.png  ticks 3601, 3604, 3607, 3640, the clock (x 500-700, y 110-280): the normal clock
-                         moves out as the overtime clock moves in, then holds; the multiplier replays
+overtime-clock-move.png  ticks 3601, 3604, 3607, 3640, the clock (x 520-720, y 110-280): the normal clock
+                         moves out as the overtime clock moves in, then holds; the multiplier replays.
+                         The crop moved 20 px right from x 500-700: the HUD's stage is now sized by the
+                         client's rule (#141), which draws the clock larger and further right
 double-elixir.png        tick 2985 at half size: 0:31 left, x2
 overtime-triple-elixir.png  tick 5385 at half size: overtime 0:31, x3
 The two half-size stills were earlier from an unrecorded trace and tick; they are now sweep-19's at the

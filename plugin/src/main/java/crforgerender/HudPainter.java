@@ -20,11 +20,39 @@ final class HudPainter {
   /** The HUD's file in the bake. */
   static final String UI = "hud_ui";
 
+  /** The client's stage height in units for a view no taller than {@link #TALLEST} (16.402.20). */
+  private static final float STAGE_UNITS = 1024;
+
+  /** The tallest height-to-width share the client fits {@link #STAGE_UNITS} to (16.402.20). */
+  private static final float TALLEST = 1.77f;
+
   /**
-   * The stage's width in clip units. Not read: the client takes it from the device. It is chosen to
-   * hold the replay layout, whose text reaches 289 from the centre.
+   * The stage's scale, in a view's pixels a stage unit, by the client's rule (16.402.20): the share
+   * of the view's height to its width, held to {@link #TALLEST}, times its width over 1024. A view up
+   * to 1.77 tall is 1024 units high; a taller one is 1024 / 1.77, 578.5, units wide. The client takes
+   * the device's screen less its insets; the renderer takes the host's rectangle, which has none.
+   *
+   * @param viewWidth the view's width in pixels
+   * @param viewHeight its height in pixels
+   * @return pixels a stage unit, the scale every HUD clip, bar and deploy timer is drawn at
    */
-  static final float STAGE_WIDTH = 640;
+  static float pixelsPerUnit(int viewWidth, int viewHeight) {
+    float share = Math.min((float) viewHeight / viewWidth, TALLEST);
+    return share * viewWidth / STAGE_UNITS;
+  }
+
+  /**
+   * The stage's width in units, as the client keeps it: the view's width over the scale, cut to a
+   * whole unit. The layout's anchors are placed by it.
+   */
+  static float stageWidth(int viewWidth, int viewHeight) {
+    return (int) (viewWidth / pixelsPerUnit(viewWidth, viewHeight));
+  }
+
+  /** The stage's height in units, cut to a whole unit as the client keeps it. */
+  static float stageHeight(int viewWidth, int viewHeight) {
+    return (int) (viewHeight / pixelsPerUnit(viewWidth, viewHeight));
+  }
 
   private static final int NESTING = 16;
 
@@ -75,6 +103,11 @@ final class HudPainter {
 
   /** The hand cards the last paint drew, in pixels, for the viewer's presses on them. */
   private final List<HandInput.Cell> hand = new ArrayList<>();
+
+  /** The drag being drawn, or null, and its card's fade. */
+  private HandInput.Drag drag;
+
+  private float dragFade = 1;
 
   /** The view's size while a paint runs, from which a cell's pixels follow. */
   private int viewWidth;
@@ -128,15 +161,38 @@ final class HudPainter {
    * @param selectedSlot that card's hand slot, or {@link PresentContext#NO_SELECTION}
    */
   void paint(Hud hud, int viewportWidth, int viewportHeight, int selectedSide, int selectedSlot) {
+    paint(hud, viewportWidth, viewportHeight, selectedSide, selectedSlot, null, 1);
+  }
+
+  /**
+   * As the other, with a card dragged from the hand: drawn where the drag has it, at its fade, in
+   * place of its slot's (docs/findings/hud.md, "The drag").
+   *
+   * @param drag the drag, or null for none
+   * @param fade the dragged card's fade ({@link HandInput#fade}): its alpha and scale, 0 when hidden
+   */
+  void paint(
+      Hud hud,
+      int viewportWidth,
+      int viewportHeight,
+      int selectedSide,
+      int selectedSlot,
+      HandInput.Drag drag,
+      float fade) {
+    this.drag = drag;
+    this.dragFade = fade;
     hand.clear();
     viewWidth = viewportWidth;
     viewHeight = viewportHeight;
-    float stageHeight = STAGE_WIDTH * viewportHeight / viewportWidth;
-    projection.setToOrtho(0, STAGE_WIDTH, stageHeight, 0, -1, 1);
+    float perUnit = pixelsPerUnit(viewportWidth, viewportHeight);
+    float stageWidth = stageWidth(viewportWidth, viewportHeight);
+    float stageHeight = stageHeight(viewportWidth, viewportHeight);
+    // The view's pixels at the stage's scale; the anchors take the stage's whole units.
+    projection.setToOrtho(0, viewportWidth / perUnit, viewportHeight / perUnit, 0, -1, 1);
     batch.begin(projection);
     ScArt art = library.art(UI);
     int time = hud.tick() * ClipClock.TICK_MS;
-    float centre = STAGE_WIDTH / 2;
+    float centre = stageWidth / 2;
     // In a replay the client takes these two layouts, side 0's view at the bottom.
     Hud.Panel bottom = hud.panels().get(0);
     Hud.Panel top = hud.panels().get(1);
@@ -148,7 +204,7 @@ final class HudPainter {
         art, "Replay_HUD_enermy_topMiddle", 0, centre, 0, time,
         new PanelValues(top, hud.subTick(), 1, selectedIn(top, selectedSide, selectedSlot)));
     clock(art, hud, centre, time);
-    export(art, "HUD_rightMiddle", 0, STAGE_WIDTH, stageHeight / 2, time, new CrownValues(bottom, top));
+    export(art, "HUD_rightMiddle", 0, stageWidth, stageHeight / 2, time, new CrownValues(bottom, top));
     banner(art, hud, centre, stageHeight / 2, time);
     batch.flush();
   }
@@ -168,7 +224,7 @@ final class HudPainter {
   /**
    * A cell of the hand's box in the view's pixels, columns from its left and rows from its bottom:
    * the bounds of its four corners placed by the marker's matrix on the stage, whose y runs down and
-   * whose unit is the view's width over {@link #STAGE_WIDTH} pixels.
+   * whose unit is {@link #pixelsPerUnit} pixels.
    *
    * @param m the marker's placement on the stage
    * @param left the cell's left edge, in the marker's units
@@ -179,7 +235,7 @@ final class HudPainter {
    */
   static float[] cellPixels(
       float[] m, float left, float top, float right, float bottom, int viewWidth, int viewHeight) {
-    float perUnit = viewWidth / STAGE_WIDTH;
+    float perUnit = pixelsPerUnit(viewWidth, viewHeight);
     float minX = Float.POSITIVE_INFINITY;
     float maxX = Float.NEGATIVE_INFINITY;
     float minY = Float.POSITIVE_INFINITY;
@@ -469,7 +525,31 @@ final class HudPainter {
   }
 
   /** A card's icon, fitted to a cell of a marker's box, with its cost when it is in the hand. */
-  private void card(CardFrame card, float[] m, float left, float top, float right, float bottom, boolean inHand) {
+  /**
+   * A dragged card's placement on the stage: the marker's, scaled by the fade about the card's centre,
+   * and moved so that centre is at the pointer plus the drag's offset times the fade
+   * (16.402.20, {@code FUN_009e1fb8}).
+   *
+   * @param m the marker's placement on the stage
+   * @param centreX the card's centre in the marker's units
+   * @param centreY the same, down
+   * @param drag the drag, in pixels, rows from the bottom
+   * @param fade the card's fade
+   */
+  static float[] dragMatrix(
+      float[] m, float centreX, float centreY, HandInput.Drag drag, float fade, int viewWidth, int viewHeight) {
+    float perPixel = 1 / pixelsPerUnit(viewWidth, viewHeight);
+    float atX = m[0] * centreX + m[2] * centreY + m[4];
+    float atY = m[1] * centreX + m[3] * centreY + m[5];
+    float toX = (drag.x() + drag.offsetX() * fade) * perPixel;
+    float toY = (viewHeight - (drag.y() + drag.offsetY() * fade)) * perPixel;
+    return new float[] {
+      fade * m[0], fade * m[1], fade * m[2], fade * m[3], toX + fade * (m[4] - atX), toY + fade * (m[5] - atY)
+    };
+  }
+
+  private void card(
+      CardFrame card, float[] m, float left, float top, float right, float bottom, boolean inHand, float alpha) {
     if (card.name().isEmpty()) {
       return;
     }
@@ -489,7 +569,7 @@ final class HudPainter {
     float x = (left + right) / 2 - fit * (bounds[0] + bounds[2]) / 2;
     float y = (top + bottom) / 2 - fit * (bounds[1] + bounds[3]) / 2;
     float[] placed = SceneRenderer.compose(m, new float[] {fit, 0, 0, fit, x, y}, 0);
-    clip(art, id, 0, placed, cardTint(card, inHand), 0, 0, "", new Values() {}, 0);
+    clip(art, id, 0, placed, faded(cardTint(card, inHand), alpha), 0, 0, "", new Values() {}, 0);
     if (inHand) {
       float[] at =
           SceneRenderer.compose(
@@ -501,7 +581,7 @@ final class HudPainter {
       if (badgeId != null) {
         String value = Integer.toString(card.cost());
         clip(
-            ui, badgeId, 0, at, NO_TINT, 0, 0, "",
+            ui, badgeId, 0, at, faded(NO_TINT, alpha), 0, 0, "",
             new Values() {
               @Override
               public String text(String parent, String name) {
@@ -511,6 +591,16 @@ final class HudPainter {
             0);
       }
     }
+  }
+
+  /** A tint at an alpha: its alpha multiplied. */
+  static int[] faded(int[] tint, float alpha) {
+    if (alpha >= 1) {
+      return tint;
+    }
+    int[] faded = tint.clone();
+    faded[3] = Math.round(tint[3] * Math.clamp(alpha, 0, 1));
+    return faded;
   }
 
   /** A card icon's tint: dimmed for a hand card that cannot be played. The next card is never available. */
@@ -761,18 +851,29 @@ final class HudPainter {
       if ("cardArea".equals(name)) {
         List<CardFrame> hand = panel.hand();
         float cell = (float) (field.right() - field.left()) / Math.max(hand.size(), 1);
+        int dragged = drag != null && drag.cell().side() == panel.side() ? drag.cell().slot() : -1;
         for (int i = 0; i < hand.size(); i++) {
           float left = field.left() + i * cell;
           // The cell the viewer presses is the slot's place, raised or not.
           float[] pixels = cellPixels(matrix, left, field.top(), left + cell, field.bottom(), viewWidth, viewHeight);
           HudPainter.this.hand.add(new HandInput.Cell(panel.side(), i, pixels[0], pixels[1], pixels[2], pixels[3]));
           float raise = raise(matrix, towardArena * raised.raise(panel.side(), i, hand.get(i).name(), i == selectedSlot));
-          card(hand.get(i), matrix, left, field.top() + raise, left + cell, field.bottom() + raise, true);
+          if (i != dragged) {
+            card(hand.get(i), matrix, left, field.top() + raise, left + cell, field.bottom() + raise, true, 1);
+          }
+        }
+        if (dragged >= 0 && dragged < hand.size() && dragFade > 0) {
+          // The client puts the dragged card above its siblings, at the pointer plus its offset times
+          // its fade, scaled by its fade about its own centre.
+          float left = field.left() + dragged * cell;
+          float[] placed =
+              dragMatrix(matrix, left + cell / 2, (field.top() + field.bottom()) / 2, drag, dragFade, viewWidth, viewHeight);
+          card(hand.get(dragged), placed, left, field.top(), left + cell, field.bottom(), true, dragFade);
         }
         return true;
       }
       if ("nextCard1".equals(name)) {
-        card(panel.next(), matrix, field.left(), field.top(), field.right(), field.bottom(), false);
+        card(panel.next(), matrix, field.left(), field.top(), field.right(), field.bottom(), false, 1);
         return true;
       }
       return false;

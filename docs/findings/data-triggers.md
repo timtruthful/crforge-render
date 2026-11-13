@@ -72,7 +72,7 @@ Coverage of the 114 `CHARACTER` rows in the card pool:
 | `spells_evolved` | 109 | 103 | 8 |
 | `spells_hero_form` | 113 | 85 | 35 |
 
-For example, `Fireball.CastSound = soundbanks/card_rare_fireball/card_rare_fireball_cast`. Whether cast means the play or the landing is **Unknown**. The objects a spell spawns still have their own effects.
+For example, `Fireball.CastSound = soundbanks/card_rare_fireball/card_rare_fireball_cast`. Whether cast means the play or the landing is **Unknown** here; a later code read answers it: the play (`audio-030` in [`../provenance/audio.md`](../provenance/audio.md)). The objects a spell spawns still have their own effects.
 
 ### Route C: action rows (Known; the data gives the most exact trigger here)
 
@@ -124,7 +124,7 @@ Example: `archer1_attack1_1` has 24 frames at 24 fps with `action_frame` at fram
 
 - **`action_frame` is Believed to be the release frame**, and `action_frame1`/`2` to be footfalls. Names and placement suggest this, and nothing in the data says what either triggers. No data ties `MoveEffect` to them.
 - **`UseAnimator` is not a 3D flag (Known; corrects the map's framing).** It is true on 148 of 198 `CHARACTER`/`BUILDING` rows, of which 136 have no `PrefabAsset`, and it is true on `Archer`, whose art is `sc/chr_archer.sc`. What it selects is **Unknown**.
-- **`HasRotationOnTimeline`** is on 4 rows: `Cannon`, `BrokenCannon`, `KingTower`, `Xbow`. **Believed** to mean the turning is frames in a clip, since `Cannon` has static exports and no directional set. Unknown how a facing picks a frame.
+- **`HasRotationOnTimeline`** is on 4 rows: `Cannon`, `BrokenCannon`, `KingTower`, `Xbow`. **Believed** to mean the turning is frames in a clip, since `Cannon` has static exports and no directional set. Unknown how a facing picks a frame. *Answered since from code (issues #111 and #118, [`aim-angles.md`](aim-angles.md)): the clip holds still and its `turret` child takes a frame by the facing angle; a row with `UseAnimator`, such as `BrokenCannon`, turns by directional clips instead.*
 
 ### Route F: 3D state machines (Known; narrower than the map hoped)
 

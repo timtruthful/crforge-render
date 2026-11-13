@@ -15,7 +15,7 @@ A finding is not done until its provenance is recorded. This is why the project 
 
 ## Assets
 
-The renderer's **processed** assets — the sprites, models, and audio the plugin actually loads — **are to be committed here** (large binaries via **git-lfs**), so a clone is directly usable without re-deriving them from the findings. They are reproducible build outputs: a committed, deterministic pipeline regenerates them from the raw source for a given game version, and re-runs for newer versions (see `vision.md`, principle 10). They are committed for the version under work (`version.properties`), where the bakes write them, as git-lfs objects (`.gitattributes`), about 1.26 GB of files in all, 1,292 of them, stored as 1,089 git-lfs objects of 0.91 GiB (identical files share one):
+The renderer's **processed** assets — the sprites, models, and audio the plugin actually loads — **are to be committed here** (large binaries via **git-lfs**), so a clone is directly usable without re-deriving them from the findings. They are reproducible build outputs: a committed, deterministic pipeline regenerates them from the raw source for a given game version, and re-runs for newer versions (see `vision.md`, principle 10). They are committed for the version under work (`version.properties`), where the bakes write them, as git-lfs objects (`.gitattributes`), about 1.28 GB of files in all, 1,332 of them, stored as 1,113 git-lfs objects of 0.92 GiB (identical files share one):
 
 | Folder | What | Written by |
 |---|---|---|
@@ -57,9 +57,39 @@ run.bat, run.ps1     the same on Windows
 assets-src/          local-only, git-ignored game assets
 ```
 
+## Run with a downloaded plugin
+
+Bring your own crforge, bring your own plugin: the renderer comes as one file, `crforge-render-plugin-<version>.jar`, attached to a [release of this repository](https://github.com/timtruthful/crforge-render/releases). It holds the plugin's code and everything it loads: the baked art, effects, 3D actors and sound (about 1.3 GB). crforge loads it at launch with `--plugin <jar>`. Nothing else from this repository is needed: no clone of it, no git-lfs, no Python, no sound decoder and no game package. crforge builds its own game tables.
+
+It needs a crforge that loads plugins from a file: the fork, [timtruthful/crforge](https://github.com/timtruthful/crforge), at `686bc1d2` or later. crforge checks the jar before loading anything of it: the jar declares, in its manifest, the presentation API version it was built against (`Crforge-Presentation-Api`, also in the release notes), and crforge runs it only if that is its own major version and its own minor version or an older one. Otherwise the launch stops and says why and which side to update (the fork's README, "Drawing with a downloaded plugin"). The plugin's art and sound are for one data version, the release notes name it (`Crforge-Render-Data-Version` in the manifest); crforge builds the data version its own lock names, and nothing checks the two agree yet (`plugin-file` in [`docs/parity/README.md`](docs/parity/README.md)).
+
+This repository is private, so the download needs a GitHub account with access to it, signed in, or `gh release download --repo timtruthful/crforge-render --pattern "*.jar*"`.
+
+### On Windows, from a plain clone
+
+No WSL. You need Git for Windows and a Java 21 JDK, for example `winget install Microsoft.OpenJDK.21`, with `JAVA_HOME` set to it.
+
+1. Download `crforge-render-plugin-<version>.jar` and its `.sha256` from the release into a folder whose path has no spaces, such as `C:\crforge-plugins`. To check the download, in Command Prompt: `certutil -hashfile C:\crforge-plugins\crforge-render-plugin-<version>.jar SHA256`, which prints the hash in the `.sha256` file.
+2. Clone crforge and launch it with the plugin, in Command Prompt:
+
+```bat
+cd C:\
+git clone https://github.com/timtruthful/crforge.git
+cd crforge
+gradlew.bat :desktop:run -Pcrforge.assetSource=cdn --args="--plugin C:\crforge-plugins\crforge-render-plugin-<version>.jar --replay C:\crforge\examples\replays\ladder.json"
+```
+
+In PowerShell, run it as `.\gradlew.bat` and quote the property, which PowerShell would otherwise split at its dot: `"-Pcrforge.assetSource=cdn"`.
+
+The first run downloads Gradle and the game's files (`cdn` is crforge's opt-in to fetch them from the game's asset CDN) and builds the game tables in `%USERPROFILE%\.crforge`, which takes a while; later runs start at once. The replay viewer opens on crforge's example replay, drawn by the plugin, with its sound on Windows' own audio device through OpenAL, as the viewer plays it from a clone (from the released file it has not been heard yet: `plugin-file`). Closing the window ends the run.
+
+On Linux or WSL the same works from a clone of the fork: `./gradlew :desktop:run -Pcrforge.assetSource=cdn --args="--plugin <jar> --replay examples/replays/ladder.json"`.
+
+How the file is built and released: [`docs/release.md`](docs/release.md). What was run to check it, and what has not been: `plugin-file` in [`docs/parity/README.md`](docs/parity/README.md).
+
 ## Build and run
 
-To watch the current build in a window, one command from the root of this checkout:
+To develop the renderer, or watch a build of it that is not released, run it from a clone of this repository. One command from the root of this checkout:
 
 ```
 ./run.sh
@@ -77,7 +107,7 @@ It opens crforge's replay viewer (`:harness:runWindow`), drawn by the plugin, on
 
 The rest of this section is the individual steps.
 
-Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `a8877a5f` or later, at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
+Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `31173539` or later, at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
 
 crforge is a separate checkout by design (bring your own crforge, bring your own plugin). Clone both side by side, with git-lfs installed, so the fork is at `../crforge-fork`:
 
@@ -87,7 +117,7 @@ git clone https://github.com/timtruthful/crforge-render.git
 git clone https://github.com/timtruthful/crforge.git crforge-fork
 ```
 
-A later single-file plugin that any compatible crforge loads is tracked in [issue #68](https://github.com/timtruthful/crforge-render/issues/68).
+Without a clone of this repository, the released plugin file runs in a clone of the fork alone: "Run with a downloaded plugin" above.
 
 ```
 ./gradlew :plugin:test :audio:test     # no game data or display needed
@@ -101,9 +131,11 @@ A later single-file plugin that any compatible crforge loads is tracked in [issu
 ./gradlew :harness:renderForms3d -Pcrforge.renderOut=<dir>  # the 3D forms' battle, to PNG
 ./gradlew :harness:renderRandom3d -Pcrforge.renderOut=<dir> # the Ronin's and hero Goblins' battle, to PNG
 ./gradlew :harness:renderSequences3d -Pcrforge.renderOut=<dir> # the hero Berserker's and hero Bowler's battle, to PNG
+./gradlew :harness:renderWings3d -Pcrforge.renderOut=<dir> # the hero Wizard's battle, its wings effect materials, to PNG
 ./gradlew :plugin:bake :plugin:bake3d :audio:bake           # regenerate the committed art and sound; see below
 ./gradlew :harness:renderStills -Pcrforge.trace=<replay> -Pcrforge.ticks=<a,b,...> -Pcrforge.renderOut=<dir>  # chosen ticks of a replay, to PNG
 ./gradlew :harness:runWindow           # crforge's replay viewer, drawn by the plugin
+./gradlew :plugin:pluginJar            # the downloadable plugin file, to plugin/build/release (docs/release.md)
 python3 -I tools/render/make_artifacts.py <dir> <artifacts dir>
 python3 -I tools/render/make_arena_artifacts.py <dir> <artifacts dir>   # towers against the battle
 python3 -I tools/render/make_roster_artifacts.py ...        # see its usage line
@@ -134,12 +166,12 @@ The bakes are how the committed art and sound are made, and the only part that r
 
 - **The raw package** in `assets-src/`, or `-Pcrforge.xapk=<file>`.
 - **Python with `tools/bake/requirements.txt`,** as `-Pcrforge.python=<python>`. The roster's bake takes about 2 minutes and 750 MB of memory, and writes about 700 MB to `plugin/baked/roster/`; its working files, about 2.2 GB, stay under `plugin/build/bake-work`. The HUD's bake (`:plugin:bakeHud`, which `:plugin:bake` also runs) adds about 50 seconds, peaks at about 440 MB of memory, and writes about 73 MB to `plugin/baked/hud/`.
-- **For the 3D actors, `:plugin:bake3d`,** the same Python with `tools/bake/requirements-3d.txt` as well. It is apart from `:plugin:bake`. Its first run fetches the pinned glTF converter, [gltf-combiner](https://github.com/danila-schelkov/gltf-combiner), into `plugin/build/bake-work`, and checks it against `tools/bake/3d.lock.json`. Once the package is unpacked into `plugin/build/bake-work` (by it or another bake), it takes about 4 minutes, peaked at about 150 MB here (measured with fourteen actors), and writes about 14 MB to `plugin/baked/3d/`. Fourteen actors are baked: `MinionGiant` ([`docs/findings/3d-first-actor.md`](docs/findings/3d-first-actor.md)), then `ElectroGiant_EV1`, `IceWizardHero` with its `IceWizardHeroFloatingCube`, `TombstoneHeroSkeleton` and `ValkyrieHero`, then `Ronin`, `GoblinHero`, `GoblinHero_Base` and `Goblin_dummy`, then `Giant_EV1`, `BerserkerHero`, `BerserkerHero_BearForm` and `BowlerHero` ([`docs/findings/3d-more-actors.md`](docs/findings/3d-more-actors.md)). Without its folder the plugin says so once and draws the 3D forms as stand-ins.
+- **For the 3D actors, `:plugin:bake3d`,** the same Python with `tools/bake/requirements-3d.txt` as well. It is apart from `:plugin:bake`. Its first run fetches the pinned glTF converter, [gltf-combiner](https://github.com/danila-schelkov/gltf-combiner), into `plugin/build/bake-work`, and checks it against `tools/bake/3d.lock.json`. Once the package is unpacked into `plugin/build/bake-work` (by it or another bake), it takes about 4 minutes, peaked at about 150 MB here (measured with fourteen of them), and writes about 16 MB to `plugin/baked/3d/`. Sixteen actors are baked: `MinionGiant` ([`docs/findings/3d-first-actor.md`](docs/findings/3d-first-actor.md)), then `ElectroGiant_EV1`, `IceWizardHero` with its `IceWizardHeroFloatingCube`, `TombstoneHeroSkeleton` and `ValkyrieHero`, then `Ronin`, `GoblinHero`, `GoblinHero_Base` and `Goblin_dummy`, then `Giant_EV1`, `BerserkerHero`, `BerserkerHero_BearForm` and `BowlerHero`, then `WizardHero` and `MegaMinionHero` ([`docs/findings/3d-more-actors.md`](docs/findings/3d-more-actors.md)). Without its folder the plugin says so once and draws the 3D forms as stand-ins.
 - **For the sound, `:audio:bake`,** the same Python; its first run fetches the pinned decoder, [vgmstream](https://github.com/vgmstream/vgmstream) (Linux x86-64 only), into `audio/build`. The bakes stay on Linux or WSL; nothing else needs them.
 
 After a bake whose output moved, `python3 -I tools/migration/committed.py write --only <bake>` writes its baseline entry from the committed folder; commit both.
 
-`renderBattle`, `renderSlice`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d` and `renderSequences3d` fail if the plugin changes the battle, or if the scenes stop matching the hash committed beside their traces under `traces/`. After reviewing a change that means to alter them, update the hash with `-Pcrforge.updateGolden`. `:harness:writeRosterTraces` writes the roster's traces anew, which also changes those hashes, and `:harness:writeActorTrace` writes `traces/minion-giant.json`, `traces/3d-forms.json`, `traces/3d-random.json` and `traces/3d-sequences.json`. `renderStills` runs the battle gate but holds its scenes to no hash. `:harness:test` plays every committed trace with no window, no bake and no sound, and fails if the host's tick path changes the battle or a second play gives another battle; `simTraces` writes each trace's simulation-trace hash. The gates, and what they leave unproven: [`docs/parity/gates.md`](docs/parity/gates.md).
+`renderBattle`, `renderSlice`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d` and `renderWings3d` fail if the plugin changes the battle, or if the scenes stop matching the hash committed beside their traces under `traces/`. After reviewing a change that means to alter them, update the hash with `-Pcrforge.updateGolden`. `:harness:writeRosterTraces` writes the roster's traces anew, which also changes those hashes, and `:harness:writeActorTrace` writes `traces/minion-giant.json`, `traces/3d-forms.json`, `traces/3d-random.json`, `traces/3d-sequences.json` and `traces/3d-wings.json`. `renderStills` runs the battle gate but holds its scenes to no hash. `:harness:test` plays every committed trace with no window, no bake and no sound, and fails if the host's tick path changes the battle or a second play gives another battle; `simTraces` writes each trace's simulation-trace hash. The gates, and what they leave unproven: [`docs/parity/gates.md`](docs/parity/gates.md).
 
 `runWindow` plays the committed sound. `audioReplay` fails if the sound changes the battle or if the cues stop matching `traces/<trace>.cues.txt`; `-Pcrforge.updateGolden` writes them after a review, and `-Pcrforge.mixdown=<dir>` also writes the offline mix. What sounds and what does not: [`docs/parity/audio.md`](docs/parity/audio.md). A listening copy is in [`docs/renders/audio/`](docs/renders/audio/).
 

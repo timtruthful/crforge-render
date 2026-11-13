@@ -1,5 +1,6 @@
 package crforgerender;
 
+import crforgerender.audio.UiSound;
 import crforgerender.effects.ClipFacts;
 import crforgerender.effects.EffectTable;
 import crforgerender.effects.Effects;
@@ -11,6 +12,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import org.crforge.presentation.CardForm;
+import org.crforge.presentation.CardPlayFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.TickFrame;
@@ -44,6 +47,9 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
   /** The deploy timers of card plays, or null for none: a scene with no HUD bake. */
   private final DeployTimers timers;
 
+  /** The HUD bake's cards, for the marks a play hands its units; null for none. */
+  private final HudData hud;
+
   private int timerTick;
 
   /** The side at the bottom of the view the tick being taken was told in: a side's art is its own. */
@@ -70,6 +76,34 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
     this.units = units;
     effects = new Effects(table, this, this::lift);
     timers = hud == null ? null : new DeployTimers(hud);
+    this.hud = hud;
+  }
+
+  /**
+   * The marks a tick's plays hand their units (16.402.20's card play construction): the k-th unit of a
+   * play of n, in the order the API tells, waits {@code (DeployDelay × k / n) mod DeployTime} of its
+   * deploy time before it drops, the card's one character's; a card with a second character is not
+   * marked here (docs/parity/README.md, deploy). An evolved play reads its evolved card.
+   */
+  static Map<Integer, Integer> marks(TickFrame frame, HudData hud) {
+    Map<Integer, Integer> marks = new HashMap<>();
+    if (hud == null) {
+      return marks;
+    }
+    for (CardPlayFrame play : frame.plays()) {
+      HudData.DeployTimer timer = hud.deployTimer(play.card(), play.form() == CardForm.EVOLVED);
+      if (timer == null) {
+        continue;
+      }
+      List<Integer> ids = play.unitIds();
+      for (int k = 0; k < ids.size(); k++) {
+        int mark = timer.markMs(k, ids.size());
+        if (mark > 0) {
+          marks.put(ids.get(k), mark);
+        }
+      }
+    }
+    return marks;
   }
 
   /**
@@ -88,6 +122,7 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
   /** Takes a tick, after the units have. */
   void tick(TickFrame frame, int viewBottomSide) {
     tickBottomSide = viewBottomSide;
+    effects.marks(marks(frame, hud));
     effects.tick(frame, viewBottomSide);
     if (timers != null) {
       timers.tick(frame, viewBottomSide, this::timerClip);
@@ -241,6 +276,11 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
                 age, 1f, false));
       }
     }
+  }
+
+  /** The deploy timers' sounds on the last tick taken (DeployTimers): none with no HUD bake. */
+  List<UiSound> interfaceSounds() {
+    return timers == null ? List.of() : timers.sounds();
   }
 
   @Override

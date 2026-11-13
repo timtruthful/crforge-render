@@ -74,7 +74,7 @@ The display object's virtual slots `0x30`, `0x38` and `0x40` are `FUN_0133c564` 
 
 Scale set through slot `0x30` was still not traced across all the scene code.
 
-**An override of `Scale` (Unknown).** `+0x32c` and `+0x328` take the row's `Scale`, or, when `FUN_01082908` finds an object for the character, that object's virtual slot `0x58`. `FUN_01082908` looks the row up through player-side tables (`FUN_01093d2c`, `FUN_00e43334`, `FUN_00e37430`). What it finds (a skin's scale is one reading) was not read. The renderer takes the row's `Scale`: tracked in `placement-scale`.
+**An override of `Scale` (Unknown).** `+0x32c` and `+0x328` take the row's `Scale`, or, when `FUN_01082908` finds an object for the character, that object's virtual slot `0x58`. `FUN_01082908` looks the row up through player-side tables (`FUN_01093d2c`, `FUN_00e43334`, `FUN_00e37430`). What it finds is a tower skin set's names for the row (`hud-028`), whose slot `0x58` returns 1.0 for a set's `KingTower` and `PrincessTower` names; what a set's other answers (a row whose `SkinType` is neither, looked up in a map) return was not read. The renderer takes the row's `Scale`: tracked in `placement-scale`.
 
 #### Still as #43 left them
 

@@ -154,6 +154,21 @@ class CharacterShadows(unittest.TestCase):
             bake_roster.character_shadow(dict(self.COLUMNS, ShadowSkew="lean"), "K", [])
 
 
+class IngamePathfindVisible(unittest.TestCase):
+    """The column by which the client shows the run in INGAME_PATHFIND (docs/findings/state-clips.md)."""
+
+    def art(self, columns):
+        row = dict({"FileName": "sc/chr_guard.sc", "BlueExportName": "guard"}, **columns)
+        return bake_roster.row_art(None, "G", "CHARACTER", row, lambda name: FakeSc("guard"), [])
+
+    def test_a_row_that_sets_it_carries_it(self):
+        self.assertIs(self.art({"IngamePathfindVisible": True})["ingamePathfindVisible"], True)
+
+    def test_a_row_without_it_carries_nothing(self):
+        self.assertNotIn("ingamePathfindVisible", self.art({}))
+        self.assertNotIn("ingamePathfindVisible", self.art({"IngamePathfindVisible": False}))
+
+
 class CharacterHiding(unittest.TestCase):
     """The columns of a row that hides while it does not attack (docs/findings/hiding-buildings.md)."""
 
@@ -463,6 +478,107 @@ class TowerTurret(unittest.TestCase):
 
     def test_a_blank_turret_movement_is_none(self):
         self.assertEqual(self.art({"HasRotationOnTimeline": True})["turretMovement"], 0)
+
+
+class TowerSkinColumns(unittest.TestCase):
+    """A tower carries which names a skin set gives it, and whether those move its bar (hud-021)."""
+
+    def test_a_princess_tower_takes_the_sets_bar_and_the_king_only_its_body(self):
+        princess = TowerTurret.art(TowerTurret(), {"SkinType": "PrincessTower", "IsSummonerTower": True})
+        self.assertEqual((princess["skinType"], princess.get("skinBar")), ("PrincessTower", True))
+        king = TowerTurret.art(TowerTurret(), {"SkinType": "KingTower", "IsSummoner": True})
+        self.assertEqual((king["skinType"], king.get("skinBar")), ("KingTower", None))
+
+    def test_no_skin_carries_no_type(self):
+        self.assertNotIn("skinType", TowerTurret.art(TowerTurret(), {"SkinType": "NoSkin"}))
+
+    def test_a_summoner_tower_of_the_king_type_is_refused(self):
+        with self.assertRaises(Refused):
+            TowerTurret.art(TowerTurret(), {"SkinType": "KingTower", "IsSummonerTower": True})
+
+
+class SkinSets(unittest.TestCase):
+    """The tower skin sets: by the client's id, a plain set's toml names, a chronos set's built names."""
+
+    SETS = (
+        "Name,SC,UseChronosId,Id\n"
+        "string,string,boolean,int\n"
+        "Default,sc/building_tower.sc,False,87000001\n"
+        "GoldRush,sc/building_tower.sc,False,87000002\n"
+        "TowerSkin1,sc/towerskin_season_01_dl.sc,True,1\n"
+        "TowerSkin1001,sc/towerskin_season_1001.sc,True,1001\n"
+    )
+    NAMES = (
+        "[TOWER_SKIN_SET.GoldRush.KingTower]\n"
+        'ExportName = "kingtower_goldrush_01"\n'
+        'ExportNameRed = "kingtower_goldrush_02"\n'
+        "[TOWER_SKIN_SET.GoldRush.PrincessTower]\n"
+        'ExportName = "princesstower_goldrush_01"\n'
+        'ExportNameRed = "princesstower_goldrush_02"\n'
+    )
+
+    class Package:
+        def read(self, apk, name):
+            return SkinSets.NAMES.encode()
+
+        def csv_rows(self, apk, name):
+            import csv, io
+            rows = list(csv.DictReader(io.StringIO(SkinSets.SETS)))
+            return rows[1:]
+
+    def sets(self, files, gaps):
+        rows = rows_of({})
+        package = self.Package()
+        rows.read, rows.csv_rows = package.read, package.csv_rows
+        return bake_roster.skin_sets(rows, None, lambda name: files.setdefault(name, files.get("*")), gaps)
+
+    def test_each_set_but_default_by_the_clients_id(self):
+        chronos = ("kingtower_blue", "kingtower_red", "princesstower_blue", "princesstower_red",
+                   "princesstower_blue_top", "princesstower_red_top")
+        files = {"*": FakeSc(*chronos, "kingtower_goldrush_01", "kingtower_goldrush_02",
+                             "princesstower_goldrush_01", "princesstower_goldrush_02")}
+        gaps = []
+        sets = self.sets(files, gaps)
+        self.assertEqual(list(sets), ["87000002", "94000001", "94001001"])
+        self.assertEqual(sets["87000002"]["PrincessTower"],
+                         {"blue": "princesstower_goldrush_01", "red": "princesstower_goldrush_02"})
+        self.assertEqual(sets["94000001"]["sc"], "towerskin_season_01_dl")
+        self.assertEqual(sets["94000001"]["KingTower"], {"blue": "kingtower_blue", "red": "kingtower_red"})
+        self.assertEqual(sets["94000001"]["PrincessTower"]["redTop"], "princesstower_red_top")
+        self.assertEqual(gaps, [])
+
+    def test_an_export_that_cannot_be_shown_is_a_gap_not_a_name(self):
+        files = {"*": FakeSc("kingtower_blue", "kingtower_red", "princesstower_blue")}
+        gaps = []
+        sets = self.sets(files, gaps)
+        self.assertEqual(sets["94000001"]["PrincessTower"], {"blue": "princesstower_blue"})
+        self.assertIn({"row": "TowerSkin1", "clip": "princesstower_red", "why": "no such export"}, gaps)
+
+
+class UnitTurret(unittest.TestCase):
+    """A unit whose turret child the client poses carries how far a shot pushes it, and what it fires:
+    a row turning on its timeline, unless UseAnimator gives its graphics a set of directional clips."""
+
+    def art(self, columns):
+        row = dict({"FileName": "sc/building_basic_cannon.sc", "BlueExportName": "building_cannon"}, **columns)
+        return bake_roster.row_art(None, "Cannon", "BUILDING", row, lambda name: FakeSc("building_cannon"), [])
+
+    def test_a_row_turning_on_its_timeline_carries_its_turret_movement_and_projectile(self):
+        entry = self.art({"HasRotationOnTimeline": True, "TurretMovement": 15, "Projectile": "TowerCannonball"})
+        self.assertEqual((entry["turretMovement"], entry["projectile"]), (15, "TowerCannonball"))
+
+    def test_a_row_with_use_animator_carries_none(self):
+        entry = self.art(
+            {"HasRotationOnTimeline": True, "UseAnimator": True, "TurretMovement": 15, "Projectile": "TowerCannonball"}
+        )
+        self.assertTrue(entry["rotationOnTimeline"])
+        self.assertNotIn("turretMovement", entry)
+        self.assertNotIn("projectile", entry)
+
+    def test_a_row_that_does_not_turn_on_its_timeline_carries_none(self):
+        entry = self.art({"TurretMovement": 15, "Projectile": "TowerCannonball"})
+        self.assertNotIn("turretMovement", entry)
+        self.assertNotIn("projectile", entry)
 
 
 if __name__ == "__main__":

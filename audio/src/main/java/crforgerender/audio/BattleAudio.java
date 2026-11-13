@@ -101,10 +101,18 @@ public final class BattleAudio {
 
   /** The battle moved one tick. */
   public void tick(TickFrame frame) {
+    tick(frame, List.of());
+  }
+
+  /**
+   * The battle moved one tick, and the picture worked out the interface's sounds of that tick, which
+   * the ticks do not tell (the deploy timer's).
+   */
+  public void tick(TickFrame frame, List<UiSound> interfaceSounds) {
     if (rules == null) {
       return;
     }
-    List<Cue> cues = rules.tick(frame);
+    List<Cue> cues = rules.tick(frame, interfaceSounds);
     if (listener != null) {
       cues.forEach(listener);
     } else if (playing()) {

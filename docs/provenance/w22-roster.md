@@ -68,7 +68,7 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - confidence: Believed.
 
 ### roster-timeline-turn: a building that turns on its timeline
-- decision: `HasRotationOnTimeline` rows whose art is one timeline take their frame from W-05's bucket rule with N the clip's frames, mirrored past the half turn. Rows with directional clips turn by `Facing`, as any other.
+- decision: superseded for rows with one clip by [`turret-clip-hold`](w22-arena-towers.md#turret-clip-hold-how-the-client-holds-the-clip-of-a-row-that-turns-its-turret), read from the client: the clip holds and its `turret` child is posed. Before that: `HasRotationOnTimeline` rows whose art is one timeline take their frame from W-05's bucket rule with N the clip's frames, mirrored past the half turn. Rows with directional clips turn by `Facing`, as any other.
 - source:
     - table: `HasRotationOnTimeline` on `Cannon`, `Xbow`, and on `BrokenCannon` and `Cannon_EV1`, the last by its `Base`
     - asset: `roster.json`: `broken_cannon` and `building_cannon_evolution` have 18 `idle1` and 18 `attack1` clips; `broken_cannon` has 18 `deploy1` and 1 `run1`, and `building_cannon_evolution` has 1 `deploy1`

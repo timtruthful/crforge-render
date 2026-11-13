@@ -70,7 +70,13 @@ final class Roster {
   /** A location's shadow columns, and the global for how far their edge spreads. */
   record ShadowLook(int r, int g, int b, int a, int offsetX, int offsetY, int blurDistance) {}
 
-  /** A row's art. */
+  /**
+   * A row's art. {@code turretMovement} is the row's TurretMovement where the client poses its
+   * {@code turret} child (HasRotationOnTimeline with no UseAnimator), and -1 where it does not;
+   * {@code projectile} is then the row's Projectile, or null. {@code ingamePathfindVisible} is the
+   * row's IngamePathfindVisible, by which the client shows the run in state INGAME_PATHFIND
+   * ({@link Scene.Units#action}).
+   */
   record Row(
       String name,
       String kind,
@@ -91,6 +97,8 @@ final class Roster {
       int deployTimeMs,
       int flyingHeight,
       boolean rotationOnTimeline,
+      int turretMovement,
+      String projectile,
       boolean use360Frames,
       int speed,
       boolean flyingBody,
@@ -100,6 +108,7 @@ final class Roster {
       Shadow shadow,
       Hide hiding,
       Attack attack,
+      boolean ingamePathfindVisible,
       List<EffectParts> effects) {
 
     boolean hasOwnArt() {
@@ -167,6 +176,8 @@ final class Roster {
         value.getInt("deployTimeMs", 0),
         value.getInt("flyingHeight", 0),
         value.getBoolean("rotationOnTimeline", false),
+        value.getInt("turretMovement", -1),
+        value.getString("projectile", null),
         value.getBoolean("use360Frames", false),
         value.getInt("speed", 0),
         value.getBoolean("flyingBody", false),
@@ -176,6 +187,7 @@ final class Roster {
         shadow(value.get("shadow")),
         hiding(value.get("hiding")),
         attack(value.get("attack")),
+        value.getBoolean("ingamePathfindVisible", false),
         List.copyOf(effects));
   }
 

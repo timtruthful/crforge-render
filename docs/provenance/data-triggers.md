@@ -52,11 +52,11 @@ Decisions about what the renderer may take from asset data, from [`../findings/d
 - notes: 1,068 distinct paths; 86 outside the registry. W-18 owns event playback.
 
 ### data-triggers-004: Spell cast presentation reads the spell row
-- decision: a card's `Effect` and `CastSound` columns are bound to the play; the moment is open.
+- decision: a card's `Effect` and `CastSound` columns are bound to the play; the moment is the play (`audio-030` in `audio.md`).
 - source:
     - table: `csv_logic/spells_characters.csv`, `spells_buildings.csv`, `spells_other.csv`, `spells_evolved.csv`, `spells_hero_form.csv`: `Effect`, `CastSound`
     - table: `csv_logic/spells_other.csv`:`Fireball.CastSound`
-- confidence: Known for the data; Unknown for cast timing.
+- confidence: Known for the data; the cast timing is read in `audio-030` (`audio.md`).
 - notes: corrects `CRRL` `findings/sounds.md` `sounds-spell-cast`, written for 16.402.20.
 
 ### data-triggers-005: Action rows are the data-defined presentation schedule

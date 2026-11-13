@@ -17,16 +17,20 @@ public final class HostTicks {
 
   /**
    * Tells a session's present state, then each step, as {@link PresentationHost#follow} does: the
-   * first frame carries no deaths or strikes, and the log hears from the next step on. Clear the
+   * first frame carries no deaths, strikes or plays, and the log hears from the next step on; each
+   * later frame carries the card plays run since the last. Clear the
    * session's step listener to stop; the log cannot be detached, and is left unread.
    */
   public static void follow(BattleSession session, Consumer<TickFrame> sink) {
     TickEventLog events = new TickEventLog();
-    sink.accept(TickFrames.of(BattleAdapter.frame(session), events.drainDeaths(), events.drainStrikes()));
+    TickPlays plays = new TickPlays(session.getBattle());
+    sink.accept(
+        TickFrames.of(BattleAdapter.frame(session), events.drainDeaths(), events.drainStrikes(), plays.drain()));
     session.getBattle().getWorld().addObserver(events);
     session.setStepListener(
         () ->
             sink.accept(
-                TickFrames.of(BattleAdapter.frame(session), events.drainDeaths(), events.drainStrikes())));
+                TickFrames.of(
+                    BattleAdapter.frame(session), events.drainDeaths(), events.drainStrikes(), plays.drain())));
   }
 }

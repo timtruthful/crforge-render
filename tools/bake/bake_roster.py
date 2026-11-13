@@ -143,6 +143,27 @@ RULER_SC = "sc/chr_king.sc"
 RULER_EXPORTS = {"blue": "King_blue", "red": "King_red"}
 # Child names the plugin looks up in a clip. Others are dropped.
 NAMED_SLOTS = ("turret", "king_dummy")
+# The tower skin sets (docs/provenance/hud.md, hud-028): the set rows, and the names of the plain ones.
+SKIN_SETS = "assets/csv_logic/tower_skin_sets.csv"
+SKIN_SET_NAMES = "assets/csv_logic/tower_skin_sets.toml"
+# The `Default` set's id, which the client never asks for names (hud-021).
+DEFAULT_SKIN_SET = 87000001
+# A chronos set's id is 94000000 plus its Id modulo 1000000 (libg FUN_010db6b4(94, Id), hud-028).
+CHRONOS_SKIN_BASE = 94000000
+# The towers a set names, by the SkinType that asks for them, and the stem a chronos set's names are
+# built on: `<stem>_blue`, `<stem>_red`, `<stem>_blue_top`, `<stem>_red_top` (libg FUN_012d0b84).
+SKIN_TOWERS = {"KingTower": "kingtower", "PrincessTower": "princesstower"}
+# The towers whose top a set's names give: only a row with IsSummonerTower and no IsSummoner takes the
+# set's top (hud-021), and every such row has SkinType PrincessTower; the King's names give its body.
+SKIN_TOPS = ("PrincessTower",)
+# A plain set's keys, in the order of the slots they are believed to fill (hud-028), by the side each
+# names; a chronos set builds the same parts.
+SKIN_NAME_KEYS = (
+    ("blue", "ExportName", "%s_blue"),
+    ("red", "ExportNameRed", "%s_red"),
+    ("blueTop", "TopExportName", "%s_blue_top"),
+    ("redTop", "TopExportNameRed", "%s_red_top"),
+)
 # A particle living this long is a tower's lasting ruin: 800,000 ms on both towers' rows.
 RUIN_LIFE_MS = 100000
 OPERATORS = ("=", "+", "-", "*", "/", "%")
@@ -857,6 +878,14 @@ def row_art(rows, name, kind, row, load_sc, gaps):
                 "rotationOnTimeline": bool(row.get("HasRotationOnTimeline")),
             }
         )
+        # The client's unit update poses the `turret` child of a HasRotationOnTimeline row whose
+        # graphics hold no set of directional clips, which its set-up makes only for a row with
+        # UseAnimator; a shot pushes the turret back by TurretMovement (docs/findings/aim-angles.md,
+        # the turret's rule and "timeline-turn's rows").
+        if truthy(row.get("HasRotationOnTimeline")) and not truthy(row.get("UseAnimator")):
+            entry["turretMovement"] = number(row, "TurretMovement")
+            if row.get("Projectile"):
+                entry["projectile"] = row["Projectile"]
         hiding = character_hiding(row)
         if hiding:
             entry["hiding"] = hiding
@@ -864,6 +893,11 @@ def row_art(rows, name, kind, row, load_sc, gaps):
             attack = character_attack(row, name, gaps)
             if attack:
                 entry["attack"] = attack
+            # The client shows the run in logic state 7 (INGAME_PATHFIND) only for a row with
+            # IngamePathfindVisible, else idle (docs/findings/state-clips.md). Written only where
+            # set, so other rows' entries are unchanged.
+            if truthy(row.get("IngamePathfindVisible")):
+                entry["ingamePathfindVisible"] = True
         shadow = character_shadow(row, name, gaps)
         if shadow:
             entry["shadow"] = shadow
@@ -1161,6 +1195,14 @@ def tower_art(rows, apk, load_sc, gaps, names):
                 if why:
                     raise Refused("%s: %s: %s" % (name, export, why))
             entry["ruler"] = dict(RULER_EXPORTS, sc=RULER_SC[3:-3])
+        # Which names a tower skin set gives it (hud-028), and whether those move its bar: only a row
+        # with IsSummonerTower and no IsSummoner takes the set's clip as its bar's (hud-021).
+        if row.get("SkinType") in SKIN_TOWERS:
+            entry["skinType"] = row["SkinType"]
+        if truthy(row.get("IsSummonerTower")) and not truthy(row.get("IsSummoner")):
+            entry["skinBar"] = True
+            if entry.get("skinType", "PrincessTower") not in SKIN_TOPS:
+                raise Refused("%s: a set's top is baked only for %s, not %s" % (name, SKIN_TOPS, entry["skinType"]))
         ruin = tower_ruin(rows, emitters, row["DeathEffect"], load_sc)
         if ruin is None:
             gaps.append({"row": name, "why": "%s names no lasting particle" % row["DeathEffect"]})
@@ -1168,6 +1210,44 @@ def tower_art(rows, apk, load_sc, gaps, names):
             entry["ruin"] = ruin
         towers[name] = entry
     return towers
+
+
+def skin_sets(rows, apk, load_sc, gaps):
+    """The tower skin sets' value in arena.json, by the id the client knows each by.
+
+    Each set but `Default`, which the client never asks: its file and, for each tower it names, the
+    exports of each side, as the client's names object holds them (hud-028). A plain set's names are
+    its toml table's; a set with no table for a tower, as every chronos set, builds them from the
+    tower's stem. An export the bake cannot show is left out, and listed in the gaps.
+    """
+    names = parse_toml(rows.read(apk, SKIN_SET_NAMES).decode("utf-8", "replace")).get("TOWER_SKIN_SET", {})
+    sets = {}
+    for row in rows.csv_rows(apk, SKIN_SETS):
+        chronos = row["UseChronosId"].lower() == "true"
+        set_id = CHRONOS_SKIN_BASE + int(row["Id"]) % 1000000 if chronos else int(row["Id"])
+        if set_id == DEFAULT_SKIN_SET:
+            continue
+        if str(set_id) in sets:
+            raise Refused("two tower skin sets have the id %d" % set_id)
+        sc_file = load_sc(row["SC"])
+        entry = {"name": row["Name"], "sc": row["SC"][3:-3]}
+        for tower, stem in SKIN_TOWERS.items():
+            table = names.get(row["Name"], {}).get(tower)
+            parts = {}
+            for side, key, built in SKIN_NAME_KEYS:
+                if side.endswith("Top") and tower not in SKIN_TOPS:
+                    continue
+                export = table.get(key) if table is not None else built % stem
+                if not export:
+                    continue
+                why = sc_file.add_export(export)
+                if why:
+                    gaps.append({"row": row["Name"], "clip": export, "why": why})
+                    continue
+                parts[side] = export
+            entry[tower] = parts
+        sets[str(set_id)] = entry
+    return dict(sorted(sets.items(), key=lambda item: int(item[0])))
 
 
 def tower_ruin(rows, emitters, effect_name, load_sc):
@@ -1253,6 +1333,7 @@ def run_bake(args, apk):
     look = shadow_look(rows, apk)
     stage = arena_art(rows, apk, load_sc, gaps)
     stage["towers"] = tower_art(rows, apk, load_sc, gaps, towers)
+    stage["skinSets"] = skin_sets(rows, apk, load_sc, gaps)
 
     sources.update(rows.read_files)
     # Every source is hashed and held to the lock before anything is written, so that a refused

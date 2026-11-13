@@ -21,7 +21,8 @@ final class Stage {
 
   /**
    * A tower's pose beyond its clip: the turret's frame and mirror, how far a shot has pushed it across
-   * and down its parent clip, in that clip's units, and the ruler in its slot.
+   * and down its parent clip, in that clip's units, and the ruler in its slot. A unit whose turret is
+   * posed takes the same, with no ruler (Scene.Units#turretPose).
    */
   record KingPose(
       int turretFrame,
@@ -117,9 +118,50 @@ final class Stage {
 
   private int bottomSide;
 
+  /** The tower skin set each side's towers ask, by side; null for one that asks none. */
+  private final Arena.SkinSet[] skins;
+
+  /**
+   * The art a tower is drawn in: its body's file and exports for the viewer's side and the other, its
+   * top's file and exports, and the clip its bar is put on when that is the body's own. A tower whose
+   * side asks no set, or whose row a set answers nothing for, keeps its row's art.
+   */
+  private record Look(
+      String sc, String blue, String red, String topSc, String blueTop, String redTop, boolean barOnBody) {}
+
   Stage(Arena arena, ArtLibrary library) {
+    this(arena, library, new TowerSkins.Side[] {TowerSkins.Side.NONE, TowerSkins.Side.NONE});
+  }
+
+  /**
+   * A stage whose towers are drawn in each side's tower skin set ({@link TowerSkins}).
+   *
+   * @param sides each side's outcome, by side
+   */
+  Stage(Arena arena, ArtLibrary library, TowerSkins.Side[] sides) {
     this.arena = arena;
     this.library = library;
+    skins = new Arena.SkinSet[] {sides[0].set(), sides[1].set()};
+  }
+
+  /**
+   * A tower's art, by the client's building setup (docs/provenance/hud.md, hud-021 and hud-028): when
+   * its side's set answers its row, the body is the set's file and names. For a row with
+   * IsSummonerTower and no IsSummoner (the princess towers) the set's names are also its bar's clip,
+   * and its top the set's; for any other (the King) they replace only the body. A set the bake
+   * could not show the shown export of leaves the row's own art (the bake's gaps).
+   */
+  private Look look(EntityFrame entity, Arena.Tower row, int view) {
+    Arena.SkinSet set = entity.side() == 0 || entity.side() == 1 ? skins[entity.side()] : null;
+    Arena.SkinNames names = set == null ? null : set.names(row.skinType());
+    boolean blue = entity.side() == view;
+    if (names == null || (blue ? names.blue() : names.red()) == null) {
+      return new Look(row.sc(), row.blue(), row.red(), row.sc(), row.blueTop(), row.redTop(), false);
+    }
+    if (row.skinBar()) {
+      return new Look(set.sc(), names.blue(), names.red(), set.sc(), names.blueTop(), names.redTop(), true);
+    }
+    return new Look(set.sc(), names.blue(), names.red(), row.sc(), row.blueTop(), row.redTop(), false);
   }
 
   String location() {
@@ -319,13 +361,14 @@ final class Stage {
     Arena.Tower row = row(entity);
     boolean blue = entity.side() == view;
     List<Scene.Sprite> sprites = new ArrayList<>();
-    String export = blue ? row.blue() : row.red();
+    Look look = look(entity, row, view);
+    String export = blue ? look.blue() : look.red();
     sprites.add(
         entity.king()
             ? new Scene.Sprite(
-                entity.id(), entity.side(), entity.name(), row.sc(), export, kingFrame(entity, row, tick), false, x, y,
+                entity.id(), entity.side(), entity.name(), look.sc(), export, kingFrame(entity, look, tick), false, x, y,
                 0, SCALE, 0, kingTimeMs(entity, tick), 1f, true)
-            : still(entity.id(), entity.side(), entity.name(), row.sc(), export, x, y, tick));
+            : still(entity.id(), entity.side(), entity.name(), look.sc(), export, x, y, tick));
     if (row.troop() != null) {
       Scene.Sprite troop = troopSprite(entity, row, tick, x, y, blue);
       sprites.add(troop);
@@ -338,9 +381,9 @@ final class Stage {
                 troop.lift(), SCALE, 0, troop.timeMs(), 1f, false));
       }
     }
-    String top = blue ? row.blueTop() : row.redTop();
+    String top = blue ? look.blueTop() : look.redTop();
     if (top != null) {
-      sprites.add(still(entity.id(), entity.side(), entity.name(), row.sc(), top, x, y, tick));
+      sprites.add(still(entity.id(), entity.side(), entity.name(), look.topSc(), top, x, y, tick));
     }
     return sprites;
   }
@@ -375,9 +418,9 @@ final class Stage {
    * The King tower's frame: {@code idle} asleep, then {@code start} to {@code stop} at the clip's
    * own rate from the tick the battle's condition first held, then {@code stop}.
    */
-  private int kingFrame(EntityFrame entity, Arena.Tower row, int tick) {
+  private int kingFrame(EntityFrame entity, Look look, int tick) {
     Integer woken = wokenAtTick.get(entity.id());
-    ScArt.Clip clip = library.art(row.sc()).export(entity.side() == bottomSide ? row.blue() : row.red());
+    ScArt.Clip clip = library.art(look.sc()).export(entity.side() == bottomSide ? look.blue() : look.red());
     int idle = Math.max(clip.label("idle"), 0);
     if (woken == null) {
       return idle;
@@ -396,18 +439,23 @@ final class Stage {
     return woken == null ? 0 : (tick - woken) * ClipClock.TICK_MS;
   }
 
-  /** How a King tower is posed at this tick, or null for a tower with no ruler. */
+  /**
+   * How a King tower is posed at this tick, or null for a tower with no ruler. A body with no
+   * {@code turret} child has only its ruler posed.
+   */
   KingPose pose(EntityFrame entity, int view) {
     Arena.Tower row = row(entity);
     if (row.ruler() == null) {
       return null;
     }
     boolean blue = entity.side() == view;
-    ScArt art = library.art(row.sc());
-    ScArt.Clip clip = art.export(blue ? row.blue() : row.red());
+    Look look = look(entity, row, view);
+    ScArt art = library.art(look.sc());
+    ScArt.Clip clip = art.export(blue ? look.blue() : look.red());
     int slot = clip.named("turret");
     if (slot < 0) {
-      return null;
+      // A body with no turret child, as many a skin set's King: the ruler still takes its place.
+      return new KingPose(0, false, 0, 0, row.ruler().sc(), blue ? row.ruler().blue() : row.ruler().red());
     }
     int frames = art.clips.get(clip.children()[slot]).frameCount();
     int[] aim = aims.get(entity.id());
@@ -439,14 +487,23 @@ final class Stage {
    * BlueExportName for the viewer's side, RedExportName for the other), rounded up, as the client
    * reads it when it makes the bar (docs/findings/hud.md, tower bars). The client fills that clip
    * only for a building whose row has an AttachedCharacter; for one with none, such as KingTower,
-   * it reads no clip and the anchor is the tower's place, 0. 0 too for art with no bounds.
+   * it reads no clip and the anchor is the tower's place, 0. 0 too for art with no bounds. When the
+   * tower's side asks a tower skin set that answers a princess tower's row, the clip is the set's
+   * body clip for that side, in the set's file (hud-021, hud-028); a set never moves the King's.
    */
   float barAnchor(EntityFrame entity, int view) {
     Arena.Tower row = row(entity);
-    if (row == null || row.troop() == null) {
+    if (row == null) {
       return 0;
     }
-    float top = library.art(row.sc()).top(entity.side() == view ? row.blue() : row.red());
+    Look look = look(entity, row, view);
+    if (row.troop() == null && !look.barOnBody()) {
+      return 0;
+    }
+    String sc = look.barOnBody() ? look.sc() : row.sc();
+    String blue = look.barOnBody() ? look.blue() : row.blue();
+    String red = look.barOnBody() ? look.red() : row.red();
+    float top = library.art(sc).top(entity.side() == view ? blue : red);
     return Float.isNaN(top) ? 0 : (float) Math.ceil(top);
   }
 }

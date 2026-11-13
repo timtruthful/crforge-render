@@ -71,6 +71,9 @@ MOMENTS = (
 # A row whose kamikaze attack ends it: its death told with cause KAMIKAZE sounds its
 # `KamikazeEffect`, if any, and no death effect (docs/provenance/audio.md, audio-024).
 KAMIKAZE = "Kamikaze"
+# A row whose run shows while it pathfinds in game: client 16.402.20 takes the run's slot in logic
+# state 7 only for it, else idle, so its footsteps follow (docs/findings/state-clips.md).
+PATHFIND_VISIBLE = "IngamePathfindVisible"
 # `DestroyAtLimitEffect` fires only on a row with `DestroyAtLimit`, as it leaves at its spawn limit
 # (audio-025); a row without the flag keeps no such moment.
 LIMIT = ("DestroyAtLimitEffect", "DestroyAtLimit")
@@ -95,13 +98,41 @@ DEATH_OVERRIDE = "DeathEffectOverride"
 BUFF_LOGIC = ("HitEffect", "RemoveEffect")
 BUFF_HIT_NUMBERS = ("HitFrequency", "DamagePerSecond", "CrownTowerDamagePerHit", "HitTickFromSource")
 # A row file's overlays: an `EXT` row names its `Base` as `<kind>.<row>`, and its columns replace
-# that row's. Only overlays of buff rows are read (audio-028); the others are a gap.
+# that row's. Each is read as a row of its own name in that kind (audio-028 for buffs, audio-029 for
+# the rest), so the evolved and hero forms the battle tells by their own names sound.
 EXT_KIND = "EXT"
 # A projectile row's one moment, as it leaves: its `DeathEffect` when it has one and sets
 # `ProjectileRange` (a flying body), else its `HitEffect` (docs/provenance/audio.md, audio-012).
 PROJECTILE_KIND = "PROJECTILE"
+# The kinds an `EXT` row can be read as: the ones the bake walks.
+OVERLAY_KINDS = ROW_KINDS + (PROJECTILE_KIND, AREA_KIND, BUFF_KIND)
 IMPACT = "ProjectileImpact"
+# A row drawn as a 3D form: its `PrefabAsset`. Which clip times its wind-up and footsteps in the
+# client was not read, so it gets no 2D clip timing and those two moments are a gap (audio-029).
+PREFAB = "PrefabAsset"
+CLIP_MOMENTS = ("AttackStartEffect", "MoveEffect")
 ROW_NUMBERS = ("HitSpeed", "LoadTime", "DeployTime")
+# A card play's two sounds (docs/provenance/audio.md, audio-030): as the 16.402.20 battle runs a play,
+# the battle graphics' play handler plays the played spell row's `CastSound`, an FMOD event named by
+# its path, and the logic then spawns the row's `Effect` at the placed point. Baked as
+# `SPELL.<column>` under the spell row's name, and a `play` line names the row each card's form
+# resolves to.
+SPELL_KIND = "SPELL"
+SPELL_CAST = "CastSound"
+SPELL_EFFECT = "Effect"
+# The card tables, in the package's `csv_logic/`, and the TOML row kind that overrides each one's rows.
+SPELL_TABLES = (
+    ("spells_characters", "SPELL_CHARACTER"),
+    ("spells_buildings", "SPELL_BUILDING"),
+    ("spells_other", "SPELL_OTHER"),
+    ("spells_evolved", "SPELL_EVOLVED"),
+    ("spells_hero_form", "SPELL_HERO"),
+)
+# The tables a card in the hand comes from; the evolved and hero tables hold its forms.
+HAND_TABLES = ("spells_characters", "spells_buildings", "spells_other")
+SPELL_COLUMNS = (SPELL_CAST, SPELL_EFFECT, "Mirror", "CardForm")
+BARE_HEADER = re.compile(r'^\s*\["?([^\]."]+)"?\]\s*$')
+EVOLVED_SPELLS = re.compile(r"^\s*EvolvedSpells\s*=\s*\[([^\]]*)\]\s*$")
 # The tables the bake reads, inside the package's asset folder.
 TABLES = (
     "legacy_vfx/effects.json",
@@ -470,37 +501,66 @@ def row_value(rows, kind, name, column, depth=0):
         return row[column]
     base = row.get("Base")
     if isinstance(base, str):
+        if "." in base:
+            # An overlay's parent, as `<kind>.<row>`: it may sit in another kind.
+            kind, base = base.split(".", 1)
         return row_value(rows, kind, base, column, depth + 1)
     return None
 
 
-def buff_overlays(rows):
-    """Each `EXT` row over a buff row, read as a buff of its own name whose `Base` is that row.
+def overlays(rows):
+    """Each `EXT` row, read as a row of its own name over the row its `Base` names.
 
-    A `Base` of `EXT.<row>` is followed to the overlay it names; one that ends at a buff row is a
-    buff too. The names are the ones the battle tells (the Vines snares' sizes).
+    Its kind is the one its `Base` names, through any `EXT.<row>` links, as the fork's decoded tables
+    place it: `CHARACTER.Cannon` makes a character row, though Cannon is a building. Its parent is
+    that kind's row of that name, else the overlay of that name, else a unit row of that name in the
+    other unit kind. Returns the overlays over a kind the bake walks whose parent is in no row file
+    read: they stay unread.
     """
-    def target(name, depth=0):
-        base = rows.get((EXT_KIND, name), {}).get("Base")
-        if not isinstance(base, str) or "." not in base or depth > 8:
-            return None
-        kind, parent = base.split(".", 1)
-        if kind == BUFF_KIND:
-            return parent
-        if kind == EXT_KIND and target(parent, depth + 1) is not None:
-            return parent
-        return None
+    ext = {name: row for (kind, name), row in rows.items() if kind == EXT_KIND}
+    placed = {}
 
-    for (kind, name) in sorted(rows):
-        if kind != EXT_KIND:
+    def place(name, depth=0):
+        """(kind, parent as `<kind>.<row>`), or None."""
+        if name in placed:
+            return placed[name]
+        placed[name] = None
+        base = ext[name].get("Base")
+        result = None
+        if isinstance(base, str) and "." in base and depth <= 8:
+            kind, parent = base.split(".", 1)
+            if kind == EXT_KIND:
+                above = place(parent, depth + 1) if parent in ext else None
+                if above is not None:
+                    result = (above[0], above[0] + "." + parent)
+            elif kind in OVERLAY_KINDS:
+                if (kind, parent) in rows:
+                    result = (kind, kind + "." + parent)
+                elif parent in ext:
+                    above = place(parent, depth + 1)
+                    if above is not None:
+                        result = (kind, above[0] + "." + parent)
+                elif kind in ROW_KINDS:
+                    other = next((k for k in ROW_KINDS if (k, parent) in rows), None)
+                    if other is not None:
+                        result = (kind, other + "." + parent)
+        placed[name] = result
+        return result
+
+    unread = []
+    for name in sorted(ext):
+        found = place(name)
+        if found is None:
+            base = ext[name].get("Base")
+            if isinstance(base, str) and base.split(".", 1)[0] in OVERLAY_KINDS + (EXT_KIND,):
+                unread.append((name, base))
             continue
-        parent = target(name)
-        if parent is None:
-            continue
-        row = dict(rows.get((BUFF_KIND, name), {}))
-        row.update(rows[(kind, name)])
+        kind, parent = found
+        row = dict(rows.get((kind, name), {}))
+        row.update(ext[name])
         row["Base"] = parent
-        rows[(BUFF_KIND, name)] = row
+        rows[(kind, name)] = row
+    return unread
 
 
 def read_globals(text):
@@ -783,10 +843,14 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
     for name in sorted(apk.namelist()):
         if name.startswith("assets/csv_logic/") and name.endswith(".toml"):
             read_rows(unpack(apk.read(name)).decode("utf-8"), rows)
-    buff_overlays(rows)
+    unread = overlays(rows)
+
+    spells = read_spells(apk, read_asset)
 
     sounds = Sounds(read_asset)
     keys, moments, row_lines, gaps = walk_rows(rows, effects, read_asset)
+    gaps.extend(("row", name, "an EXT row whose Base %s is in no row file read" % base) for name, base in unread)
+    moments.extend(walk_plays(spells, effects, keys, gaps))
     global_lines = walk_globals(globals_table, music, sound_rows, keys)
 
     plans = OrderedDict()
@@ -833,7 +897,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
                 )
     shutil.rmtree(bank_dir, ignore_errors=True)
 
-    moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t", "hit\t")) or m.split("\t")[5] in plans]
+    moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t", "pathfindvisible\t", "hit\t", "play\t")) or m.split("\t")[5] in plans]
     for m in moments:
         fields = m.split("\t")
         if fields[0] == "moment" and fields[5] not in plans:
@@ -923,11 +987,17 @@ def walk_rows(rows, effects, read_asset):
         if kind not in ROW_KINDS:
             continue
         found = []
+        prefab = row_value(rows, kind, name, PREFAB)
+        three_d = isinstance(prefab, str) and bool(prefab)
         for column in MOMENTS:
             effect = row_value(rows, kind, name, column)
             if not isinstance(effect, str) or not effect:
                 continue
             if column == LIMIT[0] and not row_value(rows, kind, name, LIMIT[1]):
+                continue
+            if three_d and column in CLIP_MOMENTS:
+                if effect in effects and has_sound(effects, effect):
+                    gaps.append(("moment", name + " " + column, "a 3D form: which clip times it is not read"))
                 continue
             found.extend(moment_effects(effects, name, column, effect, gaps))
         continuous = row_value(rows, kind, name, CONTINUOUS)
@@ -940,7 +1010,9 @@ def walk_rows(rows, effects, read_asset):
         if not found and not held:
             continue
         hit, load, deploy = (row_value(rows, kind, name, c) for c in ROW_NUMBERS)
-        attack, run = clips_of(rows, kind, name, read_asset, clip_files, gaps)
+        attack, run = "-", "-"
+        if not three_d:
+            attack, run = clips_of(rows, kind, name, read_asset, clip_files, gaps)
         projectile = row_value(rows, kind, name, "Projectile")
         row_lines.append(
             "row\t%s\t%s\t%d\t%d\t%d\t%s\t%s\t%d\t%s"
@@ -956,6 +1028,9 @@ def walk_rows(rows, effects, read_asset):
                 projectile if isinstance(projectile, str) and projectile else "-",
             )
         )
+        if row_value(rows, kind, name, PATHFIND_VISIBLE):
+            # The run, and so its footsteps, shows in INGAME_PATHFIND only for such a row.
+            moments.append("pathfindvisible\t%s" % name)
         add_moments(effects, name, found, keys, moments, gaps)
         add_moments(effects, name, held, keys, moments, gaps, lasting=True)
     return keys, moments, row_lines, gaps
@@ -1069,6 +1144,117 @@ def clips_of(rows, kind, name, read_asset, clip_files, gaps):
     return attack, run
 
 
+def read_spells(apk, read_asset):
+    """The card tables' rows: `{name: (table, {column: value})}`, as crforge's decoded tables merge them.
+
+    Each `csv_logic/spells_*.csv` row is read first; then a TOML row of the table's kind, or one
+    under a bare `[name]` header in the table's own `csv_logic/spells_*.toml`, replaces the columns
+    it sets, its `EvolvedSpells` list among them (`Mirror_EV1` takes its TOML `Effect` and
+    `CastSound`, `Knight` its hero form, `Mirror` its evolution). A boolean is 1 or 0,
+    `EvolvedSpells` a list.
+    """
+    spells = OrderedDict()
+    kinds = {}
+    for table, kind in SPELL_TABLES:
+        kinds[kind] = table
+        header, *body = list(csv.reader(io.StringIO(unpack(read_asset("csv_logic/%s.csv" % table)).decode("utf-8"))))
+        for cells in body[1:]:
+            row = dict(zip(header, cells))
+            name = row.get("Name")
+            if not name or name in spells:
+                continue
+            columns = {c: row.get(c, "") for c in SPELL_COLUMNS}
+            columns["Mirror"] = 1 if columns["Mirror"].upper() == "TRUE" else 0
+            evolved = row.get("EvolvedSpells", "")
+            columns["EvolvedSpells"] = [e.strip() for e in evolved.split(",") if e.strip()]
+            spells[name] = (table, columns)
+    for name in sorted(apk.namelist()):
+        if not (name.startswith("assets/csv_logic/") and name.endswith(".toml")):
+            continue
+        own = os.path.basename(name)[: -len(".toml")]
+        own = own if own in kinds.values() else None
+        current = None
+        for line in unpack(apk.read(name)).decode("utf-8").splitlines():
+            if line.lstrip().startswith("["):
+                current = None
+                match = ROW_HEADER.match(line)
+                if match and match.group(1) in kinds:
+                    table, row = kinds[match.group(1)], match.group(2)
+                elif own and BARE_HEADER.match(line):
+                    table, row = own, BARE_HEADER.match(line).group(1)
+                else:
+                    continue
+                blank = {c: "" for c in SPELL_COLUMNS}
+                blank.update({"Mirror": 0, "EvolvedSpells": []})
+                current = spells.setdefault(row, (table, blank))[1]
+                continue
+            if current is None:
+                continue
+            match = EVOLVED_SPELLS.match(line)
+            if match:
+                current["EvolvedSpells"] = re.findall(r'"([^"]*)"', match.group(1))
+                continue
+            match = SCALAR.match(line)
+            if match and match.group(1) in SPELL_COLUMNS:
+                value = match.group(3) if match.group(3) is not None else match.group(2)
+                if value in ("true", "false"):
+                    value = 1 if value == "true" else 0
+                current[match.group(1)] = value
+    return spells
+
+
+def play_row(spells, card, form):
+    """The spell row a card's play puts down in a form, as 16.402.20 resolves it, or None.
+
+    The resolver [`FUN_00f7dbd8`, the spell row's virtual `+0x1f0`] takes the card's own row for
+    the basic form, and for another form the first of its `EvolvedSpells` of that form, or the card's
+    row when none is. A hero row names `CardForm = HeroForm`; an evolution row names none.
+    """
+    if card not in spells:
+        return None
+    if form == "BASIC":
+        return card
+    for name in spells[card][1]["EvolvedSpells"]:
+        if name in spells and (spells[name][1]["CardForm"] == "HeroForm") == (form == "HERO"):
+            return name
+    return card
+
+
+def walk_plays(spells, effects, keys, gaps):
+    """`play` lines naming the spell row each hand card's form puts down, and those rows' moments.
+
+    A Mirror's play is left silent with a gap: the API tells the Mirror, not the card it repeats,
+    and the client's resolver plays the repeated card's row (docs/parity/audio.md, audio-spell-cast).
+    """
+    moments = []
+    played = set()
+    for card, (table, columns) in spells.items():
+        if table not in HAND_TABLES:
+            continue
+        for form in ("BASIC", "EVOLVED", "HERO"):
+            name = play_row(spells, card, form)
+            if form != "BASIC" and name == card:
+                continue
+            if columns["Mirror"] or spells[name][1]["Mirror"]:
+                gaps.append(("play", "%s %s" % (card, form), "a Mirror repeats a card the API does not tell"))
+                continue
+            moments.append("play\t%s\t%s\t%s" % (card, form, name))
+            played.add(name)
+    for name in sorted(played):
+        columns = spells[name][1]
+        cast = columns[SPELL_CAST]
+        if cast:
+            key = event_key(cast)
+            keys.add(key)
+            for side in (0, 1):
+                moments.append("moment\t%s\t%s.%s\t%d\t0\t%s\t0" % (name, SPELL_KIND, SPELL_CAST, side, key))
+        effect = columns[SPELL_EFFECT]
+        if effect:
+            found = moment_effects(effects, name, SPELL_KIND + "." + SPELL_EFFECT, effect, gaps)
+            add_moments(effects, name, found, keys, moments, gaps)
+    return moments
+
+
 def walk_globals(globals_table, music, sound_rows, keys):
     """The match clock's sounds and music. Times and paths pair from the end, as W-06 read them."""
     lines = []
@@ -1087,6 +1273,12 @@ def walk_globals(globals_table, music, sound_rows, keys):
         "star:enemy": sound_rows["sound_get_star_enemy"],
         "extra_time": sound_rows["sound_extra_time_jingle"],
         "end_horn": sound_rows["Gameend Horn"],
+        # The deploy timer's tick and ding, which its 16.402.20 update plays from the client's sound
+        # registry, the player's or the enemy's by the handler that made it (docs/findings/deploy.md).
+        "deploy_timer_tick:player": sound_rows["deploy timer tick"],
+        "deploy_timer_tick:enemy": sound_rows["enemy deploy timer tick"],
+        "deploy_timer_ding:player": sound_rows["deploy timer ding"],
+        "deploy_timer_ding:enemy": sound_rows["enemy deploy timer ding"],
         "music:extra_time": music["Sudden_death"],
     }
     for name in sorted(named):

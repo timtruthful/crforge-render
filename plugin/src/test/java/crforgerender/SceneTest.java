@@ -263,6 +263,54 @@ class SceneTest {
   }
 
   @Test
+  @DisplayName("each state asks for the clip the client's state branch takes (docs/findings/state-clips.md)")
+  void statesTakeTheClientsSlots() {
+    Map<EntityState, String> wanted =
+        Map.ofEntries(
+            Map.entry(EntityState.STANDING, "idle1"),
+            Map.entry(EntityState.MOVING, "run1"),
+            Map.entry(EntityState.ATTACKING, "attack1"),
+            Map.entry(EntityState.DASHING, "dash1"),
+            Map.entry(EntityState.JUMPING, "jump1"),
+            // Slot 1 where the renderer drew the run before #135.
+            Map.entry(EntityState.SPAWN_PATHFIND, "idle1"),
+            Map.entry(EntityState.INGAME_PATHFIND, "idle1"),
+            Map.entry(EntityState.CLONE_SETUP, "idle1"),
+            Map.entry(EntityState.ROUTE_FOLLOWING_ALTERNATE, "idle1"),
+            // Slot 5, as deploying, and slot 17, the ability's idle.
+            Map.entry(EntityState.MORPHING, "deploy1"),
+            Map.entry(EntityState.CASTING, "ability1"),
+            Map.entry(EntityState.ABILITY_FOLLOW_UP, "idle_ability1"));
+    wanted.forEach(
+        (state, token) ->
+            assertThat(Scene.Units.action(unit(7, 0, 0, 0, state), false)).as(state.name()).isEqualTo(token));
+  }
+
+  @Test
+  @DisplayName("in-game pathfinding runs only for a row with IngamePathfindVisible")
+  void ingamePathfindRunsOnlyWhereVisible() {
+    EntityFrame pathfinding = unit(7, 0, 0, 0, EntityState.INGAME_PATHFIND);
+    assertThat(Scene.Units.action(pathfinding, true)).isEqualTo("run1");
+    assertThat(Scene.Units.action(pathfinding, false)).isEqualTo("idle1");
+    String visible = ROSTER.replace("\"deployTimeMs\":1000,", "\"deployTimeMs\":1000,\"ingamePathfindVisible\":true,");
+    for (String roster : List.of(ROSTER, visible)) {
+      Scene.Units units = new Scene.Units(Roster.parse(roster), LIBRARY);
+      TickFrame frame = tick(0, pathfinding);
+      units.tick(frame, 0);
+      assertThat(first(null, frame, 1f, units).clip()).isEqualTo(roster == ROSTER ? "u_idle1_1" : "u_run1_1");
+    }
+  }
+
+  @Test
+  @DisplayName("spawn pathfinding shows idle, not the run (the client's slot 1)")
+  void spawnPathfindIdles() {
+    Scene.Units units = units();
+    TickFrame frame = tick(0, unit(7, 0, 0, 0, EntityState.SPAWN_PATHFIND));
+    units.tick(frame, 0);
+    assertThat(first(null, frame, 1f, units).clip()).isEqualTo("u_idle1_1");
+  }
+
+  @Test
   @DisplayName("a row with no clip for the state and no idle has no art: a stand-in, not another clip")
   void noIdleIsAStandIn() {
     String roster =
@@ -925,13 +973,15 @@ class SceneTest {
   @Test
   @DisplayName("a footstep fires as the run clip passes a label, and not as its clock restarts between two run states")
   void footstepsSkipARestart() {
-    // Six ticks moving, then pathfinding: the same clip, its clock restarted on tick 6 at a frame
-    // other than the one before, which is no label passed.
+    // Six ticks moving, then pathfinding, which a row with IngamePathfindVisible runs through: the
+    // same clip, its clock restarted on tick 6 at a frame other than the one before, which is no
+    // label passed.
+    String roster = ROSTER.replace("\"deployTimeMs\":1000,", "\"deployTimeMs\":1000,\"ingamePathfindVisible\":true,");
     List<EntityFrame> told = new ArrayList<>();
     for (int at = 0; at <= 9; at++) {
       told.add(unit(7, 0, 0, 0, at < 6 ? EntityState.MOVING : EntityState.INGAME_PATHFIND));
     }
-    assertThat(footstepTicks(ROSTER, told)).containsExactly(1, 2, 3, 4, 5, 7, 8, 9);
+    assertThat(footstepTicks(roster, told)).containsExactly(1, 2, 3, 4, 5, 7, 8, 9);
   }
 
   @Test
@@ -1199,5 +1249,22 @@ class SceneTest {
   void a_look_s_colour_is_the_clip_s_parent_colour_with_the_sprite_s_alpha() {
     Look cold = new Look(255, 200, 255, 250, 0, 50, 160, 1, 0, 0, 1, 0, 0);
     assertThat(SceneRenderer.lookColor(cold, 0.5f)).containsExactly(255, 200, 255, 125, 0, 50, 160);
+  }
+
+  @Test
+  @DisplayName("a deploy ghost's unit stands in its side's idle art at its creation point, at the ghost's alpha")
+  void ghost() {
+    Scene.Units units = units();
+    Scene.Sprite blue = units.ghost("Archer", 0, 4500, 6500, 3, 0.75f);
+    assertThat(blue.clip()).isEqualTo("u_idle1_1");
+    assertThat(blue.x()).isEqualTo(4500);
+    assertThat(blue.y()).isEqualTo(6500);
+    assertThat(blue.alpha()).isEqualTo(0.75f);
+    assertThat(blue.id()).isEqualTo(Scene.Units.GHOST_ID);
+    assertThat(units.ghost("Archer", 1, 4500, 25500, 3, 1f).clip()).isEqualTo("u_enemy_idle1_1");
+    // A building's own clip; no ghost for a row with no 2D art of its own, or none at all.
+    assertThat(units.ghost("Hut", 0, 9000, 6000, 3, 1f).clip()).isEqualTo("b");
+    assertThat(units.ghost("Frost", 0, 9000, 6000, 3, 1f)).isNull();
+    assertThat(units.ghost("Nobody", 0, 9000, 6000, 3, 1f)).isNull();
   }
 }

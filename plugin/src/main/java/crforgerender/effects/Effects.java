@@ -53,6 +53,14 @@ public final class Effects {
   /** The units whose clone look plays. */
   private final Set<Integer> cloned = new HashSet<>();
 
+  /** The marks the plays of the tick about to be taken hand their units, by unit id (deployLook). */
+  private final Map<Integer, Integer> marks = new HashMap<>();
+
+  /** A drop held until its unit's deploy time run reaches its mark: from the tick it began deploying. */
+  private record HeldDrop(int startTick, int markMs, String filter) {}
+
+  private final Map<Integer, HeldDrop> heldDrops = new TreeMap<>();
+
   /** A beam lasting from an attacker to its victim, by attacker id: the inferno's. */
   private final Map<Integer, Beam> beams = new TreeMap<>();
 
@@ -165,6 +173,7 @@ public final class Effects {
       cloneLook(entity);
       deployLook(entity, known.get(entity.id()));
     }
+    releaseDrops(now);
     for (EntityFrame entity : frame.entities()) {
       EntityFrame before = known.get(entity.id());
       if (before == null) {
@@ -222,7 +231,8 @@ public final class Effects {
     switch (entity.kind()) {
       case PROJECTILE -> launched(entity, now);
       case TROOP, BUILDING -> {
-        if (!first) {
+        // A unit whose drop is held fires its SpawnEffect with the drop, as the client's does.
+        if (!first && !heldDrops.containsKey(entity.id())) {
           fire("SpawnEffect", entity);
         }
       }
@@ -565,9 +575,10 @@ public final class Effects {
    * The drop in (16.402.20's character graphics; docs/findings/deploy.md): on the tick a unit is first
    * told deploying, its row's deploy clip plays from its start in the hit's slot, its matrix alone. A
    * unit with directional clips drops in only if its row has UseAnimator, and the client then starts the
-   * clip once the deploy time passes a mark its play hands over, taken here as 0 (docs/parity/README.md,
-   * deploy). At a battle's first tick told nothing has just started, so a unit already deploying shows
-   * none.
+   * clip, and its SpawnEffect, once the deploy time run reaches a mark its play hands over ({@link
+   * #marks}). A unit that waited its turn has a mark of 0: the client's state routine hands it 0 as it
+   * leaves waiting. At a battle's first tick told nothing has just started, so a unit already deploying
+   * shows none.
    */
   private void deployLook(EntityFrame entity, EntityFrame last) {
     if (first
@@ -576,9 +587,44 @@ public final class Effects {
       return;
     }
     Row row = entityRow(entity);
-    if (row != null && row.deployFilter() != null && (row.useAnimator() || !clips.directional(entity))) {
-      looks.deploy(entity.id(), table.ownFilter(row.deployFilter()));
+    boolean directional = clips.directional(entity);
+    if (row != null && row.deployFilter() != null && (row.useAnimator() || !directional)) {
+      int mark = directional && last == null ? marks.getOrDefault(entity.id(), 0) : 0;
+      if (mark > 0) {
+        heldDrops.put(entity.id(), new HeldDrop(tick, mark, row.deployFilter()));
+      } else {
+        looks.deploy(entity.id(), table.ownFilter(row.deployFilter()));
+      }
     }
+  }
+
+  /**
+   * The held drops whose unit's deploy time run, on the tick clock since it began deploying, has
+   * reached its mark: the drop clip starts and SpawnEffect fires. A unit gone or out of deploying first
+   * drops its hold.
+   */
+  private void releaseDrops(Map<Integer, EntityFrame> now) {
+    for (Iterator<Map.Entry<Integer, HeldDrop>> each = heldDrops.entrySet().iterator(); each.hasNext(); ) {
+      Map.Entry<Integer, HeldDrop> held = each.next();
+      EntityFrame entity = now.get(held.getKey());
+      if (entity == null || entity.state() != EntityState.DEPLOYING) {
+        each.remove();
+      } else if ((tick - held.getValue().startTick()) * TICK_MS >= held.getValue().markMs()) {
+        looks.deploy(entity.id(), table.ownFilter(held.getValue().filter()));
+        fire("SpawnEffect", entity);
+        each.remove();
+      }
+    }
+  }
+
+  /**
+   * The marks the plays of the next tick taken hand their units, by unit id, in milliseconds of deploy
+   * time run (16.402.20's card play construction; docs/findings/deploy.md): a unit with none, or 0,
+   * drops as it begins deploying.
+   */
+  public void marks(Map<Integer, Integer> unitMarks) {
+    marks.clear();
+    marks.putAll(unitMarks);
   }
 
   /**

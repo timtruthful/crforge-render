@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The HUD bake's font rule, its bar offsets and its replay framing. Usage: python -I tools/bake/test_bake_hud.py (with requirements.txt installed)."""
+"""The HUD bake's font rule, its bar offsets, its replay framing and its cards' deploy columns. Usage: python -I tools/bake/test_bake_hud.py (with requirements.txt installed)."""
 import os
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from bake_hud import HudFile, Refused, deploy_timer, replay_framing, unit_bar
+from bake_hud import HudFile, Refused, deploy_overlay, deploy_timer, replay_framing, unit_bar
 
 
 def hud_file(fields):
@@ -93,7 +93,8 @@ class DeployTimerTest(unittest.TestCase):
     HEADER = ["Name", "SummonCharacter", "SummonNumber", "SummonCharacterSecond", "SummonCharacterSecondCount"]
     ROWS = {
         "Knight": {"DeployTime": 1000},
-        "Barbarian": {"DeployTime": 1000},
+        "Archer": {"DeployTime": 1000, "DeployDelay": 400},
+        "Barbarian": {"DeployTime": 1000, "DeployDelay": 400},
         "Miner": {"DeployTime": 1000, "SpawnPathfindSpeed": 650},
         "Spear": {"DeployTime": 1200},
     }
@@ -118,8 +119,54 @@ class DeployTimerTest(unittest.TestCase):
             self.timer(["Spears", "", "", "Spear", "3"]), {"player": {"row": "Spear", "ms": 1200}, "units": 3}
         )
 
+    def test_a_card_of_one_character_with_a_deploy_delay_hands_its_units_a_mark(self):
+        self.assertEqual(self.timer(["Archers", "Archer", "2", "", ""])["mark"], {"delayMs": 400, "ms": 1000})
+
+    def test_a_card_with_a_second_character_or_no_deploy_delay_has_no_mark(self):
+        self.assertNotIn("mark", self.timer(["Barbarians", "Barbarian", "5", "Spear", "2"]))
+        self.assertNotIn("mark", self.timer(["Knight", "Knight", "", "", ""]))
+
     def test_a_spell_summons_nothing(self):
         self.assertIsNone(self.timer(["Zap", "", "", "", ""]))
+
+
+class DeployOverlayTest(unittest.TestCase):
+    HEADER = [
+        "Name",
+        "SummonCharacter",
+        "SummonCharacterSecond",
+        "SummonCharacterSecondCount",
+        "Radius",
+        "Projectile",
+        "SpellAsDeploy",
+        "CanDeployOnEnemySide",
+        "OnlyOwnTroops",
+        "FullLaneDeploy",
+    ]
+
+    def test_a_troop_summons(self):
+        self.assertEqual(deploy_overlay(self.HEADER, ["Knight", "Knight", "", "", "", "", "", "", "", ""]), {"summons": True})
+
+    def test_a_second_row_summons_only_with_a_count(self):
+        self.assertEqual(deploy_overlay(self.HEADER, ["X", "", "Spear", "3", "", "", "", "", "", ""]), {"summons": True})
+        self.assertEqual(deploy_overlay(self.HEADER, ["X", "", "Spear", "", "", "", "", "", "", ""]), {})
+
+    def test_only_what_is_set_is_kept(self):
+        self.assertEqual(
+            deploy_overlay(self.HEADER, ["Log", "", "", "", "0", "LogProjectile", "TRUE", "TRUE", "", ""]),
+            {"projectile": True, "spellAsDeploy": True, "enemySide": True},
+        )
+        self.assertEqual(
+            deploy_overlay(self.HEADER, ["Rage", "RageBottle", "", "", "3000", "", "", "TRUE", "", ""]),
+            {"summons": True, "radius": True, "enemySide": True},
+        )
+        self.assertEqual(
+            deploy_overlay(self.HEADER, ["RoyalRecruits", "RoyalRecruit", "", "", "", "", "", "", "", "TRUE"]),
+            {"summons": True, "fullLane": True},
+        )
+
+    def test_a_table_without_a_column_reads_it_as_unset(self):
+        self.assertEqual(deploy_overlay(["Name", "OnlyOwnTroops"], ["Heal", "TRUE"]), {"ownTroops": True})
 
 
 if __name__ == "__main__":

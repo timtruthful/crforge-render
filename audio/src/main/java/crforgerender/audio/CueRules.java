@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import org.crforge.presentation.AttackFrame;
+import org.crforge.presentation.CardPlayFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
@@ -134,6 +135,15 @@ public final class CueRules {
 
   /** The cues of one tick, in an order that depends only on the tick. */
   public List<Cue> tick(TickFrame frame) {
+    return tick(frame, List.of());
+  }
+
+  /**
+   * As {@link #tick(TickFrame)}, with the interface's sounds the picture worked out for the tick,
+   * each a global of the manifest, cued after the match's own in the order given; a name the
+   * manifest has no global for sounds nothing.
+   */
+  public List<Cue> tick(TickFrame frame, List<UiSound> interfaceSounds) {
     List<Cue> cues = new ArrayList<>();
     List<Due> due = pending.remove(frame.tick());
     while (!pending.isEmpty() && pending.firstKey() < frame.tick()) {
@@ -151,6 +161,10 @@ public final class CueRules {
       }
     }
     match(frame, cues);
+    plays(frame, cues);
+    for (UiSound sound : interfaceSounds) {
+      global(frame.tick(), sound.name(), sound.side(), Cue.Kind.SOUND, cues);
+    }
     Set<Integer> dying = new HashSet<>();
     for (DeathFrame death : frame.deaths()) {
       dying.add(death.id());
@@ -191,6 +205,24 @@ public final class CueRules {
     tracks.putAll(alive);
     told = true;
     return cues;
+  }
+
+  /**
+   * Each card play the API tells, in its order: the played spell row's `CastSound`, then its
+   * `Effect`, on the play's tick (audio-030). In 16.402.20 the logic's play routine calls the battle
+   * graphics' play handler, which plays the row's `CastSound`, and then spawns the row's `Effect` at
+   * the placed point with no owner. The row is the card's in the form played, as the client's
+   * resolver picks it; a Mirror's play sounds nothing, as the API does not tell the card it repeats.
+   */
+  private void plays(TickFrame frame, List<Cue> cues) {
+    for (CardPlayFrame play : frame.plays()) {
+      String row = manifest.playRow(play.card(), play.form().name());
+      if (row == null) {
+        continue;
+      }
+      sounds(frame.tick(), row, "SPELL.CastSound", play.side(), -1, cues);
+      sounds(frame.tick(), row, "SPELL.Effect", play.side(), -1, cues);
+    }
   }
 
   /**
@@ -518,7 +550,7 @@ public final class CueRules {
       // no new attack; a derived one starts again.
       track.attackTimerMs = entity.attack().hitSpeedMs() > 0 ? entity.attack().timerMs() : -1;
     }
-    if (isRunning(entity.state())) {
+    if (isRunning(entity.state(), manifest.ingamePathfindVisible(entity.name()))) {
       track.runTicks++;
       if (!row.loopMove()) {
         int steps = footsteps(row, track.runTicks);
@@ -531,11 +563,13 @@ public final class CueRules {
     }
   }
 
-  private static boolean isRunning(EntityState state) {
-    return switch (state) {
-      case MOVING, SPAWN_PATHFIND, INGAME_PATHFIND, ROUTE_FOLLOWING_ALTERNATE -> true;
-      default -> false;
-    };
+  /**
+   * Whether a state shows the run, whose clip's labels sound the footsteps: client 16.402.20 takes
+   * the run's slot in MOVING, and in INGAME_PATHFIND only for a row with IngamePathfindVisible;
+   * SPAWN_PATHFIND and ROUTE_FOLLOWING_ALTERNATE show idle (docs/findings/state-clips.md).
+   */
+  static boolean isRunning(EntityState state, boolean ingamePathfindVisible) {
+    return state == EntityState.MOVING || state == EntityState.INGAME_PATHFIND && ingamePathfindVisible;
   }
 
   /**

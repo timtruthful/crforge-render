@@ -108,7 +108,46 @@ The character loader names its columns from a table, so `FIND` reaches no reader
 | `DashEffect` | Only the preload reads its accessor | Silent | Not established |
 | `TakeDamageEffect` | An accessor with one caller, not followed | Nothing to sound: no row sets it | Known (data) |
 
-**Still open:** a spell's `CastSound` (the API tells no card play), an area's `HitEffect` (stored at `+0xd8`, reader not found) and `SpawnEffect`, a buff's `MarkEffect`, `HitEffect` and `RemoveEffect` (issue #58), and the dash, wind-up and charge moments above. They are silent and tracked in [`../parity/audio.md`](../parity/audio.md).
+**A card play** (issue #79, `audio-030`). In 16.402.20 the logic's play routine resolves the spell row the card puts down in its form, calls the battle graphics' play handler, which plays that row's `CastSound` (an FMOD event named by its path, either side), and then spawns the row's `Effect` at the placed point with no owner. The API now tells each play (`TickFrame.plays`), so the play's tick cues the `CastSound` and then the `Effect`'s sounds. The bake reads the five card tables with their TOML overrides, which match crforge's decoded tables on all 375 rows: 286 rows' `Effect` is `CharacterDeploy`, so every troop play but `ElectroGiant`'s sounds `ui_battle_general_character_deploy`, and 87 rows set a `CastSound`. A Mirror's play stays silent: the API does not tell the card it repeats.
+
+The dash wind-up, a dash's end and a charge each need a moment the API does not tell; `audio-031` names the client's moment and the fork's matching point for each (issue #79).
+
+**Still open:** an area's `HitEffect` (stored at `+0xd8`, reader not found) and `SpawnEffect`, a buff's `MarkEffect`, `HitEffect` and `RemoveEffect` (issue #58), the dash, wind-up and charge moments above, and a Mirror's play. They are silent and tracked in [`../parity/audio.md`](../parity/audio.md).
+
+## Hero and evolved forms (issue #116)
+
+**Question:** the cue logs of the 3D traces had no sound from the hero forms (`BerserkerHero`, `BerserkerHero_BearForm` and `BowlerHero` in `3d-sequences`, `ValkyrieHero` and `IceWizardHero` in `3d-forms`). Do their effects carry sound, and if so why did the bake leave them out?
+
+**Answer: most do, and the bake did not read their rows (Known, data 16.635.3).** A hero or evolved form is an `EXT` row in `csv_logic/characters/hero_form/` or the evolution files, whose `Base` names the row it overlays (`[EXT.BowlerHero]`, `Base = "CHARACTER.Bowler"`). The bake read `EXT` rows only over a buff (audio-028), so no form had a `row` line and none sounded. Their effects, flattened on the effect clock (`legacy_vfx/effects.json`):
+
+| Row | Column | Effect | Sound |
+|---|---|---|---|
+| `BerserkerHero` | `SpawnEffect` | `vfx_berserker_hero_deploy` | `card_hero_berserker_deploy` |
+| | `DamageEffect` (from `Berserker`) | `duelist_atk_hit_01` | none: art alone |
+| | `DeathEffect` | `vfx_berserker_hero_die` | `card_common_berserker_die_vo`, `card_evolution_npc_die` |
+| | `MoveEffect`, `AttackStartEffect` | set empty over `Berserker`'s | none |
+| `BerserkerHero_BearForm` | `DamageEffect` | `vfx_berserker_hero_ability_hit_claw` | none: art alone |
+| | the rest, from `BerserkerHero` | | as `BerserkerHero` |
+| `BowlerHero` | `SpawnEffect` | `vfx_bowler_hero_deploy` | `card_hero_bowler_deploy` |
+| | `MoveEffect` (from `Bowler`) | `bowler_steps` | `card_epic_bowler_steps`, `_steps_vo`: not sounded, below |
+| | `DeathEffect` | `vfx_bowler_hero_die` | `card_evolution_npc_die`; `card_hero_bowler_die` is commands alone, so silent (`audio-unwalked-events`) |
+| `ValkyrieHero` | `SpawnEffect` | `vfx_valkyrie_hero_deploy` | `card_hero_valkyrie_deploy` |
+| | `DamageEffect` (from `Valkyrie`) | `valkyrie_hit` | `card_rare_valkyrie_hit` |
+| | `DeathEffect` | `vfx_valkyrie_hero_die` | `card_hero_valkyrie_die` (its command instrument left out) |
+| | `LandingEffect` | `vfx_goldenknight_dash_hit` | `card_champion_golden_knight_hit` |
+| `IceWizardHero` | `SpawnEffect` | set empty | none |
+| | `DeathEffect` | `vfx_icewizard_hero_die` | `card_evolution_npc_die` |
+| | its card's area `IceWizardColdHero`, `OneShotEffect` | `vfx_icewizard_hero_deploy` | `card_hero_ice_wizard_deploy`, at 200 ms |
+
+Their shots are `EXT` rows too: `BowlerHeroProjectile`'s impact sounds `card_epic_bowler_hit`, `BowlerHero_SiegeProjectile`'s and its close-range form's `card_hero_bowler_skill_hit`, and `IceWizardHeroProjectile`'s `card_hero_ice_wizard_atk_hit`.
+
+**What changed.** The bake now reads every `EXT` row over a kind it walks (`CHARACTER`, `BUILDING`, `PROJECTILE`, `AEO`, `BUFF`) as a row of its own name over its parent, the battle telling the form by that name. Its kind is the one its `Base` names, through any `EXT.<row>` link, as the fork's decoded tables place it: `Cannon_EV1`, `Base = "CHARACTER.Cannon"`, is a character row over the building `Cannon`. Checked against those tables (`tables/16.635.3`, the game's own merged rows): every column the bake reads, 6,804 values over the 189 `EXT` rows placed, agrees, an empty value replacing its parent's as in `BerserkerHero`'s `MoveEffect` (**Known**). One overlay stays unread: `KingTower_SpookyChess`, whose parent `KingTower_chess` is in no row file (a gap line). The other nine unplaced overlays are over actions and a filter, kinds the bake does not walk.
+
+On 16.635.3 the bake gains 100 `row` lines (25 of them heroes), 117 events and 902 moment lines, and no line it had before changes. In the cue logs, only cues are added: the forms' deploys, deaths, hits and their shots' impacts in `3d-sequences`, `3d-forms` and `3d-random`, and `MinionGiant_Projectile`'s impact in `minion-giant` (listed in the pull request).
+
+**A 3D form's wind-up and footsteps stay silent (`audio-3d-clip-moments`).** `AttackStartEffect` and `MoveEffect` are timed by the 2D attack and run clips (`audio-005`). A form with a `PrefabAsset` is drawn in 3D, and which clip, if any, times these in the client for it was not read; `BowlerHero` and `IceWizardHero` inherit 2D clips (`sc/chr_bowler.sc`) from their base rows, which would be a guess. So such a row takes no 2D clip and these two moments are gap lines (38, over 23 rows, `BowlerHero`'s steps among them). The other moments, deploy, strike, death, landing and a shot's impact, take the same rules as any row: `DamageEffect` and `DeathEffect` are fired from logic code (16.402.20, `audio-014`, `audio-015`), and `SpawnEffect` from logic code too (`event-emission-017`). That the 3D form's graphics object plays them as a 2D one does is **Believed**: its own path was not read.
+
+**Not reached in the traces.** The hero Ice Wizard's deploy sound is its card's area `IceWizardColdHero`, now baked, but no committed trace tells that area: `3d-forms` has no cue from it, and why the battle core does not make it there was not checked. The forms' own ASM `Audio` events stay `3d-asm-events`.
 
 ## Licence
 
@@ -120,4 +159,4 @@ The character loader names its columns from a table, so `FIND` reaches no reader
 
 - Nothing was compared with the real client, or heard by the worker that wrote it. `:harness:audioDeviceCheck` passed then because it did not ask which device opened: on that WSL, without `libpulse.so.0` or `libasound.so.2`, OpenAL opened none, so nothing played. It now names the device and fails when there is none (`docs/parity/audio.md`, `audio-live-output`).
 - Volume and pitch field meanings are unproven. So relative loudness is **Believed**, and the mix's absolute loudness and its bus balance are not established.
-- The bake reads `CHARACTER`, `BUILDING`, `PROJECTILE`, `AEO` and `BUFF` rows. Of the `EXT` overlays, only those over a buff row are read, as buffs of their own name (audio-028); the rest, which carry evolutions and heroes, are not, and `Base` is otherwise followed only inside a kind.
+- The bake reads `CHARACTER`, `BUILDING`, `PROJECTILE`, `AEO` and `BUFF` rows, and the `EXT` overlays over them as rows of their own name (audio-028, audio-029), and the card tables' spell rows for a play (audio-030). Overlays over actions and filters are not read, nor `KingTower_SpookyChess`, whose parent is in no row file.

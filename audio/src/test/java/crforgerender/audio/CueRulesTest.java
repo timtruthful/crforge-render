@@ -7,7 +7,9 @@ import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 import org.crforge.presentation.AttackFrame;
+import org.crforge.presentation.CardForm;
 import org.crforge.presentation.CardFrame;
+import org.crforge.presentation.CardPlayFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
@@ -56,6 +58,15 @@ class CueRulesTest {
           "moment\tBalloon\tDeathEffect\t0\t0\tb/die",
           "kamikaze\tSpirit",
           "moment\tSpirit\tDeathEffect\t0\t0\tb/die",
+          "play\tKnight\tBASIC\tKnight",
+          "play\tKnight\tHERO\tKnight_hero",
+          "play\tFireball\tBASIC\tFireball",
+          "moment\tKnight\tSPELL.Effect\t0\t0\tb/card_deploy",
+          "moment\tKnight\tSPELL.Effect\t1\t0\tb/card_deploy",
+          "moment\tKnight_hero\tSPELL.Effect\t0\t0\tb/hero_deploy",
+          "moment\tFireball\tSPELL.CastSound\t0\t0\tb/cast",
+          "moment\tFireball\tSPELL.CastSound\t1\t0\tb/cast",
+          "moment\tFireball\tSPELL.Effect\t0\t0\tb/fireball_effect",
           "global\twarn:60\tb/w60",
           "global\twarn:10\tb/w10",
           "global\tmusic:180\tb/m180",
@@ -66,6 +77,8 @@ class CueRulesTest {
           "global\tend_horn\tb/horn",
           "global\textra_time\tb/extra",
           "global\tmusic:extra_time\tb/mx",
+          "global\tdeploy_timer_tick:player\tb/tick_p",
+          "global\tdeploy_timer_ding:enemy\tb/ding_e",
           event("b/deploy"),
           event("b/deploy_enemy"),
           event("b/late"),
@@ -81,6 +94,8 @@ class CueRulesTest {
           event("b/horn"),
           event("b/extra"),
           event("b/mx"),
+          event("b/tick_p"),
+          event("b/ding_e"),
           event("b/shot_archer"),
           event("b/shot_musketeer"),
           event("b/impact"),
@@ -90,6 +105,10 @@ class CueRulesTest {
           event("b/die_enemy"),
           event("b/boom"),
           event("b/land"),
+          event("b/card_deploy"),
+          event("b/hero_deploy"),
+          event("b/cast"),
+          event("b/fireball_effect"),
           event("b/limit"));
 
   private static String event(String key) {
@@ -275,6 +294,34 @@ class CueRulesTest {
     assertThat(ticks).containsExactly(5, 11);
   }
 
+  /** The ticks of the first 14 the Archer steps on, told in one state throughout. */
+  private static List<Integer> stepTicks(AudioManifest manifest, EntityState state) {
+    CueRules rules = new CueRules(manifest);
+    EntityFrame archer = unit(1, 0, "Archer", state);
+    List<Integer> ticks = new ArrayList<>();
+    for (int t = 0; t < 14; t++) {
+      for (Cue cue : rules.tick(frame(t, 100000, false, false, 0, 0, archer))) {
+        if (cue.event().equals("b/step")) {
+          ticks.add(cue.tick());
+        }
+      }
+    }
+    return ticks;
+  }
+
+  @Test
+  void onlyTheStatesThatShowTheRunStep() throws IOException {
+    // The client shows idle in these (docs/findings/state-clips.md), so its run's labels pass none.
+    for (EntityState state :
+        List.of(EntityState.SPAWN_PATHFIND, EntityState.INGAME_PATHFIND, EntityState.ROUTE_FOLLOWING_ALTERNATE)) {
+      assertThat(stepTicks(manifest(), state)).as(state.name()).isEmpty();
+    }
+    // A row with IngamePathfindVisible runs, and steps, while it pathfinds in game.
+    AudioManifest visible = AudioManifest.read(new StringReader(MANIFEST + "\npathfindvisible\tArcher"));
+    assertThat(stepTicks(visible, EntityState.INGAME_PATHFIND)).containsExactly(5, 11);
+    assertThat(stepTicks(visible, EntityState.SPAWN_PATHFIND)).isEmpty();
+  }
+
   @Test
   void aLoopingMoveEffectFiresNoSteps() throws IOException {
     CueRules rules = new CueRules(manifest());
@@ -291,6 +338,22 @@ class CueRulesTest {
     assertThat(events(rules.tick(frame(1, 100000, false, false, 1, 0)))).containsExactly("b/star_p");
     assertThat(events(rules.tick(frame(2, 100000, false, false, 1, 2)))).containsExactly("b/star_e", "b/star_e");
     assertThat(events(rules.tick(frame(3, 100000, false, false, 1, 2)))).isEmpty();
+  }
+
+  @Test
+  void theInterfacesSoundsArePlayedAsTheirGlobalsInTheOrderGivenAndAnUnknownOneIsSilent() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(frame(0, 100000, false, false, 0, 0));
+    List<Cue> cues =
+        rules.tick(
+            frame(1, 100000, false, false, 0, 0),
+            List.of(
+                new UiSound("deploy_timer_ding:enemy", 1),
+                new UiSound("deploy_timer_tick:player", 0),
+                new UiSound("deploy_timer_tick:enemy", 1)));
+    assertThat(events(cues)).containsExactly("b/ding_e", "b/tick_p");
+    assertThat(cues).extracting(Cue::side).containsExactly(1, 0);
+    assertThat(cues).extracting(Cue::source).containsExactly("deploy_timer_ding:enemy", "deploy_timer_tick:player");
   }
 
   @Test
@@ -470,6 +533,53 @@ class CueRulesTest {
     assertThat(CueRules.pick(choices, 0.2).file()).isEqualTo("a");
     assertThat(CueRules.pick(choices, 0.25).file()).isEqualTo("b");
     assertThat(CueRules.pick(choices, 0.99).file()).isEqualTo("b");
+  }
+
+  private static TickFrame played(int tick, CardPlayFrame... plays) {
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(), false, 1, List.of(side(0, 0), side(1, 0)), 0, 100000, 0, 0, 0,
+        List.of(), List.of(), List.of(plays));
+  }
+
+  private static CardPlayFrame play(int side, String card, CardForm form) {
+    return new CardPlayFrame(side, card, form, 9000, 10000, List.of());
+  }
+
+  @Test
+  void aCardPlaySoundsItsRowsCastSoundThenItsEffectOnItsTick() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(played(1));
+    List<Cue> cues = rules.tick(played(2, play(0, "Fireball", CardForm.BASIC), play(1, "Knight", CardForm.BASIC)));
+    assertThat(cues)
+        .extracting(Cue::source)
+        .containsExactly("SPELL.CastSound:Fireball", "SPELL.Effect:Fireball", "SPELL.Effect:Knight");
+    assertThat(cues).extracting(Cue::tick).containsOnly(2);
+    assertThat(cues).extracting(Cue::side).containsExactly(0, 0, 1);
+    assertThat(cues).extracting(Cue::entity).containsOnly(-1);
+    assertThat(events(cues)).containsExactly("b/cast", "b/fireball_effect", "b/card_deploy");
+    // The other side's play takes its view's sounds: the Fireball's effect has none for it.
+    assertThat(rules.tick(played(3, play(1, "Fireball", CardForm.BASIC))))
+        .extracting(Cue::source)
+        .containsExactly("SPELL.CastSound:Fireball");
+  }
+
+  @Test
+  void aPlaysFormPicksItsRowAndAFormWithoutOneTakesTheCardsOwn() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(played(1));
+    assertThat(rules.tick(played(2, play(0, "Knight", CardForm.HERO))))
+        .extracting(Cue::source)
+        .containsExactly("SPELL.Effect:Knight_hero");
+    assertThat(rules.tick(played(3, play(0, "Knight", CardForm.EVOLVED))))
+        .extracting(Cue::source)
+        .containsExactly("SPELL.Effect:Knight");
+  }
+
+  @Test
+  void aCardTheBakeNamesNoRowForSoundsNothing() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(played(1));
+    assertThat(rules.tick(played(2, play(0, "Mirror", CardForm.BASIC), play(0, "Mirror", CardForm.EVOLVED)))).isEmpty();
   }
 
   @Test

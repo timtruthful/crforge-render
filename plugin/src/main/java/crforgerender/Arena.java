@@ -47,9 +47,37 @@ final class Arena {
   record Ruin(String sc, String export) {}
 
   /**
+   * The names a tower skin set gives one tower, as the client's names object holds them (docs/provenance/hud.md,
+   * hud-028): the body's export for the viewer's side and the other, and the top's. A part the set
+   * names none of, or that the bake could not show, is null.
+   */
+  record SkinNames(String blue, String red, String blueTop, String redTop) {
+
+    static final SkinNames NONE = new SkinNames(null, null, null, null);
+  }
+
+  /**
+   * A tower skin set: its row's name, its file, and the names it gives the towers whose row's
+   * SkinType is {@code KingTower} or {@code PrincessTower}.
+   */
+  record SkinSet(String name, String sc, SkinNames king, SkinNames princess) {
+
+    /** The names the set gives a row of this SkinType, or null for a type it answers none for. */
+    SkinNames names(String skinType) {
+      return switch (skinType == null ? "" : skinType) {
+        case "KingTower" -> king;
+        case "PrincessTower" -> princess;
+        default -> null;
+      };
+    }
+  }
+
+  /**
    * A tower's art. Parts it has not are null. {@code turretMovement} is the row's TurretMovement where
    * it sets HasRotationOnTimeline, so the client poses its {@code turret} child, and -1 where it does
-   * not; {@code projectile} is the row's Projectile, or null.
+   * not; {@code projectile} is the row's Projectile, or null. {@code skinType} is the row's SkinType
+   * when a skin set answers it, or null; {@code skinBar} whether the row has IsSummonerTower and no
+   * IsSummoner, so that a set's body clip is also its bar's (hud-021).
    */
   record Tower(
       String sc,
@@ -63,7 +91,9 @@ final class Arena {
       String projectile,
       Troop troop,
       Ruler ruler,
-      Ruin ruin) {}
+      Ruin ruin,
+      String skinType,
+      boolean skinBar) {}
 
   final String location;
 
@@ -72,6 +102,9 @@ final class Arena {
   final List<Deco> decos;
 
   final Map<String, Tower> towers;
+
+  /** The tower skin sets but {@code Default}, by the id the client knows each by. */
+  final Map<Integer, SkinSet> skinSets;
 
   private Arena(JsonValue root) {
     location = root.getString("location");
@@ -93,6 +126,31 @@ final class Arena {
       found.put(tower.name(), tower(tower));
     }
     towers = Map.copyOf(found);
+    Map<Integer, SkinSet> sets = new HashMap<>();
+    JsonValue skins = root.get("skinSets");
+    if (skins != null) {
+      for (JsonValue set : skins) {
+        sets.put(
+            Integer.parseInt(set.name()),
+            new SkinSet(
+                set.getString("name"),
+                set.getString("sc"),
+                names(set.get("KingTower")),
+                names(set.get("PrincessTower"))));
+      }
+    }
+    skinSets = Map.copyOf(sets);
+  }
+
+  private static SkinNames names(JsonValue value) {
+    if (value == null) {
+      return SkinNames.NONE;
+    }
+    return new SkinNames(
+        value.getString("blue", null),
+        value.getString("red", null),
+        value.getString("blueTop", null),
+        value.getString("redTop", null));
   }
 
   private static Tower tower(JsonValue value) {
@@ -124,7 +182,9 @@ final class Arena {
         ruler == null
             ? null
             : new Ruler(ruler.getString("sc"), ruler.getString("blue"), ruler.getString("red")),
-        ruin == null ? null : new Ruin(ruin.getString("sc"), ruin.getString("export")));
+        ruin == null ? null : new Ruin(ruin.getString("sc"), ruin.getString("export")),
+        value.getString("skinType", null),
+        value.getBoolean("skinBar", false));
   }
 
   /**

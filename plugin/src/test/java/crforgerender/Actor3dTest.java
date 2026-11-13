@@ -136,16 +136,36 @@ class Actor3dTest {
   @Test
   void aBattleStateReachesItsAsmStateThroughTheRemapping() {
     Actor3d actor = actor();
-    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.MOVING, false, 0, 1))).isEqualTo("Walk");
-    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.INGAME_PATHFIND, false, 0, 1))).isEqualTo("Walk");
-    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.ATTACKING, false, 0, 1))).isEqualTo("Attack");
-    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.STANDING, false, 0, 1))).isEqualTo("Idle");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.MOVING, false, 0, 1), -1)).isEqualTo("Walk");
+    // The client's slot 1 for these (docs/findings/state-clips.md): this row has no
+    // IngamePathfindVisible.
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.INGAME_PATHFIND, false, 0, 1), -1)).isEqualTo("Idle");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.SPAWN_PATHFIND, false, 0, 1), -1)).isEqualTo("Idle");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.ROUTE_FOLLOWING_ALTERNATE, false, 0, 1), -1))
+        .isEqualTo("Idle");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.ATTACKING, false, 0, 1), -1)).isEqualTo("Attack");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.STANDING, false, 0, 1), -1)).isEqualTo("Idle");
+  }
+
+  @Test
+  void anIngamePathfindVisibleRowWalksWhilePathfinding() {
+    Actor3d actor =
+        Actor3d.parse(ACTOR.replace("\"row\":{", "\"row\":{\"ingamePathfindVisible\":true,"));
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.INGAME_PATHFIND, false, 0, 1), -1)).isEqualTo("Walk");
+  }
+
+  @Test
+  void theAbilityFollowUpTakesSlot17() {
+    Actor3d actor =
+        Actor3d.parse(
+            ACTOR.replace("\"5\":\"Deploy\"}", "\"5\":\"Deploy\",\"17\":\"Attack\"}"));
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.ABILITY_FOLLOW_UP, false, 0, 1), -1)).isEqualTo("Attack");
   }
 
   @Test
   void aStateTheAsmLacksFallsBackToItsDefault() {
     // Slot 5, deploy, remaps to Deploy, which this ASM has not.
-    assertThat(Actors3d.state(actor(), giantling(1, 0, EntityState.DEPLOYING, true, 0, 1))).isEqualTo("Idle");
+    assertThat(Actors3d.state(actor(), giantling(1, 0, EntityState.DEPLOYING, true, 0, 1), -1)).isEqualTo("Idle");
   }
 
   /** The attack time of a frame that tells none, derived from the ticks in state. */
@@ -179,6 +199,68 @@ class Actor3dTest {
     // The timer starts at the load time and counts a tick in the tick it starts: 900 + 16 * 50 = 1700.
     assertThat(Actors3d.frame(actor, attack, "attack1", 15, derived(actor, 15))).isEqualTo(13);
     assertThat(Actors3d.frame(actor, attack, "attack1", 0, derived(actor, 0))).isZero();
+  }
+
+  @Test
+  void aDashWithNoRunVariantShowsIdleAndAJumpTheWalk() {
+    Actor3d actor = actor();
+    assertThat(Actors3d.runVariants(actor)).isZero();
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.DASHING, false, 0, 1), 0)).isEqualTo("Idle");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.JUMPING, false, 0, 1), 0)).isEqualTo("Walk");
+  }
+
+  @Test
+  void aDashOrJumpShowsTheRunVariantDrawn() {
+    Actor3d actor =
+        Actor3d.parse(
+            ACTOR
+                .replace(
+                    "\"remap\":{",
+                    "\"remap\":{\"4\":\"Dash\",\"13\":\"Dash2\",\"15\":\"Dash4\",")
+                .replace(
+                    "\"Idle\":{",
+                    "\"Dash\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                        + "\"Dash2\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                        + "\"Dash4\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                        + "\"Idle\":{"));
+    // Slots 4 and 13 count two, slot 15 one more; the third drawn is slot 15's.
+    assertThat(Actors3d.runVariants(actor)).isEqualTo(3);
+    EntityFrame dashing = giantling(1, 0, EntityState.DASHING, false, 0, 1);
+    assertThat(Actors3d.state(actor, dashing, 0)).isEqualTo("Dash");
+    assertThat(Actors3d.state(actor, dashing, 1)).isEqualTo("Dash2");
+    assertThat(Actors3d.state(actor, giantling(1, 0, EntityState.JUMPING, false, 0, 1), 3)).isEqualTo("Dash4");
+  }
+
+  @Test
+  void aMissingLowerRunVariantSlotShowsTheDefaultState() {
+    Actor3d actor =
+        Actor3d.parse(
+            ACTOR
+                .replace("\"remap\":{", "\"remap\":{\"13\":\"Dash2\",\"15\":\"Dash4\",")
+                .replace(
+                    "\"Idle\":{",
+                    "\"Dash2\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                        + "\"Dash4\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                        + "\"Idle\":{"));
+    assertThat(Actors3d.runVariants(actor)).isEqualTo(2);
+    EntityFrame dashing = giantling(1, 0, EntityState.DASHING, false, 0, 1);
+    assertThat(Actors3d.state(actor, dashing, 0)).isEqualTo(Actors3d.state(actor, giantling(1, 0, EntityState.STANDING, false, 0, 1), 0));
+    assertThat(Actors3d.state(actor, dashing, 1)).isEqualTo("Dash2");
+  }
+
+  @Test
+  void anAttackWithNoActionFrameIsTimedByItsActionFrame1() {
+    Actor3d actor = actor();
+    Actor3d.State attack = actor.states.get("Attack");
+    Actor3d.State marked =
+        new Actor3d.State(
+            "Attack", attack.clip(), false, Map.of("action_frame1", 10), List.of(), List.of());
+    assertThat(marked.release()).isEqualTo(10);
+    assertThat(attack.release()).isEqualTo(13);
+    assertThat(actor.states.get("Idle").release()).isZero();
+    // The hit, at the timer's 1700, shows the release frame: 10 here, as 13 for action_frame.
+    assertThat(Actors3d.frame(actor, marked, "attack1", 0, new AttackTime(1700, actor.hitSpeedMs)))
+        .isEqualTo(10);
   }
 
   @Test
@@ -231,7 +313,9 @@ class Actor3dTest {
 
   @Test
   void aStateRestartsItsClipOnlyWhenTheAsmStateChanges() {
-    Actors3d actors = new Actors3d(Map.of("Giantling", actor()));
+    // A row with IngamePathfindVisible walks while pathfinding.
+    Actor3d visible = Actor3d.parse(ACTOR.replace("\"row\":{", "\"row\":{\"ingamePathfindVisible\":true,"));
+    Actors3d actors = new Actors3d(Map.of("Giantling", visible));
     actors.tick(tick(10, giantling(7, 0, EntityState.MOVING, false, 0, 1)));
     EntityFrame path = giantling(7, 0, EntityState.INGAME_PATHFIND, false, 0, 1);
     actors.tick(tick(11, path));
@@ -274,7 +358,60 @@ class Actor3dTest {
     assertThat(actor.parts)
         .containsExactly(new Actor3d.Part("body", 0, 3, 0), new Actor3d.Part("eye", 3, 3, 1));
     assertThat(actor.textures.get(actor.parts.get(1).texture()))
-        .isEqualTo(new Actor3d.Texture("Giantling_1_diffuse.png", false));
+        .isEqualTo(new Actor3d.Texture("Giantling_1_diffuse.png", false, null));
+  }
+
+  /** The eye's material as a vfx_mask2 effect, as the bake writes the hero Wizard's wings. */
+  private static final String EFFECT =
+      """
+      {"file":"Giantling_1_mainTex.png","srgb":false,"material":"wings",
+       "effect":{"blend":"%s",
+        "keywords":{"colorAsAlpha":false,"distortion":true,"dissolve":true,"mask2Dissolve":%s},
+        "uniforms":{"mainTex_UV":[0.9,1,0.15,0.1],"main_speedxy":[0,0],"mainColor":[1,1,1,1],
+         "maskTex_UV":[1,1.25,-0.1,0.05],"mask_speedxy_pow_mul":[0,0,1,1],"mask_rgba_selector":[0,0,0,1],
+         "distortionTex_UV":[0.6,1,0,0],"dist_speedxy_wmain_wmask":[0.5,0,0.1,0.1],
+         "dist_rgba_selector":[0,0,1,0],"dissolveTex_UV":[0.4,1,0,0],"disv_speedxy":[1,0.005],
+         "disv_rgba_selector":[0,1,0,0],"disv_amount":[0.435],"disv_edge_hardness":[0.261]},
+        "textures":{"mainTex":{"file":"Giantling_1_mainTex.png"},"maskTex":{"file":"Giantling_1_maskTex.png"},
+         "distortionTex":{"file":"Giantling_1_distortionTex.png"},
+         "dissolveTex":{"file":"Giantling_1_dissolveTex.png"}%s}}}
+      """;
+
+  private static Actor3d effectActor(String blend, boolean mask2, String extraTexture) {
+    String effect = EFFECT.formatted(blend, mask2, extraTexture).strip();
+    return Actor3d.parse(ACTOR.replace("{\"file\":\"Giantling_1_diffuse.png\",\"srgb\":false}", effect));
+  }
+
+  @Test
+  void anEffectMaterialCarriesItsBlendKeywordsUniformsAndTheTexturesItsVariantSamples() {
+    Actor3d actor = effectActor("additive_alpha", true, ",\"maskTex2\":{\"file\":\"Giantling_1_maskTex2.png\"}");
+    Actor3d.Effect effect = actor.textures.get(actor.parts.get(1).texture()).effect();
+    assertThat(effect.additive()).isTrue();
+    assertThat(effect.colorAsAlpha()).isFalse();
+    assertThat(effect.distortion() && effect.dissolve() && effect.mask2Dissolve()).isTrue();
+    assertThat(effect.uniforms().get("disv_amount")).containsExactly(0.435f);
+    assertThat(effect.uniforms().get("mask_rgba_selector")).containsExactly(0f, 0f, 0f, 1f);
+    assertThat(effect.textures())
+        .containsEntry("maskTex2", "Giantling_1_maskTex2.png")
+        .containsEntry("mainTex", "Giantling_1_mainTex.png")
+        .hasSize(5);
+    assertThat(actor.textures.get(actor.parts.get(0).texture()).effect()).isNull();
+    assertThat(effectActor("alpha", false, "").textures.get(1).effect().additive()).isFalse();
+  }
+
+  @Test
+  void anEffectWithABlendNotDrawnOrTexturesNotItsVariantsIsRefused() {
+    assertThatThrownBy(() -> effectActor("screen", false, "")).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> effectActor("alpha", true, "")).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> effectActor("alpha", false, ",\"maskTex2\":{\"file\":\"m.png\"}"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> Actor3d.parse(effectActorJson().replace("\"disv_amount\":[0.435],", "")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private static String effectActorJson() {
+    return ACTOR.replace(
+        "{\"file\":\"Giantling_1_diffuse.png\",\"srgb\":false}", EFFECT.formatted("alpha", false, "").strip());
   }
 
   @Test

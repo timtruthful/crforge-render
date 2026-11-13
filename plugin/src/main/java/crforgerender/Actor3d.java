@@ -31,8 +31,102 @@ final class Actor3d {
    */
   record Part(String name, int first, int count, int texture) {}
 
-  /** A material's diffuse texture as the bake wrote it, and whether its colours are sRGB-encoded. */
-  record Texture(String file, boolean srgb) {}
+  /**
+   * A material's diffuse texture as the bake wrote it, and whether its colours are sRGB-encoded; for
+   * an effect material, its {@link Effect}, and its file is the effect's {@code mainTex}.
+   */
+  record Texture(String file, boolean srgb, Effect effect) {}
+
+  /**
+   * A {@code vfx_mask2} effect material, drawn after the opaque parts with its blend mode
+   * (docs/findings/3d-more-actors.md, "The hero Wizard's wings").
+   *
+   * @param additive whether its blend mode is {@code additive_alpha} (its colour times its alpha
+   *     added onto what is drawn) rather than {@code alpha} (laid over it by its alpha)
+   * @param colorAsAlpha the shader's {@code COLOR_AS_ALPHA} keyword, and likewise {@code
+   *     DISTORTION}, {@code DISSOLVE} and {@code MASK_2_DISSOVE}
+   * @param uniforms each of the shader's uniforms, by its name, as 1, 2 or 4 floats
+   * @param textures each texture slot the variant samples, by its name, to its baked file
+   */
+  record Effect(
+      boolean additive,
+      boolean colorAsAlpha,
+      boolean distortion,
+      boolean dissolve,
+      boolean mask2Dissolve,
+      Map<String, float[]> uniforms,
+      Map<String, String> textures) {
+
+    /** The uniforms the shader reads, by name, with the number of floats each holds. */
+    static final Map<String, Integer> UNIFORMS =
+        Map.ofEntries(
+            Map.entry("mainTex_UV", 4),
+            Map.entry("main_speedxy", 2),
+            Map.entry("mainColor", 4),
+            Map.entry("maskTex_UV", 4),
+            Map.entry("mask_speedxy_pow_mul", 4),
+            Map.entry("mask_rgba_selector", 4),
+            Map.entry("distortionTex_UV", 4),
+            Map.entry("dist_speedxy_wmain_wmask", 4),
+            Map.entry("dist_rgba_selector", 4),
+            Map.entry("dissolveTex_UV", 4),
+            Map.entry("disv_speedxy", 2),
+            Map.entry("disv_rgba_selector", 4),
+            Map.entry("disv_amount", 1),
+            Map.entry("disv_edge_hardness", 1));
+
+    /** The texture slots the variant samples. */
+    List<String> slots() {
+      List<String> slots = new ArrayList<>(List.of("mainTex", "maskTex"));
+      if (distortion) {
+        slots.add("distortionTex");
+      }
+      if (dissolve) {
+        slots.add("dissolveTex");
+      }
+      if (mask2Dissolve) {
+        slots.add("maskTex2");
+      }
+      return slots;
+    }
+
+    static Effect parse(String material, JsonValue effect) {
+      String blend = effect.getString("blend");
+      if (!blend.equals("alpha") && !blend.equals("additive_alpha")) {
+        throw new IllegalArgumentException(material + "'s effect has blend mode " + blend + ", not one drawn");
+      }
+      JsonValue keywords = effect.get("keywords");
+      Map<String, float[]> uniforms = new TreeMap<>();
+      for (Map.Entry<String, Integer> uniform : UNIFORMS.entrySet()) {
+        JsonValue value = effect.get("uniforms").get(uniform.getKey());
+        float[] floats = value == null ? null : value.asFloatArray();
+        if (floats == null || floats.length != uniform.getValue()) {
+          throw new IllegalArgumentException(material + "'s effect gives " + uniform.getKey() + " no value");
+        }
+        uniforms.put(uniform.getKey(), floats);
+      }
+      Map<String, String> textures = new TreeMap<>();
+      for (JsonValue slot : effect.get("textures")) {
+        textures.put(slot.name, slot.getString("file"));
+      }
+      Effect read =
+          new Effect(
+              blend.equals("additive_alpha"),
+              keywords.getBoolean("colorAsAlpha"),
+              keywords.getBoolean("distortion"),
+              keywords.getBoolean("dissolve"),
+              keywords.getBoolean("mask2Dissolve"),
+              Map.copyOf(uniforms),
+              Map.copyOf(textures));
+      if (read.mask2Dissolve && !read.dissolve) {
+        throw new IllegalArgumentException(material + "'s effect has MASK_2_DISSOVE without DISSOLVE");
+      }
+      if (!textures.keySet().equals(new java.util.TreeSet<>(read.slots()))) {
+        throw new IllegalArgumentException(material + "'s effect textures are not the slots its variant samples");
+      }
+      return read;
+    }
+  }
 
   /**
    * A part an ASM state's {@code HideMesh} event hides: from the clip's frame {@code from} up to,
@@ -62,6 +156,21 @@ final class Actor3d {
     boolean isRandom() {
       return !random.isEmpty();
     }
+
+    /**
+     * The frame the client times an attack by: its {@code action_frame}, else its {@code
+     * action_frame1}, or 0 for neither. Read in client 16.402.20's attack frame routine, so
+     * approximated (docs/findings/3d-more-actors.md, "The Mega Minion's attack marker"): it falls
+     * back to {@code action_frame1} for every row but a {@code Kamikaze} one, which the bake refuses
+     * when its attack has no {@code action_frame}.
+     */
+    int release() {
+      Integer label = markers.get("action_frame");
+      if (label == null) {
+        label = markers.get("action_frame1");
+      }
+      return label == null ? 0 : label;
+    }
   }
 
   final String name;
@@ -80,6 +189,12 @@ final class Actor3d {
    * a row it does not (docs/findings/3d-more-actors.md, "Attack sequences").
    */
   final List<Integer> attackSequence;
+
+  /**
+   * The row's {@code IngamePathfindVisible}, by which the client shows the run in {@code
+   * INGAME_PATHFIND} (docs/findings/state-clips.md).
+   */
+  final boolean ingamePathfindVisible;
 
   /** The prefab's model node: its place and scale under the prefab's root. */
   final float[] modelPos;
@@ -161,6 +276,7 @@ final class Actor3d {
       }
     }
     attackSequence = List.copyOf(sequenceList);
+    ingamePathfindVisible = row.getBoolean("ingamePathfindVisible", false);
     JsonValue prefab = root.get("prefab");
     modelPos = prefab.get("pos").asFloatArray();
     modelScale = prefab.get("scl").asFloatArray();
@@ -197,7 +313,12 @@ final class Actor3d {
     }
     List<Texture> textureList = new ArrayList<>();
     for (JsonValue texture : root.get("textures")) {
-      textureList.add(new Texture(texture.getString("file"), texture.getBoolean("srgb")));
+      JsonValue effect = texture.get("effect");
+      textureList.add(
+          new Texture(
+              texture.getString("file"),
+              texture.getBoolean("srgb"),
+              effect == null ? null : Effect.parse(texture.getString("material"), effect)));
     }
     textures = List.copyOf(textureList);
     List<Part> partList = new ArrayList<>();
@@ -334,9 +455,8 @@ final class Actor3d {
         throw new IllegalArgumentException(
             name + "'s attack sequence step " + step + " names no baked clip state: " + named);
       }
-      Integer label = state.markers().get("action_frame");
-      if (label == null || label <= 0) {
-        throw new IllegalArgumentException(name + "'s attack sequence state " + state.name() + " has no action_frame");
+      if (state.release() <= 0) {
+        throw new IllegalArgumentException(name + "'s attack sequence state " + state.name() + " has no release marker");
       }
     }
   }

@@ -52,7 +52,10 @@ final class SceneRenderer implements AutoCloseable {
   /** How far above its entity a bar sits, in game units, before the art's lift and the row's offset. */
   private static final int BAR_ABOVE = 1500;
 
-  /** The pose of the King tower being painted, or null for any other sprite. */
+  /**
+   * The pose of what is being painted, a King tower or a unit whose turret is posed, or null for
+   * anything else.
+   */
   private Stage.KingPose pose;
 
   private final ArtLibrary library;
@@ -117,6 +120,28 @@ final class SceneRenderer implements AutoCloseable {
    * @param selectedSlot its hand slot, or {@link PresentContext#NO_SELECTION}
    */
   void paint(Scene scene, Hud hud, ArenaCamera camera, int selectedSide, int selectedSlot) {
+    paint(scene, hud, camera, selectedSide, selectedSlot, Playing.NONE);
+  }
+
+  /**
+   * What playing from the hand adds to a paint (docs/parity/README.md, hand-input).
+   *
+   * @param overlay the deploy-area overlay, or null for none
+   * @param ghosts the deploy ghost's units, in the arena
+   * @param drag the drag from the hand, or null for none
+   * @param fade the dragged card's fade, 0 when hidden
+   */
+  record Playing(DeployOverlay overlay, List<Scene.Sprite> ghosts, HandInput.Drag drag, float fade) {
+
+    static final Playing NONE = new Playing(null, List.of(), null, 1);
+
+    Playing {
+      ghosts = List.copyOf(ghosts);
+    }
+  }
+
+  /** As the other, with what playing from the hand draws: the deploy-area overlay, the ghost and the drag. */
+  void paint(Scene scene, Hud hud, ArenaCamera camera, int selectedSide, int selectedSlot, Playing playing) {
     float left = camera.left();
     float right = camera.right();
     float near = camera.near();
@@ -132,11 +157,10 @@ final class SceneRenderer implements AutoCloseable {
     if (scene.location() == null) {
       ground(camera.arenaWidth(), camera.arenaHeight());
     }
-    // Game units a HUD clip unit, across and along: a bar shows at the HUD's scale, whatever the camera.
-    float[] perClipUnit = {
-      2 * camera.halfWidth() / HudPainter.STAGE_WIDTH,
-      2 * camera.halfLength() * viewWidth / (HudPainter.STAGE_WIDTH * viewHeight)
-    };
+    // Game units a HUD clip unit, across and along: a bar and a deploy timer show at the HUD's
+    // scale, whatever the camera.
+    float[] perClipUnit =
+        perClipUnit(camera.halfWidth(), camera.halfLength(), viewWidth, viewHeight);
     Gdx.gl.glEnable(GL20.GL_BLEND);
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     boolean drawing = false;
@@ -195,12 +219,61 @@ final class SceneRenderer implements AutoCloseable {
     if (drawing) {
       batch.flush();
     }
+    // Over the battle and under the HUD: where the client layers them in its arena was not read.
+    overlay(playing.overlay(), scene);
+    if (!playing.ghosts().isEmpty()) {
+      batch.begin(projection);
+      for (Scene.Sprite ghost : playing.ghosts()) {
+        sprite(ghost, scene, perClipUnit);
+      }
+      batch.flush();
+    }
     drawnHud = hud != null;
     if (hud != null) {
-      hudPainter.paint(hud, viewWidth, viewHeight, selectedSide, selectedSlot);
+      hudPainter.paint(hud, viewWidth, viewHeight, selectedSide, selectedSlot, playing.drag(), playing.fade());
     }
     Gdx.gl.glDisable(GL20.GL_BLEND);
     release();
+  }
+
+  /**
+   * The deploy-area overlay, by the client's rule (docs/findings/hud.md, "The deploy-area overlay"):
+   * on each tile drawn, the base piece, scaled while the tile opens, and the border pieces its
+   * neighbours call for, each at the tile's centre in the arena's layer (15 art units for every 500
+   * game units across, 12 along), at the overlay's alpha.
+   */
+  private void overlay(DeployOverlay overlay, Scene scene) {
+    if (overlay == null || overlay.alpha() <= 0 || overlay.side() < 0) {
+      return;
+    }
+    ScArt art = library.art(HudPainter.UI);
+    int step = scene.bottomSide() == 0 ? 1 : -1;
+    // A clip's x runs across the screen and its y down it, whichever way the arena is turned.
+    float across = step / ArenaCamera.ART_PER_UNIT_X;
+    float down = -step / ArenaCamera.ART_PER_UNIT_Y;
+    int[] color = {255, 255, 255, Math.round(255 * overlay.alpha()), 0, 0, 0};
+    Integer base = art.exports.get(DeployOverlay.BASE);
+    batch.begin(projection);
+    for (int row = 0; row < overlay.height(); row++) {
+      for (int column = 0; column < overlay.width(); column++) {
+        if (!overlay.drawn(column, row)) {
+          continue;
+        }
+        float x = column * TILE + TILE / 2f;
+        float y = row * TILE + TILE / 2f;
+        float scale = overlay.baseScale(column, row);
+        if (base != null && scale > 0) {
+          clip(art, base, 0, 0, new float[] {across * scale, 0, 0, down * scale, x, y}, color, 0, false, 0);
+        }
+        for (DeployOverlay.Piece piece : overlay.pieces(column, row, step, step)) {
+          Integer id = art.exports.get(piece.export);
+          if (id != null) {
+            clip(art, id, 0, 0, new float[] {across, 0, 0, down, x, y}, color, 0, false, 0);
+          }
+        }
+      }
+    }
+    batch.flush();
   }
 
   /** Where the last paint drew each character's own art. */
@@ -227,17 +300,20 @@ final class SceneRenderer implements AutoCloseable {
    * A 3D actor: drawn offscreen, then its image laid with its centre at the actor's place, lifted as
    * a 2D flyer is, and its up the viewer's up whichever side is at the bottom. Its size is set across
    * the arena; along it the image keeps its own proportions on screen, as a 2D clip does under the
-   * location's camera.
+   * location's camera. The image's colour is premultiplied by its alpha, so it is laid as such
+   * ({@link ArtBatch#PREMULTIPLIED}), and faded by scaling all four channels.
    */
   private void actor(Scene.Actor shown, Scene scene, float pixelsPerGameUnit) {
     Actor3d actor = actors.get(shown.name());
-    Texture image = actorPainter.paint(shown, actor, pixelsPerGameUnit);
+    float seconds = scene.tick() * (ClipClock.TICK_MS / 1000f);
+    Texture image = actorPainter.paint(shown, actor, pixelsPerGameUnit, seconds);
     float halfAcross = ActorPainter.halfSide(actor) * ActorPainter.GAME_UNITS_PER_MODEL_UNIT;
     float halfAlong = halfAcross * along(scene) / across(scene);
     float toScreen = scene.bottomSide() == 0 ? 1 : -1;
     float x = shown.x();
     float y = shown.y() + toScreen * shown.lift();
-    float mul = Color.toFloatBits(255, 255, 255, Math.round(255 * shown.alpha()));
+    int fade = Math.round(255 * shown.alpha());
+    float mul = Color.toFloatBits(fade, fade, fade, fade);
     float add = Color.toFloatBits(0, 0, 0, 255);
     float[][] corners = {{-1, -1, 0, 0}, {1, -1, 1, 0}, {-1, 1, 0, 1}, {1, 1, 1, 1}};
     for (int i = 0; i < 4; i++) {
@@ -251,10 +327,10 @@ final class SceneRenderer implements AutoCloseable {
         drawn.extend(quad[6 * i], quad[6 * i + 1]);
       }
     }
-    Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     batch.begin(projection);
-    batch.strip(image, 0, quad, 4);
+    batch.strip(image, ArtBatch.PREMULTIPLIED, quad, 4);
     batch.flush();
+    Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
   }
 
   private void ground(int width, int height) {
@@ -303,7 +379,17 @@ final class SceneRenderer implements AutoCloseable {
       shape.y() + down * shape.offsetY() * along
     };
     int[] color = {255, 255, 255, (int) (255 * shape.alpha()), 0, 0, 0};
+    // The client poses the turret under its shadow holder as the body's (FUN_009455cc).
+    pose = scene.pose(shape.id());
     clip(art, id, shape.frame(), shape.timeMs(), matrix, color, 0, shape.syncChildren(), 0);
+    pose = null;
+  }
+
+  static float[] perClipUnit(float halfWidth, float halfLength, int viewWidth, int viewHeight) {
+    float stagePixels = HudPainter.pixelsPerUnit(viewWidth, viewHeight);
+    return new float[] {
+      2 * halfWidth * stagePixels / viewWidth, 2 * halfLength * stagePixels / viewHeight
+    };
   }
 
   private void sprite(Scene.Sprite sprite, Scene scene, float[] perClipUnit) {
@@ -397,7 +483,7 @@ final class SceneRenderer implements AutoCloseable {
       float[] m = compose(parent, art.matrices, placed[i + 1] * 6);
       int[] color = compose(parentColor, art.colors, placed[i + 2] * 7);
       int blend = clip.blend(slot) != 0 ? clip.blend(slot) : parentBlend;
-      if (pose != null && depth == 0 && slot == clip.named("king_dummy")) {
+      if (pose != null && pose.rulerSc() != null && depth == 0 && slot == clip.named("king_dummy")) {
         // The ruler stands in the child's place, at the frame the tower shows.
         ScArt ruler = library.art(pose.rulerSc());
         clip(ruler, ruler.exports.get(pose.rulerExport()), frame, timeMs, m, color, blend, syncChildren, depth + 1);

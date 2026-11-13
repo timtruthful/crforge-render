@@ -149,6 +149,28 @@ class Tables(unittest.TestCase):
         table = bake.read_globals("SOUND_START_TIMES,,,,,180,,\n,,,,,60,,\nOTHER,x,,,,,,\n")
         self.assertEqual(table["SOUND_START_TIMES"], ["180", "60"])
 
+    def test_the_deploy_timers_sounds_are_globals_by_side(self):
+        rows = {
+            name: "ui/" + name.replace(" ", "_")
+            for name in (
+                "sound_get_star_player",
+                "sound_get_star_enemy",
+                "sound_extra_time_jingle",
+                "Gameend Horn",
+                "deploy timer tick",
+                "enemy deploy timer tick",
+                "deploy timer ding",
+                "enemy deploy timer ding",
+            )
+        }
+        keys = set()
+        lines = bake.walk_globals({}, {"Sudden_death": "m/sd"}, rows, keys)
+        self.assertIn("global\tdeploy_timer_tick:player\tui/deploy_timer_tick", lines)
+        self.assertIn("global\tdeploy_timer_tick:enemy\tui/enemy_deploy_timer_tick", lines)
+        self.assertIn("global\tdeploy_timer_ding:player\tui/deploy_timer_ding", lines)
+        self.assertIn("global\tdeploy_timer_ding:enemy\tui/enemy_deploy_timer_ding", lines)
+        self.assertIn("ui/enemy_deploy_timer_ding", keys)
+
     def test_indented_keys_and_headers_are_read(self):
         rows = {}
         bake.read_rows(
@@ -268,6 +290,18 @@ class Tables(unittest.TestCase):
             ],
         )
 
+    def test_a_row_running_while_it_pathfinds_is_listed(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Guard]\nIngamePathfindVisible = true\nMoveEffect = "step"\n'
+            '[CHARACTER.Miner]\nIngamePathfindVisible = false\nMoveEffect = "step"\n',
+            rows,
+        )
+        effects = {"step": {"RenderableComponents": [{"Sound": "soundbanks/b/step"}]}}
+        with mock.patch.object(bake, "clips_of", return_value=("-", "-")):
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        self.assertEqual([m for m in moments if m.startswith("pathfindvisible")], ["pathfindvisible\tGuard"])
+
     def test_a_limit_effect_needs_destroy_at_limit_and_landing_is_kept(self):
         rows = {}
         bake.read_rows(
@@ -335,9 +369,11 @@ class Tables(unittest.TestCase):
             '[EXT.Knight_EV1]\nBase = "CHARACTER.Knight"\nDeathEffect = "end"\n',
             rows,
         )
-        bake.buff_overlays(rows)
-        self.assertEqual(rows[("BUFF", "Snare_Small")]["Base"], "Snare_Base")
-        self.assertEqual(rows[("BUFF", "Snare_Tiny")]["Base"], "Snare_Small")
+        unread = bake.overlays(rows)
+        self.assertEqual(rows[("BUFF", "Snare_Small")]["Base"], "BUFF.Snare_Base")
+        self.assertEqual(rows[("BUFF", "Snare_Tiny")]["Base"], "BUFF.Snare_Small")
+        # An overlay whose parent is in no row file stays unread, and is listed.
+        self.assertEqual(unread, [("Knight_EV1", "CHARACTER.Knight")])
         self.assertNotIn(("CHARACTER", "Knight_EV1"), rows)
         self.assertNotIn(("BUFF", "Knight_EV1"), rows)
         effects = {
@@ -357,6 +393,149 @@ class Tables(unittest.TestCase):
             ],
         )
         self.assertEqual(keys, {"s/hit", "v/end"})
+
+    def test_hero_and_evolved_overlays_are_rows_of_their_own_name(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Berserker]\nSpawnEffect = "plain_deploy"\nDamageEffect = "hit"\nMoveEffect = "steps"\n'
+            'DeathEffect = "plain_die"\nHitSpeed = 600\n'
+            '[EXT.BerserkerHero]\nBase = "CHARACTER.Berserker"\nSpawnEffect = "hero_deploy"\nMoveEffect = ""\n'
+            'DeathEffect = "hero_die"\n'
+            '[EXT.BerserkerHero_BearForm]\nBase = "CHARACTER.BerserkerHero"\nDamageEffect = "claw"\n'
+            '[BUILDING.Cannon]\nDeathEffect = "plain_die"\nHitSpeed = 900\n'
+            '[EXT.Cannon_EV1]\nBase = "CHARACTER.Cannon"\n'
+            '[PROJECTILE.Ball]\nHitEffect = "hit"\n'
+            '[EXT.HeroBall]\nBase = "PROJECTILE.Ball"\nHitEffect = "claw"\n'
+            '[EXT.Graveyard_Spawn]\nBase = "ACTION.Graveyard_Spawn_Base"\n',
+            rows,
+        )
+        self.assertEqual(bake.overlays(rows), [])
+        # The kind is the one the Base names, and a parent in the other unit kind is followed.
+        self.assertEqual(rows[("CHARACTER", "Cannon_EV1")]["Base"], "BUILDING.Cannon")
+        self.assertEqual(bake.row_value(rows, "CHARACTER", "Cannon_EV1", "HitSpeed"), 900)
+        # A form over a form takes both overlays, and an empty value replaces its parent's.
+        self.assertEqual(bake.row_value(rows, "CHARACTER", "BerserkerHero_BearForm", "SpawnEffect"), "hero_deploy")
+        self.assertEqual(bake.row_value(rows, "CHARACTER", "BerserkerHero_BearForm", "HitSpeed"), 600)
+        self.assertEqual(bake.row_value(rows, "CHARACTER", "BerserkerHero", "MoveEffect"), "")
+        self.assertEqual(bake.row_value(rows, "PROJECTILE", "HeroBall", "HitEffect"), "claw")
+        # An action overlay is no kind the bake walks.
+        self.assertNotIn(("ACTION", "Graveyard_Spawn"), rows)
+        effects = {
+            name: {"RenderableComponents": [{"Sound": "soundbanks/b/" + name}]}
+            for name in ("plain_deploy", "hit", "steps", "plain_die", "hero_deploy", "hero_die", "claw")
+        }
+        with mock.patch.object(bake, "clips_of", return_value=("-", "-")):
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        side0 = [m for m in moments if m.split("\t")[3] == "0" and m.split("\t")[1].startswith("BerserkerHero")]
+        self.assertEqual(
+            side0,
+            [
+                "moment\tBerserkerHero\tSpawnEffect\t0\t0\tb/hero_deploy\t0",
+                "moment\tBerserkerHero\tDeathEffect\t0\t0\tb/hero_die\t0",
+                "moment\tBerserkerHero\tDamageEffect\t0\t0\tb/hit\t0",
+                "moment\tBerserkerHero_BearForm\tSpawnEffect\t0\t0\tb/hero_deploy\t0",
+                "moment\tBerserkerHero_BearForm\tDeathEffect\t0\t0\tb/hero_die\t0",
+                "moment\tBerserkerHero_BearForm\tDamageEffect\t0\t0\tb/claw\t0",
+            ],
+        )
+        self.assertIn("moment\tHeroBall\tProjectileImpact\t0\t0\tb/claw\t0", moments)
+        self.assertIn("Cannon_EV1", [r.split("\t")[1] for r in row_lines])
+
+    def test_a_3d_form_has_no_2d_clip_timing(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Bowler]\nFileName = "sc/chr_bowler.sc"\nBlueExportName = "bowler_blue"\n'
+            'MoveEffect = "steps"\nAttackStartEffect = "windup"\nSpawnEffect = "deploy"\n'
+            '[EXT.BowlerHero]\nBase = "CHARACTER.Bowler"\nPrefabAsset = "sc3d/bowler"\nSpawnEffect = "hero_deploy"\n',
+            rows,
+        )
+        bake.overlays(rows)
+        effects = {
+            name: {"RenderableComponents": [{"Sound": "soundbanks/b/" + name}]}
+            for name in ("steps", "windup", "deploy", "hero_deploy")
+        }
+        with mock.patch.object(bake, "clips_of", return_value=("10,5,30", "20,4,12,30")) as clips:
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        # The 2D row keeps its clips and moments; the 3D form gets neither clip nor clip moments.
+        self.assertEqual(clips.call_count, 1)
+        self.assertEqual(
+            [r.split("\t")[1:2] + r.split("\t")[6:8] for r in row_lines],
+            [["Bowler", "10,5,30", "20,4,12,30"], ["BowlerHero", "-", "-"]],
+        )
+        hero = [m.split("\t")[2] for m in moments if m.split("\t")[1] == "BowlerHero" and m.split("\t")[3] == "0"]
+        self.assertEqual(hero, ["SpawnEffect"])
+        self.assertIn(("moment", "BowlerHero AttackStartEffect", "a 3D form: which clip times it is not read"), gaps)
+        self.assertIn(("moment", "BowlerHero MoveEffect", "a 3D form: which clip times it is not read"), gaps)
+
+    def test_card_tables_merge_their_toml_rows_as_crforge_does(self):
+        def table(*rows):
+            head = "Name,Effect,CastSound,Mirror,CardForm,EvolvedSpells\nstring,string,string,boolean,string,string\n"
+            return (head + "".join(",".join(r) + "\n" for r in rows)).encode()
+
+        files = {
+            "csv_logic/spells_characters.csv": table(("Knight", "CharacterDeploy", "", "", "", ""), ("Knight", "dup", "", "", "", "")),
+            "csv_logic/spells_buildings.csv": table(("Elixir Collector", "", "soundbanks/b/cast", "", "", "")),
+            "csv_logic/spells_other.csv": table(("Mirror", "deploy_mirror", "soundbanks/b/cast", "TRUE", "", "")),
+            "csv_logic/spells_evolved.csv": table(("Knight_EV1", "CharacterDeploy", "", "", "", ""), ("Mirror_EV1", "CharacterDeploy", "", "", "", "")),
+            "csv_logic/spells_hero_form.csv": table(("Knight_hero", "CharacterDeploy", "", "", "HeroForm", "")),
+        }
+        toml = {
+            "assets/csv_logic/characters/knight_hero_spell.toml": '[SPELL_HERO.Knight_hero]\nCardForm = "HeroForm"\n'
+            '[SPELL_CHARACTER.Knight]\nEvolvedSpells = ["Knight_EV1", "Knight_hero"]\n',
+            "assets/csv_logic/characters/mirror_ev1_spell.toml": '[SPELL_EVOLVED.Mirror_EV1]\nEffect = "vfx_mirror"\n  Mirror = true\n',
+            "assets/csv_logic/spells_other.toml": '[Mirror]\n\tEvolvedSpells = ["Mirror_EV1"]\n',
+            "assets/csv_logic/spells_buildings.toml": '["Elixir Collector"]\n\tCastSound = "soundbanks/b/other"\n',
+            "assets/csv_logic/buffs.toml": '[Knight]\nEffect = "not_a_spell"\n',
+        }
+
+        class Apk:
+            def namelist(self):
+                return sorted(toml)
+
+            def read(self, name):
+                return toml[name].encode()
+
+        spells = bake.read_spells(Apk(), lambda name: files[name])
+        self.assertEqual(spells["Knight"], ("spells_characters", {
+            "CastSound": "", "Effect": "CharacterDeploy", "Mirror": 0, "CardForm": "", "EvolvedSpells": ["Knight_EV1", "Knight_hero"]}))
+        self.assertEqual(spells["Mirror_EV1"][1]["Effect"], "vfx_mirror")
+        self.assertEqual(spells["Mirror_EV1"][1]["Mirror"], 1)
+        self.assertEqual(spells["Mirror"][1]["EvolvedSpells"], ["Mirror_EV1"])
+        self.assertEqual(spells["Elixir Collector"][1]["CastSound"], "soundbanks/b/other")
+        self.assertEqual(
+            [(f, bake.play_row(spells, "Knight", f)) for f in ("BASIC", "EVOLVED", "HERO")],
+            [("BASIC", "Knight"), ("EVOLVED", "Knight_EV1"), ("HERO", "Knight_hero")],
+        )
+        self.assertEqual(bake.play_row(spells, "Elixir Collector", "HERO"), "Elixir Collector")
+        self.assertIsNone(bake.play_row(spells, "Nothing", "BASIC"))
+
+    def test_a_play_names_its_rows_and_their_sounds_and_a_mirror_is_a_gap(self):
+        blank = {"CastSound": "", "Effect": "", "Mirror": 0, "CardForm": "", "EvolvedSpells": []}
+        spells = {
+            "Knight": ("spells_characters", dict(blank, Effect="Deploy", EvolvedSpells=["Knight_hero"])),
+            "Fireball": ("spells_other", dict(blank, CastSound="soundbanks/f/cast")),
+            "Mirror": ("spells_other", dict(blank, CastSound="soundbanks/f/cast", Mirror=1)),
+            "Knight_hero": ("spells_hero_form", dict(blank, Effect="Deploy", CardForm="HeroForm")),
+        }
+        effects = {"Deploy": {"RenderableComponents": [{"Sound": "soundbanks/u/deploy"}]}}
+        keys, gaps = set(), []
+        moments = bake.walk_plays(spells, effects, keys, gaps)
+        self.assertEqual(
+            moments,
+            [
+                "play\tKnight\tBASIC\tKnight",
+                "play\tKnight\tHERO\tKnight_hero",
+                "play\tFireball\tBASIC\tFireball",
+                "moment\tFireball\tSPELL.CastSound\t0\t0\tf/cast\t0",
+                "moment\tFireball\tSPELL.CastSound\t1\t0\tf/cast\t0",
+                "moment\tKnight\tSPELL.Effect\t0\t0\tu/deploy\t0",
+                "moment\tKnight\tSPELL.Effect\t1\t0\tu/deploy\t0",
+                "moment\tKnight_hero\tSPELL.Effect\t0\t0\tu/deploy\t0",
+                "moment\tKnight_hero\tSPELL.Effect\t1\t0\tu/deploy\t0",
+            ],
+        )
+        self.assertEqual(keys, {"f/cast", "u/deploy"})
+        self.assertEqual([g[:2] for g in gaps], [("play", "Mirror BASIC")])
 
     def test_event_keys(self):
         self.assertEqual(bake.event_key("soundbanks/card/card_x"), "card/card_x")

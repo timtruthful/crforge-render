@@ -53,13 +53,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import texture2ddecoder
 from PIL import Image
 
-from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sha, unpack, write_json
+from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sha, truthy, unpack, write_json
 
 # The actors this bake draws: the first (docs/findings/3d-first-actor.md), then the forms that need
 # nothing more than several meshes on one skin and the rest-pose face rule, then the forms whose attack
-# is a Random state, then the forms whose attacks follow their row's attack sequence
-# (docs/findings/3d-more-actors.md). Every other 3D form is refused by a gate here or is left out for a
-# reason that page lists.
+# is a Random state, then the forms whose attacks follow their row's attack sequence, then the hero
+# Wizard, whose wings are effect materials, then the hero Mega Minion, whose attack is timed by its
+# action_frame1 (docs/findings/3d-more-actors.md). Every other 3D form is
+# refused by a gate here or is left out for a reason that page lists.
 ACTORS = (
     "MinionGiant",
     "ElectroGiant_EV1",
@@ -75,6 +76,8 @@ ACTORS = (
     "BerserkerHero",
     "BerserkerHero_BearForm",
     "BowlerHero",
+    "WizardHero",
+    "MegaMinionHero",
 )
 
 GLOBALS = "assets/csv_client/client_globals.csv"
@@ -125,15 +128,15 @@ CONVERTER_TIMEOUT = 300
 # another is refused.
 DRAWN_BLEND_MODE = 4
 
-# A .rmat is a FlatBuffer with no schema in the package; its fields were read from all 1,900 of them
-# (docs/findings/3d-more-actors.md, "Material overrides"). The root table: the parent .rmat's path,
-# the variables, the shader (only the last .rmat of a chain names one), and field 6, believed to be
-# the blend mode: 5 or 6 on 1,691 of the 1,695 vfx materials, and on 9 of the 186 uber_pbr ones,
-# which are glass, bubbles, masks and an "invisible" material; 177 uber_pbr materials leave it unset.
-# Its values fit the client's blend modes (5 alpha, 6 additive_alpha, unset the default, 4 opaque),
-# but the client's .rmat parser was not found, so it stays a fail-closed guard.
-# Each variable is a table of its name, a type byte and a value table; a texture's value table holds
-# its path, empty where a base material only declares the slot.
+# A .rmat is a FlatBuffer with no schema in the package. Its fields were read from all 1,900 of them
+# and from client 16.402.20's parser, FUN_013c5bac (docs/findings/3d-more-actors.md, "Material
+# overrides" and "The hero Wizard's wings"). The root table: the parent .rmat's path (the client
+# builds the material over that base material), the variables, the shader (read only from a .rmat
+# with no parent), and field 6, the blend mode: the client maps it through its own tables into
+# the material's blend factors, and a .rmat without it is drawn with blending off.
+# Each variable is a table of its name, a type byte and a value table: a float (1), a vector of 2
+# to 4 floats (2 to 4), a texture (6: its path, empty where a base material only declares the slot,
+# and two sampler numbers) or a bool (7). A value the table leaves out is 0.
 RMAT_PARENT = 1
 RMAT_VARIABLES = 2
 RMAT_SHADER = 5
@@ -141,7 +144,36 @@ RMAT_BLEND = 6
 VARIABLE_NAME = 0
 VARIABLE_TYPE = 1
 VARIABLE_VALUE = 2
+FLOAT_VARIABLE = 1
+VECTOR_VARIABLES = {2: 2, 3: 3, 4: 4}
 TEXTURE_VARIABLE = 6
+BOOL_VARIABLE = 7
+# A .rmat's field 6 as client 16.402.20 maps it (FUN_013c5bac, through its tables at 0x443908,
+# 0x443940 and 0x443924): 5 adds the colour times its alpha over what is drawn times one minus it,
+# and 6 adds the colour times its alpha onto it. These two are the blends an effect material is
+# drawn with; another is refused.
+EFFECT_BLENDS = {5: "alpha", 6: "additive_alpha"}
+# The effect shader drawn, with its uniforms as its fragment shader declares them, each with the
+# number of floats it holds, and the texture slots each of its keywords samples
+# (sc3d/shaders/vfx_mask2.frag.shader; docs/findings/3d-more-actors.md, "The hero Wizard's wings").
+EFFECT_SHADER = "vfx_mask2"
+EFFECT_UNIFORMS = {
+    "mainTex_UV": 4,
+    "main_speedxy": 2,
+    "mainColor": 4,
+    "maskTex_UV": 4,
+    "mask_speedxy_pow_mul": 4,
+    "mask_rgba_selector": 4,
+    "distortionTex_UV": 4,
+    "dist_speedxy_wmain_wmask": 4,
+    "dist_rgba_selector": 4,
+    "dissolveTex_UV": 4,
+    "disv_speedxy": 2,
+    "disv_rgba_selector": 4,
+    "disv_amount": 1,
+    "disv_edge_hardness": 1,
+}
+EFFECT_SLOTS = {"always": ("mainTex", "maskTex"), "distortion": ("distortionTex",), "dissolve": ("dissolveTex",), "mask2Dissolve": ("maskTex2",)}
 # The one shader drawn: the one the embedded materials of every baked actor name.
 DRAWN_SHADER = "uber_pbr"
 # Longer than any chain in the package (three .rmat files); a longer one is refused as a likely loop.
@@ -186,8 +218,9 @@ def accessor(gltf, binary, index):
 
 
 def read_rmat(data):
-    """A .rmat's parent, shader, field 6 and texture variables (see RMAT_PARENT). A FlatBuffer that
-    does not read as one is refused."""
+    """A .rmat's parent, shader, field 6, texture variables and other values (see RMAT_PARENT): a
+    float as a number, a vector as a list, a bool as a bool. A FlatBuffer that does not read as one
+    is refused."""
 
     def u32(at):
         if at < 0:
@@ -216,23 +249,35 @@ def read_rmat(data):
     def referenced(at):
         return at + u32(at)
 
+    def f32(value, index):
+        return rounded(struct.unpack_from("<f", data, value[index])[0]) if index in value else 0.0
+
     try:
         root = fields(u32(0))
-        textures = {}
+        textures, values = {}, {}
         if RMAT_VARIABLES in root:
             vector = referenced(root[RMAT_VARIABLES])
             for element in range(u32(vector)):
                 variable = fields(referenced(vector + 4 + 4 * element))
-                if variable.get(VARIABLE_TYPE) is None or data[variable[VARIABLE_TYPE]] != TEXTURE_VARIABLE:
+                if variable.get(VARIABLE_TYPE) is None:
                     continue
+                kind = data[variable[VARIABLE_TYPE]]
                 name = string(variable[VARIABLE_NAME])
                 value = fields(referenced(variable[VARIABLE_VALUE])) if VARIABLE_VALUE in variable else {}
-                textures[name] = string(value[0]) if 0 in value else ""
+                if kind == TEXTURE_VARIABLE:
+                    textures[name] = string(value[0]) if 0 in value else ""
+                elif kind == FLOAT_VARIABLE:
+                    values[name] = f32(value, 0)
+                elif kind in VECTOR_VARIABLES:
+                    values[name] = [f32(value, index) for index in range(VECTOR_VARIABLES[kind])]
+                elif kind == BOOL_VARIABLE:
+                    values[name] = 0 in value and data[value[0]] != 0
         return {
             "parent": string(root[RMAT_PARENT]) if RMAT_PARENT in root else None,
             "shader": string(root[RMAT_SHADER]) if RMAT_SHADER in root else None,
             "blend": u32(root[RMAT_BLEND]) if RMAT_BLEND in root else None,
             "textures": dict(sorted(textures.items())),
+            "values": dict(sorted(values.items())),
         }
     except (struct.error, IndexError, KeyError, UnicodeDecodeError) as error:
         raise Refused("a .rmat that does not read as a material: %s" % error) from None
@@ -240,33 +285,94 @@ def read_rmat(data):
 
 def resolve_rmat(path, read):
     """A material override's .rmat through its parent chain (docs/findings/3d-pipeline.md, P-005):
-    the shader the chain names, each field 6 it states, and each texture slot's path from the
-    nearest .rmat that declares the slot. read takes a package path and gives its bytes."""
-    chain, shader, blends, textures = [], None, [], {}
+    the shader the chain names, each field 6 it states, the blend mode the client draws it with (the
+    first .rmat's field 6: client 16.402.20 sets it from the .rmat it parses, not from the base
+    material, and none is blending off), and each texture slot's path and each other value from the
+    nearest .rmat that states it. read takes a package path and gives its bytes."""
+    chain, shader, blends, textures, values, blend = [], None, [], {}, {}, None
     while path is not None:
         if path in chain or len(chain) == RMAT_CHAIN_LIMIT:
             raise Refused("the .rmat chain from %s does not end" % chain[0])
         chain.append(path)
         material = read_rmat(read(path))
+        if len(chain) == 1:
+            blend = material["blend"]
         if material["shader"] is not None and shader is None:
             shader = material["shader"]
         if material["blend"] is not None:
             blends.append(material["blend"])
         for slot, texture in material["textures"].items():
             textures.setdefault(slot, texture)
+        for name, value in material["values"].items():
+            values.setdefault(name, value)
         path = "assets/" + material["parent"] if material["parent"] else None
-    return {"chain": chain, "shader": shader, "blends": blends, "textures": dict(sorted(textures.items()))}
+    return {
+        "chain": chain,
+        "shader": shader,
+        "blends": blends,
+        "blend": blend,
+        "textures": dict(sorted(textures.items())),
+        "values": dict(sorted(values.items())),
+    }
 
 
 def check_override(resolved):
-    """Refuses a resolved override that would not be drawn as the game draws it: a shader but
-    uber_pbr, or a stated field 6 (believed the blend mode; an opaque hero material never states
-    it). An uber_pbr override is laid over the mesh's embedded material (overlay_textures)."""
+    """Refuses a resolved override that would not be drawn as the game draws it. An uber_pbr
+    override is laid over the mesh's embedded material (overlay_textures) and drawn opaque, so one
+    whose chain states field 6 is refused: the blend mode it states is not drawn for uber_pbr. A
+    vfx_mask2 override is used as it is, and drawn with its blend mode, which must be one of
+    EFFECT_BLENDS. Any other shader is refused."""
     source = resolved["chain"][0]
+    if resolved["shader"] == EFFECT_SHADER:
+        if resolved["blend"] not in EFFECT_BLENDS:
+            raise Refused("the effect material override %s has blend mode %s, not one drawn" % (source, resolved["blend"]))
+        return
     if resolved["shader"] != DRAWN_SHADER:
         raise Refused("the material override %s resolves to shader %s" % (source, resolved["shader"]))
     if resolved["blends"]:
-        raise Refused("the material override %s states field 6 (believed the blend mode) %s" % (source, resolved["blends"]))
+        raise Refused("the material override %s states field 6, the blend mode, %s" % (source, resolved["blends"]))
+
+
+def effect_material(resolved):
+    """A vfx_mask2 override as the plugin draws it: its blend mode, the keywords that pick the
+    shader's variant, each uniform, and the texture each slot the variant samples is drawn with.
+
+    The keywords are taken from the material's bools by their names (believed: no mapping of the
+    bools to the shader's keywords was found in the package or the client): COLOR_AS_ALPHA from
+    color_as_alpha, DISSOLVE from enableDissolve, MASK_2_DISSOVE from enableMask2Dissolve, and
+    DISTORTION, which no bool names, where the chain gives distortionTex a texture. A billboard
+    (enableBillboard) is refused. A uniform the chain does not state, or a texture slot the variant
+    samples that it gives no texture, is refused."""
+    source, values, textures = resolved["chain"][0], resolved["values"], resolved["textures"]
+    if values.get("enableBillboard"):
+        raise Refused("the effect material override %s is a billboard" % source)
+    keywords = {
+        "colorAsAlpha": bool(values.get("color_as_alpha")),
+        "distortion": bool(textures.get("distortionTex")),
+        "dissolve": bool(values.get("enableDissolve")),
+        "mask2Dissolve": bool(values.get("enableDissolve")) and bool(values.get("enableMask2Dissolve")),
+    }
+    uniforms = {}
+    for name, size in EFFECT_UNIFORMS.items():
+        value = values.get(name)
+        value = [value] if isinstance(value, float) else value
+        if not isinstance(value, list) or len(value) != size:
+            raise Refused("the effect material override %s gives %s no value of %d floats" % (source, name, size))
+        uniforms[name] = value
+    slots = {}
+    for keyword, needs in EFFECT_SLOTS.items():
+        if keyword != "always" and not keywords[keyword]:
+            continue
+        for slot in needs:
+            if not textures.get(slot):
+                raise Refused("the effect material override %s gives %s no texture" % (source, slot))
+            slots[slot] = textures[slot].split("#")[0]
+    return {
+        "blend": EFFECT_BLENDS[resolved["blend"]],
+        "keywords": keywords,
+        "uniforms": uniforms,
+        "textures": dict(sorted(slots.items())),
+    }
 
 
 def overlay_textures(resolved, embedded):
@@ -500,6 +606,26 @@ def check_hides(states, model, clips):
                 raise Refused("ASM state %s hides %s until frame %d of a clip of %d" % (name, hide["part"], hide["to"], frames))
 
 
+def actor_row(row, prefab_path, states, remap):
+    """The row's columns an actor carries."""
+    fields = {
+        "prefab": prefab_path,
+        "flyingHeight": int(number(row, "FlyingHeight")),
+        "hitSpeedMs": int(number(row, "HitSpeed")),
+        "loadTimeMs": int(number(row, "LoadTime")),
+        "deployTimeMs": int(number(row, "DeployTime")),
+    }
+    sequence = attack_sequence(row, states, remap)
+    if sequence is not None:
+        # Written only for a row the client draws by its sequence, so the other actors' bytes stay.
+        fields["attackSequence"] = sequence
+    if truthy(row.get("IngamePathfindVisible")):
+        # The client shows the run in INGAME_PATHFIND only for such a row (docs/findings/state-clips.md).
+        # Written only where set: no baked actor's row sets it, so their bytes stay.
+        fields["ingamePathfindVisible"] = True
+    return fields
+
+
 def attack_sequence(row, states, remap):
     """The row's AttackSequence when the client picks the attack's ASM state by it, or None.
 
@@ -507,7 +633,7 @@ def attack_sequence(row, states, remap):
     animation at slot 6 or 7 (docs/findings/3d-more-actors.md, "Attack sequences"). A row the client
     times by `AttackStateCount`, or that sets `ResetHitTimerWhenNoTarget` (another branch of the
     switch, not read in full), is refused rather than drawn by the wrong rule; so is a step whose
-    state is not baked, is a `Random`, or has no `action_frame` to time its switch by."""
+    state is not baked, is a `Random`, or has no release marker to time its switch by (release_frame)."""
     order = row.get("AttackSequence") or []
     if not isinstance(order, list) or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in order):
         raise Refused("AttackSequence is not a list of entries: %r" % (order,))
@@ -524,9 +650,29 @@ def attack_sequence(row, states, remap):
             raise Refused("attack sequence entry %d's ASM state %s is not baked" % (entry, name))
         if "random" in state:
             raise Refused("attack sequence entry %d's ASM state %s is a Random" % (entry, name))
-        if state["markers"].get("action_frame", 0) <= 0:
-            raise Refused("attack sequence entry %d's ASM state %s has no action_frame" % (entry, name))
+        if release_frame(state["markers"]) <= 0:
+            raise Refused("attack sequence entry %d's ASM state %s has no release marker" % (entry, name))
     return list(order)
+
+
+def release_frame(markers):
+    """The marker frame the client times an attack by: `action_frame`, else `action_frame1`, else 0.
+
+    Read in client 16.402.20's attack frame routine (docs/findings/3d-more-actors.md, "The Mega
+    Minion's attack marker"; so approximated): with no `action_frame` it takes `action_frame1`, except
+    for a `Kamikaze` row under a second test not identified, which check_release refuses."""
+    return markers.get("action_frame", markers.get("action_frame1", 0))
+
+
+def check_release(row, states, remap):
+    """Refuses a `Kamikaze` row whose attack state has no `action_frame`: for it the client may time
+    no hit at all, by a test of the row not identified (docs/findings/3d-more-actors.md)."""
+    if not row.get("Kamikaze"):
+        return
+    for slot in (str(ATTACK_SLOT),) + tuple(str(s) for s in SEQUENCE_SLOTS.values()):
+        state = states.get(remap.get(slot))
+        if state is not None and "action_frame" not in state.get("markers", {}):
+            raise Refused("a Kamikaze row whose attack state %s has no action_frame" % remap.get(slot))
 
 
 def remap_table(remapping):
@@ -993,10 +1139,10 @@ def run_bake(args, apk):
     os.makedirs(out_dir, exist_ok=True)
     outputs = {}
     for name, actor, images in baked:
-        for texture, image in zip(actor["textures"], images):
-            image.save(os.path.join(out_dir, texture["file"]), optimize=False)
+        for file, image in images:
+            image.save(os.path.join(out_dir, file), optimize=False)
         write_json(os.path.join(out_dir, name + ".json"), actor, compact=True)
-        for relative in [t["file"] for t in actor["textures"]] + [name + ".json"]:
+        for relative in [file for file, _ in images] + [name + ".json"]:
             with open(os.path.join(out_dir, relative), "rb") as written:
                 outputs["3d/" + relative] = short_sha(written.read())
     write_json(
@@ -1058,6 +1204,27 @@ def bake_actor(context, name, gaps):
     textures, images = [], []
     for index, material in enumerate(materials):
         override = material.get("override")
+        if override is not None and override["resolved"]["shader"] == EFFECT_SHADER:
+            # check_override has refused any blend mode not drawn. The client uses an effect
+            # material as it is, with nothing taken from the embedded one.
+            effect = effect_material(override["resolved"])
+            files = {}
+            for slot, path in effect["textures"].items():
+                image, _ = decode_ktx2(read("assets/" + path))
+                files[slot] = "%s_%d_%s.png" % (name, index, slot)
+                images.append((files[slot], image))
+            effect["textures"] = {slot: {"source": effect["textures"][slot], "file": files[slot]} for slot in sorted(files)}
+            textures.append(
+                {
+                    "material": material.get("name", ""),
+                    "shader": EFFECT_SHADER,
+                    "override": override["resolved"]["chain"],
+                    "file": files["mainTex"],
+                    "srgb": False,
+                    "effect": effect,
+                }
+            )
+            continue
         if override is None:
             shader = material.get("extensions", {}).get("SC_shader", {})
             slots = shader.get("variables", {}).get("textures", {})
@@ -1084,7 +1251,7 @@ def bake_actor(context, name, gaps):
         if override is not None:
             texture["override"] = override["resolved"]["chain"]
         textures.append(texture)
-        images.append(image)
+        images.append((texture["file"], image))
         for slot in sorted(slots):
             if slot != "diffuseTex":
                 gaps.append({"actor": name, "material": material.get("name", ""), "texture": slot, "why": "not drawn: the shading is approximated"})
@@ -1095,17 +1262,8 @@ def bake_actor(context, name, gaps):
     forward, pairs = face_direction(model)
     reach, low, high = skinned_bounds(model, list(clips.values()))
     remap = remap_table(remapping)
-    row_fields = {
-        "prefab": prefab_path,
-        "flyingHeight": int(number(row, "FlyingHeight")),
-        "hitSpeedMs": int(number(row, "HitSpeed")),
-        "loadTimeMs": int(number(row, "LoadTime")),
-        "deployTimeMs": int(number(row, "DeployTime")),
-    }
-    sequence = attack_sequence(row, states, remap)
-    if sequence is not None:
-        # Written only for a row the client draws by its sequence, so the other actors' bytes stay.
-        row_fields["attackSequence"] = sequence
+    check_release(row, states, remap)
+    row_fields = actor_row(row, prefab_path, states, remap)
     actor = {
         "name": name,
         "row": row_fields,

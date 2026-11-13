@@ -48,7 +48,7 @@ Findings: [`../findings/first-slice-render.md`](../findings/first-slice-render.m
 - confidence: Believed. Approximated, see `run-clip-phase`.
 
 ### w22-clip-selection: state to clip
-- decision: `MOVING`, `SPAWN_PATHFIND`, `INGAME_PATHFIND` and `ROUTE_FOLLOWING_ALTERNATE` run; `ATTACKING` attacks; everything else idles.
+- decision: `MOVING`, `SPAWN_PATHFIND`, `INGAME_PATHFIND` and `ROUTE_FOLLOWING_ALTERNATE` run; `ATTACKING` attacks; everything else idles. Superseded for the pathfinding and route states by `state-table-002` ([`state-clips.md`](state-clips.md)): only `MOVING`, and `INGAME_PATHFIND` for a row with `IngamePathfindVisible`, run.
 - source:
     - libg: W-05's clip selection table: moving is slot 0 `_run1_`, attacking slot 2 `_attack1_`, idle slot 1, deploy falls back to idle when no clip exists.
     - asset: chr_archer.sc has `idle1`, `run1` and `attack1` only

@@ -38,7 +38,7 @@ Questions 1 to 11 are from [`data-triggers.md`](data-triggers.md#what-the-data-c
 | 1 | Which sim state selects which 2D clip? | [Selection](#clip-selection), mostly answered | Known (code) for structure; Believed for state meanings |
 | 1b | When does a clip restart? | Attack: from the timer, no restart event. Others: not fully read | Known (code), partial |
 | 2 | How does facing map to directions 1 to 9? | [Direction](#direction-selection), answered for directional clips | Known (code) |
-| 2b | `HasRotationOnTimeline` frame choice | Not answered. The loader offset was unreliable | Unknown |
+| 2b | `HasRotationOnTimeline` frame choice | Not answered. The loader offset was unreliable. Answered since (issues #111 and #118, [`aim-angles.md`](aim-angles.md)): the row's byte `+0x588`; its clip holds and its `turret` child takes the frame | Unknown here; Known (code) since |
 | 3 | How does clip time map to sim time? | [Attack rule](#attack-clip-timing), answered | Known (code) |
 | 4 | Is an effect fired at the sim moment or at a clip frame? | `MoveEffect` and `AttackStartEffect`: from clip progress. `LandingEffect`, `TakeDamageEffect` and one `SpawnEffect` path: from logic code. [Others are gap G6](#tracked-gaps) | Known (code) for those named |
 | 5 | What sets each `AnimState` integer? | Believed to be the same numbering as the 2D clip slots | Believed |

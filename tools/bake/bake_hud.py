@@ -58,6 +58,7 @@ from bake_roster import (  # noqa: E402
     read_sc,
     read_sctx,
     round_float,
+    truthy,
     short_sha,
     unpack,
     write_json,
@@ -77,6 +78,21 @@ UI_EXPORTS = (
     # The deploy timer the client shows where a troop card is played: the viewer's and the other side's.
     "troopDeployTimer_player",
     "troopDeployTimer_enemy",
+    # The deploy-area overlay's base and border pieces, which the client lays on each tile a side may
+    # not deploy on (docs/findings/hud.md, "The deploy-area overlay").
+    "deployArea_base",
+    "deployArea_side_top",
+    "deployArea_side_right",
+    "deployArea_side_bottom",
+    "deployArea_side_left",
+    "deployArea_corner_rightTop",
+    "deployArea_corner_rightBottom",
+    "deployArea_corner_leftBottom",
+    "deployArea_corner_leftTop",
+    "deployArea_innerCorner_topRight",
+    "deployArea_innerCorner_bottomRight",
+    "deployArea_innerCorner_bottomLeft",
+    "deployArea_innerCorner_topLeft",
 )
 # Children with no value to show or that the client only shows for a button. Their clips are left
 # out, which also keeps the scaling grids under the cheer buttons out of the bake. The elixir bar's
@@ -345,6 +361,12 @@ def deploy_timer(header, row, entity):
     for the second; the other side's reads SummonCharacter alone. Either shows a timer only for a row whose
     SpawnPathfindSpeed is 0, over its DeployTime. The table's SummonCharactersList, also counted by the
     client, has no column in this build's card tables. entity(name) is a CHARACTER or BUILDING row, or None.
+
+    "mark" is what 16.402.20's card play construction hands each unit's graphics as it makes them: for a
+    card with a SummonCharacter and no SummonCharacterSecond, whose row does not tunnel in and has a
+    DeployTime, the k-th of n units starts its drop once (DeployDelay * k / n) mod DeployTime of its deploy
+    time has run, the row's DeployDelay and DeployTime. A card with a second character takes a mark by
+    its units' angle instead, not baked. None is written when DeployDelay is 0, as every mark is then 0.
     """
     def column(name):
         return row[header.index(name)] if name in header else ""
@@ -373,6 +395,46 @@ def deploy_timer(header, row, entity):
     if not value:
         return None
     value["units"] = units
+    found = entity(first) if first and not second else None
+    if found is not None and not number(found, "SpawnPathfindSpeed"):
+        delay, length = number(found, "DeployDelay"), number(found, "DeployTime")
+        if delay > 0 and length > 0:
+            value["mark"] = {"delayMs": delay, "ms": length}
+    return value
+
+
+# A card's columns the client's deploy-area overlay reads (docs/findings/hud.md, "The deploy-area overlay"):
+# the baked key, and its column in the card tables.
+DEPLOY_FLAGS = (
+    ("projectile", "Projectile"),
+    ("spellAsDeploy", "SpellAsDeploy"),
+    ("enemySide", "CanDeployOnEnemySide"),
+    ("ownTroops", "OnlyOwnTroops"),
+    ("fullLane", "FullLaneDeploy"),
+)
+
+
+def deploy_overlay(header, row):
+    """What 16.402.20's deploy-area overlay reads of a card (FUN_009cb0f4, FUN_00969d44), only what is set.
+
+    "summons": the card's first summoned row is not empty (FUN_00f7e840): a SummonCharacter, or a
+    SummonCharacterSecond with a SummonCharacterSecondCount above 0; the client's SummonCharactersList has
+    no column in this build's card tables. "radius": its Radius is above 0. The rest are its columns
+    Projectile (not empty), SpellAsDeploy, CanDeployOnEnemySide, OnlyOwnTroops and FullLaneDeploy.
+    """
+    def column(name):
+        return row[header.index(name)] if name in header else ""
+
+    second_count = column("SummonCharacterSecondCount")
+    value = {}
+    if column("SummonCharacter") or (column("SummonCharacterSecond") and second_count and int(second_count) > 0):
+        value["summons"] = True
+    radius = column("Radius")
+    if radius and int(radius) > 0:
+        value["radius"] = True
+    for key, name in DEPLOY_FLAGS:
+        if truthy(column(name)):
+            value[key] = True
     return value
 
 
@@ -527,6 +589,9 @@ def run_bake(args, apk):
             evolved = row[header.index("EvolvedSpells")] if "EvolvedSpells" in header else ""
             if evolved:
                 cards[name]["evolved"] = evolved
+            deploy = deploy_overlay(header, row)
+            if deploy:
+                cards[name]["deploy"] = deploy
 
     header, rows = table_rows(apk, "assets/csv_client/texts.csv")
     sources["assets/csv_client/texts.csv"] = short_sha(apk.read("assets/csv_client/texts.csv"))
