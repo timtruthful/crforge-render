@@ -59,7 +59,8 @@ from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sh
 # nothing more than several meshes on one skin and the rest-pose face rule, then the forms whose attack
 # is a Random state, then the forms whose attacks follow their row's attack sequence, then the hero
 # Wizard, whose wings are effect materials, then the hero Mega Minion, whose attack is timed by its
-# action_frame1 (docs/findings/3d-more-actors.md). Every other 3D form is
+# action_frame1, then the hero Knight, whose states are Selectors on EquipState
+# (docs/findings/3d-more-actors.md). Every other 3D form is
 # refused by a gate here or is left out for a reason that page lists.
 ACTORS = (
     "MinionGiant",
@@ -78,6 +79,7 @@ ACTORS = (
     "BowlerHero",
     "WizardHero",
     "MegaMinionHero",
+    "KnightHero",
 )
 
 GLOBALS = "assets/csv_client/client_globals.csv"
@@ -91,6 +93,11 @@ REMAP_GLOBAL = "VANILLA_3D_ACTOR_ANIMATION_REMAPPING"
 # otherwise.
 ATTACK_SLOT = 2
 SEQUENCE_SLOTS = {1: 6, 2: 7, 3: 8}
+
+# The one animation parameter a Selector is baked on (docs/findings/3d-more-actors.md, "Selector",
+# read in client 16.402.20): the client builds, for a row with a shield, a second ASM whose
+# EquipState is 1 beside the first's 0, and shows the second while the unit's shield is above 0.
+EQUIP_PARAMETER = "EquipState"
 
 # Prefab components, by the objectType the census in docs/provenance/3d-pipeline.md read.
 MODEL_COMPONENT = 5001
@@ -493,11 +500,16 @@ def asm_states(asm, remapping):
 
     `AnimClip` states are baked, and `Random` states over `AnimClip` states, with the sub-states they
     draw from, in order and with any repeat kept: the client draws one index of the list
-    (docs/findings/3d-more-actors.md, "Random, Selector and Sequence states"). A reachable state of
-    any other type, a `Random` over one, or a `Random` with `Loop` (which the client draws again on
-    each pass, and the plugin does not) is refused, so that no state is shown as another. A
-    `HideMesh` event is baked as the geometries it hides and its frames (hide_events); one this bake
-    cannot time is refused, since drawing the geometry would show what the game hides."""
+    (docs/findings/3d-more-actors.md, "Random, Selector and Sequence states"). A `Selector` on
+    `EquipState` is baked as its switch values and the sub-state each enters, each a clip state or a
+    `Random` over clips: the client builds a second ASM with `EquipState` 1 for a row with a shield,
+    and shows it while the unit has one (EQUIP_PARAMETER, actor_row). A `Selector` on any other
+    parameter is refused: the battle's `PropState` is not reported (#86), and `MountState`, which
+    the client's mount code sets, is not drawn. A reachable state of any other type, a `Random` over
+    one, or a `Random` with `Loop` (which the client draws again on each pass, and the plugin does
+    not) is refused, so that no state is shown as another. A `HideMesh` event is baked as the
+    geometries it hides and its frames (hide_events); one this bake cannot time is refused, since
+    drawing the geometry would show what the game hides."""
     reachable = {entry["AsmStateName"] for entry in remapping["AnimationStates"]}
     by_name = {state["Name"]: state for state in asm["States"]}
     states = {}
@@ -510,20 +522,47 @@ def asm_states(asm, remapping):
             raise Refused("ASM state %s is a %s" % (name, state["Type"]))
         return dict(clip=asset_name(state["Animation"]), **state_fields(name, state))
 
+    def random_state(name, state):
+        subs = state.get("SubStates", [])
+        if not subs:
+            raise Refused("ASM state %s is a Random with no sub-states" % name)
+        if state.get("Loop"):
+            raise Refused("ASM state %s is a Random with Loop" % name)
+        for sub in subs:
+            if sub not in states:
+                states[sub] = clip_state(sub)
+        return dict(random=list(subs), **state_fields(name, state))
+
+    def entered_state(name):
+        """A state a Selector enters: a clip state, or a Random over clips."""
+        state = by_name.get(name)
+        if state is not None and state["Type"] == "Random":
+            return random_state(name, state)
+        return clip_state(name)
+
+    params = remapping.get("AnimationParams", [])
     for state in asm["States"]:
         name = state["Name"]
         if name not in reachable and name != asm.get("DefaultState"):
             continue
         if state["Type"] == "Random":
-            subs = state.get("SubStates", [])
-            if not subs:
-                raise Refused("ASM state %s is a Random with no sub-states" % name)
-            if state.get("Loop"):
-                raise Refused("ASM state %s is a Random with Loop" % name)
+            states[name] = random_state(name, state)
+        elif state["Type"] == "Selector":
+            index = state.get("Parameter", 0)
+            param = params[index].get("Name") if isinstance(index, int) and 0 <= index < len(params) else None
+            if param != EQUIP_PARAMETER:
+                raise Refused("ASM state %s is a Selector on %s, which is not drawn" % (name, param or index))
+            subs, values = state.get("SubStates", []), state.get("SwitchValues")
+            if not subs or not isinstance(values, list) or len(values) != len(subs):
+                raise Refused("ASM state %s is a Selector whose switch values do not match its sub-states" % name)
+            if not all(isinstance(v, int) and not isinstance(v, bool) for v in values):
+                raise Refused("ASM state %s is a Selector with switch values %r" % (name, values))
             for sub in subs:
                 if sub not in states:
-                    states[sub] = clip_state(sub)
-            states[name] = dict(random=list(subs), **state_fields(name, state))
+                    states[sub] = entered_state(sub)
+            states[name] = dict(
+                selector=[{"value": v, "state": sub} for v, sub in zip(values, subs)], **state_fields(name, state)
+            )
         elif name not in states:
             states[name] = clip_state(name)
     if asm.get("DefaultState") not in states:
@@ -619,6 +658,10 @@ def actor_row(row, prefab_path, states, remap):
     if sequence is not None:
         # Written only for a row the client draws by its sequence, so the other actors' bytes stay.
         fields["attackSequence"] = sequence
+    if number(row, "ShieldHitpoints") > 0:
+        # The client builds the second ASM, EquipState 1, only for such a row (EQUIP_PARAMETER).
+        # Written only where set: no other baked actor's row has a shield, so their bytes stay.
+        fields["equipShield"] = True
     if truthy(row.get("IngamePathfindVisible")):
         # The client shows the run in INGAME_PATHFIND only for such a row (docs/findings/state-clips.md).
         # Written only where set: no baked actor's row sets it, so their bytes stay.
@@ -648,8 +691,8 @@ def attack_sequence(row, states, remap):
         state = states.get(name)
         if state is None:
             raise Refused("attack sequence entry %d's ASM state %s is not baked" % (entry, name))
-        if "random" in state:
-            raise Refused("attack sequence entry %d's ASM state %s is a Random" % (entry, name))
+        if "random" in state or "selector" in state:
+            raise Refused("attack sequence entry %d's ASM state %s is a %s" % (entry, name, "Random" if "random" in state else "Selector"))
         if release_frame(state["markers"]) <= 0:
             raise Refused("attack sequence entry %d's ASM state %s has no release marker" % (entry, name))
     return list(order)

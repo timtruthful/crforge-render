@@ -102,7 +102,7 @@ final class Actors3d {
         track.runVariant =
             variants < 1 ? 0 : drawIndex(variants, track.random.nextInt(RANDOM_15_BITS + 1));
       }
-      String state = state(actor, entity, track.runVariant);
+      String state = entered(actor, state(actor, entity, track.runVariant), entity);
       if (!state.equals(track.state)) {
         track.state = state;
         track.stateTick = frame.tick();
@@ -155,6 +155,23 @@ final class Actors3d {
         };
     String name = actor.remap.get(slot);
     return name != null && actor.states.containsKey(name) ? name : actor.defaultState;
+  }
+
+  /**
+   * The state an ASM state shows a unit in: a {@code Selector} on {@code EquipState} enters its
+   * entry for the value of the ASM the client shows. The client builds, for a row with a shield, a
+   * second ASM whose {@code EquipState} is 1 beside the first's 0, and each update shows the second
+   * while the unit's shield is above 0 (read in client 16.402.20, so approximated;
+   * docs/findings/3d-more-actors.md, "Selector"). The two are apart, so a change of value enters
+   * the other's state afresh, as a change of state does. Any other state is itself.
+   */
+  static String entered(Actor3d actor, String state, EntityFrame entity) {
+    return actor.states.get(state).entered(equipState(actor, entity));
+  }
+
+  /** The {@code EquipState} of the ASM the client shows a unit with: 1 while its shield is up, else 0. */
+  static int equipState(Actor3d actor, EntityFrame entity) {
+    return actor.equipShield && entity.shield() > 0 ? 1 : 0;
   }
 
   /** Whether the actor's ASM has a baked state at an AnimState slot. */

@@ -99,6 +99,7 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - version: 16.635.3
 - method: chosen from the names.
 - confidence: Believed. See `shield-art`, `top-parts`.
+- notes: the shield clips' switch was since read in client 16.402.20 (`actor3d-134` in [`3d-more-actors.md`](3d-more-actors.md)): a row with `ShieldHitpoints` 1 or more and a non-empty shield export name for the side gets a second set of clips, shown while the unit's shield, its own plus each buff's, is above 0. The API's `shield` is the unit's own only. This row's columns and side were not re-checked against that read.
 
 ### roster-flying: lift
 - superseded in part: the lift is now half of `FlyingHeight`, by [`projectile-flyer-hit`](projectile-pose.md#projectile-flyer-hit-a-shot-meets-its-flying-target). The rest of this entry stands.

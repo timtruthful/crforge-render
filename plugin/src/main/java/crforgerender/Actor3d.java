@@ -134,14 +134,28 @@ final class Actor3d {
    */
   record Hide(String part, int from, int to) {}
 
+  /** A {@code Selector}'s entry: the state it enters when its parameter has this value. */
+  record Switch(int value, String state) {}
+
   /**
    * An ASM state: its clip, whether it loops, its markers' frames, and the parts it hides. A {@code
    * Random} state has no clip of its own; it names the clip states it draws one of, by the client's
-   * odds, a repeated one counting each time (docs/findings/3d-more-actors.md, "Random, Selector and
-   * Sequence states").
+   * odds, a repeated one counting each time. A {@code Selector} on {@code EquipState} has none
+   * either; it names the state, a clip or a {@code Random}, each value of the parameter enters
+   * (docs/findings/3d-more-actors.md, "Random, Selector and Sequence states").
    */
   record State(
-      String name, String clip, boolean loop, Map<String, Integer> markers, List<Hide> hides, List<String> random) {
+      String name,
+      String clip,
+      boolean loop,
+      Map<String, Integer> markers,
+      List<Hide> hides,
+      List<String> random,
+      List<Switch> selector) {
+
+    State(String name, String clip, boolean loop, Map<String, Integer> markers, List<Hide> hides, List<String> random) {
+      this(name, clip, loop, markers, hides, random, List.of());
+    }
 
     /** Whether a part shows at a frame of this state's clip. */
     boolean shows(Part part, int frame) {
@@ -155,6 +169,27 @@ final class Actor3d {
 
     boolean isRandom() {
       return !random.isEmpty();
+    }
+
+    boolean isSelector() {
+      return !selector.isEmpty();
+    }
+
+    /**
+     * The state a {@code Selector} enters for a value of its parameter: the first entry whose switch
+     * value equals it, else its first entry, as the client's does (read in client 16.402.20, so
+     * approximated). Any other state is itself.
+     */
+    String entered(int value) {
+      if (!isSelector()) {
+        return name;
+      }
+      for (Switch entry : selector) {
+        if (entry.value() == value) {
+          return entry.state();
+        }
+      }
+      return selector.get(0).state();
     }
 
     /**
@@ -195,6 +230,13 @@ final class Actor3d {
    * INGAME_PATHFIND} (docs/findings/state-clips.md).
    */
   final boolean ingamePathfindVisible;
+
+  /**
+   * Whether the row has a shield, for which the client builds a second ASM whose {@code EquipState}
+   * is 1 and shows it while the unit's shield is above 0 (docs/findings/3d-more-actors.md,
+   * "Selector").
+   */
+  final boolean equipShield;
 
   /** The prefab's model node: its place and scale under the prefab's root. */
   final float[] modelPos;
@@ -277,6 +319,7 @@ final class Actor3d {
     }
     attackSequence = List.copyOf(sequenceList);
     ingamePathfindVisible = row.getBoolean("ingamePathfindVisible", false);
+    equipShield = row.getBoolean("equipShield", false);
     JsonValue prefab = root.get("prefab");
     modelPos = prefab.get("pos").asFloatArray();
     modelScale = prefab.get("scl").asFloatArray();
@@ -361,6 +404,27 @@ final class Actor3d {
       for (JsonValue marker : state.get("markers")) {
         markers.put(marker.name, marker.asInt());
       }
+      JsonValue selector = state.get("selector");
+      if (selector != null) {
+        List<Switch> switches = new ArrayList<>();
+        for (JsonValue entry : selector) {
+          switches.add(new Switch(entry.getInt("value"), entry.getString("state")));
+        }
+        if (switches.isEmpty()) {
+          throw new IllegalArgumentException("state " + state.name + " is a Selector with no entries");
+        }
+        stateMap.put(
+            state.name,
+            new State(
+                state.name,
+                null,
+                state.getBoolean("loop"),
+                Map.copyOf(markers),
+                List.of(),
+                List.of(),
+                List.copyOf(switches)));
+        continue;
+      }
       JsonValue random = state.get("random");
       if (random != null) {
         stateMap.put(
@@ -398,9 +462,16 @@ final class Actor3d {
       if (state.isRandom()) {
         for (String sub : state.random()) {
           State drawn = stateMap.get(sub);
-          if (drawn == null || drawn.isRandom()) {
+          if (drawn == null || drawn.clip() == null) {
             throw new IllegalArgumentException("state " + state.name() + " draws " + sub + ", not a baked clip state");
           }
+        }
+      }
+      for (Switch entry : state.selector()) {
+        State entered = stateMap.get(entry.state());
+        if (entered == null || entered.isSelector()) {
+          throw new IllegalArgumentException(
+              "state " + state.name() + " enters " + entry.state() + ", not a baked clip or Random state");
         }
       }
     }
@@ -451,7 +522,7 @@ final class Actor3d {
       }
       String named = sequenceState(step);
       State state = named == null ? null : states.get(named);
-      if (state == null || state.isRandom()) {
+      if (state == null || state.clip() == null) {
         throw new IllegalArgumentException(
             name + "'s attack sequence step " + step + " names no baked clip state: " + named);
       }

@@ -651,11 +651,61 @@ class Scenes(unittest.TestCase):
             with self.assertRaises(Refused):
                 check_hides(states, {"mesh": {"parts": wrong_parts}}, wrong_clips)
 
-    def test_a_reachable_selector_or_sequence_is_refused(self):
-        for kind in ("Selector", "Sequence"):
-            asm = {"DefaultState": "Idle", "States": [{"Type": "AnimClip", "Name": "Idle", "Animation": "i"}, {"Type": kind, "Name": "Attack", "SubStates": ["Idle"]}]}
+    def test_a_reachable_sequence_is_refused(self):
+        asm = {"DefaultState": "Idle", "States": [{"Type": "AnimClip", "Name": "Idle", "Animation": "i"}, {"Type": "Sequence", "Name": "Attack", "SubStates": ["Idle"]}]}
+        with self.assertRaises(Refused):
+            asm_states(asm, REMAPPING)
+
+    # The hero Knight's ASM, cut down: each Selector on EquipState (parameter 0, left out as the data
+    # leaves out a default) enters a clip or a Random over clips.
+    KNIGHT = {
+        "DefaultState": "Idle",
+        "States": [
+            {"Type": "AnimClip", "Name": "IdleBasic", "Loop": True, "Animation": "idle_noshield"},
+            {"Type": "AnimClip", "Name": "Idle_shield", "Loop": True, "Animation": "idle"},
+            {"Type": "AnimClip", "Name": "Attack1", "Animation": "a1_noshield"},
+            {"Type": "AnimClip", "Name": "Attack2", "Animation": "a2_noshield"},
+            {"Type": "AnimClip", "Name": "Attack1_shield", "Animation": "a1"},
+            {"Type": "Random", "Name": "AttackBasic", "SubStates": ["Attack1", "Attack2"]},
+            {"Type": "Selector", "Name": "Attack", "SubStates": ["AttackBasic", "Attack1_shield"], "SwitchValues": [0, 1]},
+            {"Type": "Selector", "Name": "Idle", "Loop": True, "SubStates": ["IdleBasic", "Idle_shield"], "SwitchValues": [0, 1]},
+        ],
+    }
+    PARAMS = dict(REMAPPING, AnimationParams=[{"Name": "EquipState"}, {"Name": "MountState"}, {"Name": "PropState"}])
+
+    def test_a_selector_on_equip_state_keeps_each_switch_value_and_bakes_what_it_enters(self):
+        states = asm_states(self.KNIGHT, self.PARAMS)
+        self.assertEqual(states["Attack"]["selector"], [{"value": 0, "state": "AttackBasic"}, {"value": 1, "state": "Attack1_shield"}])
+        self.assertEqual(states["Idle"]["selector"], [{"value": 0, "state": "IdleBasic"}, {"value": 1, "state": "Idle_shield"}])
+        self.assertNotIn("clip", states["Attack"])
+        self.assertEqual(states["AttackBasic"]["random"], ["Attack1", "Attack2"])
+        self.assertEqual(states["Attack1"]["clip"], "a1_noshield")
+        self.assertEqual(states["Idle_shield"]["clip"], "idle")
+        self.assertTrue(states["IdleBasic"]["loop"])
+
+    def test_a_selector_on_another_parameter_or_with_unmatched_values_is_refused(self):
+        for change in (
+            {"Parameter": 2},
+            {"Parameter": 1},
+            {"Parameter": 3},
+            {"SwitchValues": [0]},
+            {"SwitchValues": [0, True]},
+            {"SwitchValues": None},
+        ):
+            asm = json.loads(json.dumps(self.KNIGHT))
+            asm["States"][-1].update(change)
             with self.assertRaises(Refused):
-                asm_states(asm, REMAPPING)
+                asm_states(asm, self.PARAMS)
+        with self.assertRaises(Refused):
+            asm_states(self.KNIGHT, REMAPPING)
+
+    def test_a_selector_over_a_selector_or_sequence_is_refused(self):
+        for kind in ("Selector", "Sequence"):
+            asm = json.loads(json.dumps(self.KNIGHT))
+            asm["States"].append({"Type": kind, "Name": "Inner", "SubStates": ["IdleBasic"], "SwitchValues": [0]})
+            asm["States"][-2]["SubStates"] = ["IdleBasic", "Inner"]
+            with self.assertRaises(Refused):
+                asm_states(asm, self.PARAMS)
 
     def test_a_random_state_keeps_its_sub_states_in_order_with_repeats_and_bakes_each(self):
         asm = {
@@ -737,6 +787,11 @@ class ActorRow(unittest.TestCase):
         self.assertNotIn("ingamePathfindVisible", actor_row({}, "p", {}, {}))
         self.assertNotIn("ingamePathfindVisible", actor_row({"IngamePathfindVisible": False}, "p", {}, {}))
 
+    def test_a_row_with_a_shield_is_marked_for_the_equip_state_asm(self):
+        self.assertIs(actor_row({"ShieldHitpoints": 200}, "p", {}, {})["equipShield"], True)
+        self.assertNotIn("equipShield", actor_row({"ShieldHitpoints": 0}, "p", {}, {}))
+        self.assertNotIn("equipShield", actor_row({}, "p", {}, {}))
+
     def test_the_timing_columns_are_carried(self):
         row = {"FlyingHeight": 2000, "HitSpeed": 1200, "LoadTime": 700, "DeployTime": 1000}
         self.assertEqual(
@@ -766,12 +821,13 @@ class AttackSequences(unittest.TestCase):
         states = self.states("Attack", "Attack2")
         self.assertEqual(attack_sequence({"AttackSequence": [1, 4]}, states, self.REMAP), [1, 4])
 
-    def test_a_step_whose_state_is_missing_random_or_untimed_is_refused(self):
+    def test_a_step_whose_state_is_missing_random_a_selector_or_untimed_is_refused(self):
         row = {"AttackSequence": [0, 1, 2]}
         missing = self.states("Attack", "Attack2")
         random = dict(self.states("Attack", "Attack2"), Attack3={"random": ["Attack"], "markers": {}})
+        selector = dict(self.states("Attack", "Attack2"), Attack3={"selector": [{"value": 0, "state": "Attack"}], "markers": {"action_frame": 13}})
         untimed = dict(self.states("Attack", "Attack2"), **self.states("Attack3", frame=0))
-        for states in (missing, random, untimed):
+        for states in (missing, random, selector, untimed):
             with self.assertRaises(Refused):
                 attack_sequence(row, states, self.REMAP)
 

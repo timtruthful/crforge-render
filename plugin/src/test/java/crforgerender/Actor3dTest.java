@@ -685,4 +685,116 @@ class Actor3dTest {
       assertThat(actors.scene(attacking, tick, 0, 0, 0).state()).isEqualTo("Attack");
     }
   }
+
+  /** ACTOR's idle state, as its text block reads once its indentation is stripped. */
+  private static final String CLIP_IDLE = "\"Idle\":{\"clip\":\"c/idle\",\"loop\":false,\"markers\":{},\"hides\":[]}";
+
+  /**
+   * ACTOR as the hero Knight's ASM has it: its idle and attack are {@code Selector}s on {@code
+   * EquipState}, the idle entering a clip state for 0 and another for 1, the attack a Random for 0
+   * and a clip state for 1; the row has a shield when {@code shield} is set.
+   */
+  private static String selectorActor(boolean shield) {
+    assertThat(ACTOR).contains(ROW).contains(CLIP_IDLE).contains(CLIP_ATTACK);
+    return ACTOR.replace(ROW, shield ? ROW.replace("}", ",\"equipShield\":true}") : ROW)
+        .replace(
+            CLIP_IDLE,
+            "\"Idle\":{\"selector\":[{\"value\":0,\"state\":\"IdleBasic\"},{\"value\":1,\"state\":\"Idle_shield\"}],"
+                + "\"loop\":true,\"markers\":{},\"hides\":[]},"
+                + "\"IdleBasic\":{\"clip\":\"c/idle\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                + "\"Idle_shield\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]}")
+        .replace(
+            CLIP_ATTACK,
+            "\"Attack\":{\"selector\":[{\"value\":0,\"state\":\"AttackBasic\"},{\"value\":1,\"state\":\"Swing\"}],"
+                + "\"loop\":false,\"markers\":{},\"hides\":[]},"
+                + "\"AttackBasic\":{\"random\":[\"Swing\",\"Stab\"],\"loop\":false,\"markers\":{},\"hides\":[]},"
+                + "\"Swing\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":{\"action_frame\":13},\"hides\":[]},"
+                + "\"Stab\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":{\"action_frame\":12},\"hides\":[]}");
+  }
+
+  /** A Giantling standing or attacking, with a shield of {@code shield} hit points left. */
+  private static EntityFrame shielded(EntityState state, int shield) {
+    return new EntityFrame(
+        7, EntityKind.TROOP, 0, "Giantling", 3000, 9000, 750, 50, 100, shield, 200, true, false, state,
+        false, false, false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3);
+  }
+
+  @Test
+  void aSelectorKeepsEachSwitchValueAndTheStateItEnters() {
+    Actor3d actor = Actor3d.parse(selectorActor(true));
+    Actor3d.State idle = actor.states.get("Idle");
+    assertThat(actor.equipShield).isTrue();
+    assertThat(Actor3d.parse(selectorActor(false)).equipShield).isFalse();
+    assertThat(actor().equipShield).isFalse();
+    assertThat(idle.isSelector()).isTrue();
+    assertThat(idle.clip()).isNull();
+    assertThat(idle.selector())
+        .containsExactly(new Actor3d.Switch(0, "IdleBasic"), new Actor3d.Switch(1, "Idle_shield"));
+    assertThat(idle.entered(0)).isEqualTo("IdleBasic");
+    assertThat(idle.entered(1)).isEqualTo("Idle_shield");
+    // No entry for the value: the first.
+    assertThat(idle.entered(2)).isEqualTo("IdleBasic");
+    assertThat(actor.states.get("IdleBasic").entered(1)).isEqualTo("IdleBasic");
+  }
+
+  @Test
+  void aSelectorEnteringAMissingStateOrAnotherSelectorIsRefused() {
+    String json = selectorActor(true);
+    for (String wrong :
+        List.of(
+            json.replace("{\"value\":1,\"state\":\"Idle_shield\"}", "{\"value\":1,\"state\":\"Gone\"}"),
+            json.replace("{\"value\":1,\"state\":\"Idle_shield\"}", "{\"value\":1,\"state\":\"Attack\"}"),
+            json.replace("[\"Swing\",\"Stab\"]", "[\"Swing\",\"Attack\"]"),
+            json.replace("\"selector\":[{\"value\":0,\"state\":\"IdleBasic\"},{\"value\":1,\"state\":\"Idle_shield\"}]", "\"selector\":[]"))) {
+      assertThat(wrong).isNotEqualTo(json);
+      assertThatThrownBy(() -> Actor3d.parse(wrong)).isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
+  @Test
+  void aRowWithAShieldShowsTheShieldEntryWhileItsShieldIsUp() {
+    Actor3d actor = Actor3d.parse(selectorActor(true));
+    assertThat(Actors3d.equipState(actor, shielded(EntityState.STANDING, 200))).isEqualTo(1);
+    assertThat(Actors3d.equipState(actor, shielded(EntityState.STANDING, 0))).isZero();
+    assertThat(Actors3d.entered(actor, "Idle", shielded(EntityState.STANDING, 1))).isEqualTo("Idle_shield");
+    assertThat(Actors3d.entered(actor, "Idle", shielded(EntityState.STANDING, 0))).isEqualTo("IdleBasic");
+    assertThat(Actors3d.entered(actor, "Attack", shielded(EntityState.ATTACKING, 5))).isEqualTo("Swing");
+    assertThat(Actors3d.entered(actor, "Attack", shielded(EntityState.ATTACKING, 0))).isEqualTo("AttackBasic");
+    // A row with no shield has no second ASM: its EquipState stays 0, whatever the battle tells.
+    Actor3d unshielded = Actor3d.parse(selectorActor(false));
+    assertThat(Actors3d.equipState(unshielded, shielded(EntityState.STANDING, 200))).isZero();
+    assertThat(Actors3d.entered(unshielded, "Idle", shielded(EntityState.STANDING, 200))).isEqualTo("IdleBasic");
+  }
+
+  @Test
+  void theShieldBreakingEntersTheOtherEntryAfresh() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", Actor3d.parse(selectorActor(true))));
+    for (int tick = 10; tick < 20; tick++) {
+      actors.tick(tick(tick, shielded(EntityState.STANDING, 200)));
+    }
+    Scene.Actor before = actors.scene(shielded(EntityState.STANDING, 200), 19, 0, 0, 0);
+    assertThat(before.state()).isEqualTo("Idle_shield");
+    assertThat(before.frame()).isGreaterThan(0);
+    actors.tick(tick(20, shielded(EntityState.STANDING, 0)));
+    Scene.Actor after = actors.scene(shielded(EntityState.STANDING, 0), 20, 0, 0, 0);
+    assertThat(after.state()).isEqualTo("IdleBasic");
+    assertThat(after.frame()).isZero();
+  }
+
+  @Test
+  void anAttackWithoutItsShieldDrawsFromItsRandomAndWithItShowsTheShieldClip() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", Actor3d.parse(selectorActor(true))));
+    java.util.Set<String> bare = new java.util.TreeSet<>();
+    for (int tick = 10; tick < 400; tick++) {
+      EntityFrame attacking = shielded(EntityState.ATTACKING, tick < 200 ? 200 : 0);
+      actors.tick(tick(tick, attacking));
+      String state = actors.scene(attacking, tick, 0, 0, 0).state();
+      if (tick < 200) {
+        assertThat(state).isEqualTo("Swing");
+      } else {
+        bare.add(state);
+      }
+    }
+    assertThat(bare).containsExactly("Stab", "Swing");
+  }
 }
