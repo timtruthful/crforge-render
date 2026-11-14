@@ -85,7 +85,7 @@ Done when every form that needs 3D draws in 3D, none as a stand-in, with its sta
 
 ### Packaging and platform
 
-**Under way.** Using the renderer: the baked assets committed under git-lfs so a clone runs with no game package, a clone that runs on Linux and on Windows, the bakes that regenerate the committed assets, the staging validation and other tooling, and a downloadable plugin that any compatible crforge loads at launch ([#68](https://github.com/timtruthful/crforge-render/issues/68)): built by `:plugin:pluginJar` and run in the fork with `--plugin` on Linux, not yet released or run on Windows (`plugin-file` in [`parity/README.md`](parity/README.md)).
+**Under way.** Using the renderer: the baked assets committed under git-lfs so a clone runs with no game package, a clone that runs on Linux and on Windows, the bakes that regenerate the committed assets, the staging validation and other tooling, and a downloadable plugin that any compatible crforge loads at launch ([#68](https://github.com/timtruthful/crforge-render/issues/68)): built by `:plugin:pluginJar` and run in the fork with `--plugin` on Linux, released as v0.1.0, not yet run on Windows (`plugin-file` in [`parity/README.md`](parity/README.md)).
 
 Done when a clone of this repository and the fork runs the viewer with art and sound on Linux and Windows; a single plugin file, attached to a release, runs in a compatible crforge with nothing else from this repository; and every committed asset, 3D included, is held to what its bake reproduces.
 

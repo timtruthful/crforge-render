@@ -10,7 +10,7 @@ The renderer is released as one file, `crforge-render-plugin-<version>.jar`, att
 - the sound module's classes;
 - every committed baked file: `plugin/baked/roster`, `hud`, `effects` and `3d` (under `crforge-render/<dataVersion>/`) and `audio/baked` (under `crforge-render-audio/<dataVersion>/`). 1,319 files for 16.635.3 when measured for issue #68; 1,864 committed after the tower skins (#133) and issue #116's sound files.
 
-It does not hold the presentation API or libGDX: crforge provides both, and the plugin is compiled against them without bundling them. Its entries are stored, not compressed, as the plugin's jar always was: the art is PNGs and the sound WAVs, so it is about 1.3 GB (1.19 GiB), under GitHub's 2 GiB limit for a release asset. One file was chosen over a code jar plus an asset download, because crforge's `--plugin` takes one jar and the plugin reads its art and sound from its own class path.
+It does not hold the presentation API or libGDX: crforge provides both, and the plugin is compiled against them without bundling them. Its entries are stored, not compressed, as the plugin's jar always was: the art is PNGs and the sound WAVs, so it is about 1.5 GB (1.39 GiB for 0.1.0), under GitHub's 2 GiB limit for a release asset. One file was chosen over a code jar plus an asset download, because crforge's `--plugin` takes one jar and the plugin reads its art and sound from its own class path.
 
 Its manifest says what it is:
 
@@ -29,18 +29,18 @@ Under `--plugin`, the jar is a class loader below crforge's own. The plugin read
 1. **Choose the commit.** A commit of `main` whose staging validation passed ([`staging.md`](staging.md)). Check it out in a clone with git-lfs, and `git lfs pull`, so the baked folders hold files, not pointers. The build needs the fork beside it, as for any build here (README, "Build and run"): the fork commit it is built with sets the API version the jar declares, so use the fork's `main` at the commit the release notes will name.
 2. **Name the version.** Raise `version` in `build.gradle.kts` in a commit of its own when the release is not the first of that version. The tag is `v<version>`.
 3. **Build it.** `./gradlew --no-daemon :plugin:pluginJar`. It prints the presentation API version, the data version and the jar's SHA-256.
-4. **Run it in crforge.** From the fork's clone, with a display: `./gradlew :desktop:run -Pcrforge.assetSource=cdn --args="--plugin <jar> --replay examples/replays/ladder.json"`. The log says `Presentation plugin: crforge-render` and, once the battle starts, the sound line (`crforge-render: sound plays on OpenAL device ...`). Close the window.
+4. **Run it in crforge.** From the fork's clone, with a display: `./gradlew :desktop:run -Pcrforge.assetSource=cdn --args="--plugin <jar> --replay $PWD/examples/replays/ladder.json"`: the replay path must be absolute, since `:desktop:run` runs in `desktop/` and a relative path is read from there. The log says `Presentation plugin: crforge-render` and, once the battle starts, the sound line (`crforge-render: sound plays on OpenAL device ...`). Close the window.
 5. **Publish.** With the notes below in a file:
 
    ```
    gh release create v<version> \
      plugin/build/release/crforge-render-plugin-<version>.jar \
      plugin/build/release/crforge-render-plugin-<version>.jar.sha256 \
-     --repo timtruthful/crforge-render --target <commit> \
+     --repo timtruthful/crforge-render --target <full commit SHA> \
      --title "crforge-render <version>" --notes-file <notes>
    ```
 
-   The upload is about 1.3 GB.
+   `--target` takes the full 40-character SHA; GitHub refuses a short one. The upload is about 1.5 GB (0.1.0 was 1,495,707,809 bytes).
 
 The notes name, from the build's output:
 

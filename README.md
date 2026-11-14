@@ -59,7 +59,7 @@ assets-src/          local-only, git-ignored game assets
 
 ## Run with a downloaded plugin
 
-Bring your own crforge, bring your own plugin: the renderer comes as one file, `crforge-render-plugin-<version>.jar`, attached to a [release of this repository](https://github.com/timtruthful/crforge-render/releases). It holds the plugin's code and everything it loads: the baked art, effects, 3D actors and sound (about 1.3 GB). crforge loads it at launch with `--plugin <jar>`. Nothing else from this repository is needed: no clone of it, no git-lfs, no Python, no sound decoder and no game package. crforge builds its own game tables.
+Bring your own crforge, bring your own plugin: the renderer comes as one file, `crforge-render-plugin-<version>.jar`, attached to a [release of this repository](https://github.com/timtruthful/crforge-render/releases). It holds the plugin's code and everything it loads: the baked art, effects, 3D actors and sound (about 1.5 GB). crforge loads it at launch with `--plugin <jar>`. Nothing else from this repository is needed: no clone of it, no git-lfs, no Python, no sound decoder and no game package. crforge builds its own game tables.
 
 It needs a crforge that loads plugins from a file: the fork, [timtruthful/crforge](https://github.com/timtruthful/crforge), at `686bc1d2` or later. crforge checks the jar before loading anything of it: the jar declares, in its manifest, the presentation API version it was built against (`Crforge-Presentation-Api`, also in the release notes), and crforge runs it only if that is its own major version and its own minor version or an older one. Otherwise the launch stops and says why and which side to update (the fork's README, "Drawing with a downloaded plugin"). The plugin's art and sound are for one data version, the release notes name it (`Crforge-Render-Data-Version` in the manifest); crforge builds the data version its own lock names, and nothing checks the two agree yet (`plugin-file` in [`docs/parity/README.md`](docs/parity/README.md)).
 
@@ -83,7 +83,7 @@ In PowerShell, run it as `.\gradlew.bat` and quote the property, which PowerShel
 
 The first run downloads Gradle and the game's files (`cdn` is crforge's opt-in to fetch them from the game's asset CDN) and builds the game tables in `%USERPROFILE%\.crforge`, which takes a while; later runs start at once. The replay viewer opens on crforge's example replay, drawn by the plugin, with its sound on Windows' own audio device through OpenAL, as the viewer plays it from a clone (from the released file it has not been heard yet: `plugin-file`). Closing the window ends the run.
 
-On Linux or WSL the same works from a clone of the fork: `./gradlew :desktop:run -Pcrforge.assetSource=cdn --args="--plugin <jar> --replay examples/replays/ladder.json"`.
+On Linux or WSL the same works from a clone of the fork: `./gradlew :desktop:run -Pcrforge.assetSource=cdn --args="--plugin <jar> --replay $PWD/examples/replays/ladder.json"` (the replay path must be absolute: `:desktop:run` runs in `desktop/`).
 
 How the file is built and released: [`docs/release.md`](docs/release.md). What was run to check it, and what has not been: `plugin-file` in [`docs/parity/README.md`](docs/parity/README.md).
 
