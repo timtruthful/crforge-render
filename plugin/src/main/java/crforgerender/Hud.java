@@ -1,6 +1,8 @@
 package crforgerender;
 
+import crforgerender.audio.UiSound;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +74,15 @@ record Hud(
   /** The client's HUD clips run at 30 frames a second, against 50 ms a tick. */
   static final float CLIP_FRAMES_A_TICK = 1.5f;
 
+  /**
+   * How long a card that arrives in a hand slot takes to move there from the next card's place, in
+   * seconds (16.402.20: the hand's set-up gives each card item 0.375, {@code FUN_009e0a80}).
+   */
+  static final float ARRIVAL_SECONDS = 0.375f;
+
+  /** The arrival's sound, a global of the audio manifest (16.402.20: the tables' root {@code +0xa80}). */
+  static final String ARRIVAL_SOUND = "card_fly_in";
+
   /** Settled: as if a change happened long before the first frame this run saw. */
   static final int LONG_AGO = Integer.MAX_VALUE / 4;
 
@@ -111,6 +122,8 @@ record Hud(
    * @param wholeAgeTicks how many ticks ago the whole elixir last changed, {@link #LONG_AGO} when
    *     this run has seen no change
    * @param fullAgeTicks how many ticks ago the bar became full, or {@link #NOT_FULL}
+   * @param arrivalAgeTicks for each hand slot, how many ticks ago its card arrived in it, {@link
+   *     #LONG_AGO} when this run has seen it arrive at no tick
    */
   record Panel(
       int side,
@@ -120,7 +133,36 @@ record Hud(
       List<CardFrame> hand,
       CardFrame next,
       int wholeAgeTicks,
-      int fullAgeTicks) {
+      int fullAgeTicks,
+      List<Integer> arrivalAgeTicks) {
+
+    /** A panel whose cards have all been in their slots since before this run's first frame. */
+    Panel(
+        int side,
+        int elixir,
+        int wholeElixir,
+        int crowns,
+        List<CardFrame> hand,
+        CardFrame next,
+        int wholeAgeTicks,
+        int fullAgeTicks) {
+      this(side, elixir, wholeElixir, crowns, hand, next, wholeAgeTicks, fullAgeTicks, List.of());
+    }
+
+    /**
+     * How far a slot's card is through its arrival ({@link #ARRIVAL_SECONDS}), in seconds, or -1 once
+     * it is over or when the card has been there since before this run's first frame.
+     *
+     * @param slot the hand slot
+     * @param subTick how far the refresh is towards the next tick, 0 to 1
+     */
+    float arrival(int slot, float subTick) {
+      if (slot < 0 || slot >= arrivalAgeTicks.size() || arrivalAgeTicks.get(slot) >= LONG_AGO) {
+        return -1;
+      }
+      float seconds = (arrivalAgeTicks.get(slot) + subTick) * TICK_SECONDS;
+      return seconds < ARRIVAL_SECONDS ? seconds : -1;
+    }
 
     /**
      * The share of the bar the `ghost` covers: the elixir in whole hundredths over the bar's (a code
@@ -273,6 +315,12 @@ record Hud(
       for (CardFrame card : panel.hand) {
         out.append(',').append(card.name());
       }
+      // A card moving into its slot, so the hash gate holds its arrival; nothing once it is over.
+      for (int slot = 0; slot < panel.arrivalAgeTicks.size(); slot++) {
+        if (panel.arrivalAgeTicks.get(slot) * TICK_SECONDS < ARRIVAL_SECONDS) {
+          out.append(" arrive ").append(slot).append(' ').append(panel.arrivalAgeTicks.get(slot));
+        }
+      }
     }
     return out.append('\n').toString();
   }
@@ -317,6 +365,15 @@ record Hud(
 
     private static final int FULL_AT = 2;
 
+    /** Each side's hand as last followed: each slot's card's name. */
+    private final Map<Integer, String[]> hands = new HashMap<>();
+
+    /** Each side's hand slots' arrival ticks, {@link Integer#MIN_VALUE} for none seen. */
+    private final Map<Integer, int[]> arrivedAt = new HashMap<>();
+
+    /** The arrivals that started on the last tick followed, one for each card. */
+    private final List<UiSound> arrivals = new ArrayList<>();
+
     /** @param clipFrames a banner clip's frame count, from which it is known to have played out */
     Tracker(ToIntFunction<String> clipFrames) {
       this.clipFrames = clipFrames;
@@ -335,8 +392,10 @@ record Hud(
       int seconds = Math.ceilDiv(frame.sectionLeftMs(), 1000);
       if (frame.tick() != lastTick) {
         follow(frame, seconds);
+        arrivals.clear();
         for (SideFrame side : frame.sides()) {
           followBar(side, frame.tick());
+          followHand(side, frame.tick());
         }
         lastTick = frame.tick();
       }
@@ -354,7 +413,8 @@ record Hud(
                     side.hand(),
                     side.next(),
                     bar == null ? LONG_AGO : age(frame.tick(), bar[WHOLE_AT]),
-                    bar == null || bar[FULL_AT] == NOT_FULL ? NOT_FULL : age(frame.tick(), bar[FULL_AT])));
+                    bar == null || bar[FULL_AT] == NOT_FULL ? NOT_FULL : age(frame.tick(), bar[FULL_AT]),
+                    arrivalAges(side.side(), frame.tick())));
           }
         }
       }
@@ -399,6 +459,63 @@ record Hud(
       } else if (bar[FULL_AT] == NOT_FULL) {
         bar[FULL_AT] = tick;
       }
+    }
+
+    /**
+     * The arrivals' sounds the last tick followed started: one {@link #ARRIVAL_SOUND} for each card
+     * that came into a hand slot, either side's, as the client's card item plays it once its arrival
+     * starts (16.402.20, {@code FUN_009e1408}).
+     */
+    List<UiSound> arrivalSounds() {
+      return List.copyOf(arrivals);
+    }
+
+    /**
+     * Follows a side's hand. A card that comes into a slot, in place of another or of none, starts
+     * its arrival from the next card's place (16.402.20: the card item's {@code FUN_009e0b84} restarts
+     * the move whenever the slot's card changes to one). The first frame is no change, and a step back
+     * to before an arrival settles it.
+     */
+    private void followHand(SideFrame side, int tick) {
+      List<CardFrame> hand = side.hand();
+      String[] cards = hands.get(side.side());
+      int[] at = arrivedAt.get(side.side());
+      if (cards == null || cards.length != hand.size()) {
+        cards = new String[hand.size()];
+        at = new int[hand.size()];
+        Arrays.fill(at, Integer.MIN_VALUE);
+        for (int slot = 0; slot < hand.size(); slot++) {
+          cards[slot] = hand.get(slot).name();
+        }
+        hands.put(side.side(), cards);
+        arrivedAt.put(side.side(), at);
+        return;
+      }
+      for (int slot = 0; slot < hand.size(); slot++) {
+        if (tick < at[slot]) {
+          at[slot] = Integer.MIN_VALUE;
+        }
+        String name = hand.get(slot).name();
+        if (!name.equals(cards[slot])) {
+          cards[slot] = name;
+          if (!name.isEmpty()) {
+            at[slot] = tick;
+            arrivals.add(new UiSound(ARRIVAL_SOUND, side.side()));
+          }
+        }
+      }
+    }
+
+    private List<Integer> arrivalAges(int side, int tick) {
+      int[] at = arrivedAt.get(side);
+      if (at == null) {
+        return List.of();
+      }
+      List<Integer> ages = new ArrayList<>(at.length);
+      for (int slotAt : at) {
+        ages.add(age(tick, slotAt));
+      }
+      return List.copyOf(ages);
     }
 
     private void follow(TickFrame frame, int seconds) {

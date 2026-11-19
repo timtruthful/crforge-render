@@ -10,14 +10,18 @@ import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.CardForm;
 import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.CardPlayFrame;
+import org.crforge.presentation.DashFrame;
+import org.crforge.presentation.DashMoment;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
 import org.crforge.presentation.SideFrame;
 import org.crforge.presentation.StrikeFrame;
 import org.crforge.presentation.TickFrame;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 class CueRulesTest {
@@ -51,6 +55,11 @@ class CueRulesTest {
           "moment\tLooper\tMoveEffect\t0\t0\tb/step",
           "row\tHog\tCHARACTER\t1600\t0\t1000\t-\t-\t0\t-",
           "moment\tHog\tLandingEffect\t0\t0\tb/land",
+          "row\tKnightly\tCHARACTER\t1700\t0\t1000\t-\t-\t0\t-",
+          "moment\tKnightly\tDashStartEffect\t0\t0\tb/dash_start",
+          "moment\tKnightly\tLandingEffect\t0\t0\tb/dash_end",
+          "row\tCharger\tCHARACTER\t1400\t0\t1000\t-\t-\t0\t-",
+          "moment\tCharger\tChargeEffect\t0\t0\tb/charge",
           "row\tEgg\tCHARACTER\t-1\t0\t1000\t-\t-\t0\t-",
           "moment\tEgg\tDestroyAtLimitEffect\t0\t0\tb/limit",
           "kamikaze\tBalloon",
@@ -79,6 +88,9 @@ class CueRulesTest {
           "global\tmusic:extra_time\tb/mx",
           "global\tdeploy_timer_tick:player\tb/tick_p",
           "global\tdeploy_timer_ding:enemy\tb/ding_e",
+          "global\tselect_spell\tb/select",
+          "global\tselect_spell:Legendary\tb/select_legendary",
+          "global\tcard_fly_in\tb/fly_in",
           event("b/deploy"),
           event("b/deploy_enemy"),
           event("b/late"),
@@ -96,6 +108,9 @@ class CueRulesTest {
           event("b/mx"),
           event("b/tick_p"),
           event("b/ding_e"),
+          event("b/select"),
+          event("b/select_legendary"),
+          event("b/fly_in"),
           event("b/shot_archer"),
           event("b/shot_musketeer"),
           event("b/impact"),
@@ -105,6 +120,9 @@ class CueRulesTest {
           event("b/die_enemy"),
           event("b/boom"),
           event("b/land"),
+          event("b/dash_start"),
+          event("b/dash_end"),
+          event("b/charge"),
           event("b/card_deploy"),
           event("b/hero_deploy"),
           event("b/cast"),
@@ -165,6 +183,23 @@ class CueRulesTest {
     List<Cue> late = rules.tick(frame(13, 99850, false, false, 0, 0, archer));
     assertThat(events(late)).containsExactly("b/late");
     assertThat(late.get(0).tick()).isEqualTo(13);
+  }
+
+  @Test
+  void aUnitWhoseDropIsHeldSoundsItsSpawnEffectOnItsReleaseNotAsItAppears() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(frame(9, 100050, false, false, 0, 0));
+    EntityFrame archer = unit(7, 0, "Archer", EntityState.DEPLOYING);
+    List<Cue> first =
+        rules.tick(
+            frame(10, 100000, false, false, 0, 0, archer), List.of(), new HeldSpawns(java.util.Set.of(7), java.util.Set.of()));
+    assertThat(events(first)).doesNotContain("b/deploy");
+    assertThat(events(rules.tick(frame(11, 99950, false, false, 0, 0, archer)))).isEmpty();
+    List<Cue> released =
+        rules.tick(
+            frame(12, 99900, false, false, 0, 0, archer), List.of(), new HeldSpawns(java.util.Set.of(), java.util.Set.of(7)));
+    assertThat(events(released)).contains("b/deploy");
+    assertThat(released.get(0).tick()).isEqualTo(12);
   }
 
   @Test
@@ -357,6 +392,32 @@ class CueRulesTest {
   }
 
   @Test
+  @DisplayName("input's interface sounds cue their globals on the tick shown, in order, and an unknown one sounds nothing")
+  void inputSoundsCueTheirGlobals() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    List<Cue> cues =
+        rules.input(
+            12,
+            List.of(
+                new UiSound("select_spell:Legendary", 0),
+                new UiSound("select_spell", 0),
+                new UiSound("select_spell:Common", 0)));
+    assertThat(events(cues)).containsExactly("b/select_legendary", "b/select");
+    assertThat(cues).extracting(Cue::tick).containsOnly(12);
+    assertThat(cues).extracting(Cue::source).containsExactly("select_spell:Legendary", "select_spell");
+  }
+
+  @Test
+  @DisplayName("a card's arrival in a hand slot cues card_fly_in with the tick's own cues")
+  void anArrivalCuesItsSound() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(frame(0, 100000, false, false, 0, 0));
+    List<Cue> cues = rules.tick(frame(1, 99950, false, false, 0, 0), List.of(new UiSound("card_fly_in", 1)));
+    assertThat(events(cues)).containsExactly("b/fly_in");
+    assertThat(cues).extracting(Cue::side).containsExactly(1);
+  }
+
+  @Test
   void theClockWarnsOnACrossingAndNotOnAStartPastIt() throws IOException {
     CueRules rules = new CueRules(manifest());
     rules.tick(frame(0, 60000, false, false, 0, 0));
@@ -505,6 +566,81 @@ class CueRulesTest {
             told(1, List.of(), List.of(), unit(2, 0, "Hog", EntityState.MOVING), unit(3, 0, "Hog", EntityState.MOVING)));
     assertThat(events(cues)).containsExactly("b/land");
     assertThat(cues.get(0).entity()).isEqualTo(2);
+  }
+
+  /** The sounds among cues: a battle's first tick also starts its music. */
+  private static List<Cue> sounds(List<Cue> cues) {
+    return cues.stream().filter(cue -> cue.kind() == Cue.Kind.SOUND).toList();
+  }
+
+  private static TickFrame dashed(int tick, List<DashFrame> dashes, EntityFrame... units) {
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(units), false, 1, List.of(side(0, 0), side(1, 0)), 0, 100000, 0, 0,
+        0, List.of(), List.of(), List.of(), dashes);
+  }
+
+  @Test
+  void aDashSoundsItsStartEffectAsItsWindUpStartsAndItsLandingEffectAsItLands() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    EntityFrame knight = unit(4, 0, "Knightly", EntityState.MOVING);
+    rules.tick(dashed(0, List.of(), knight));
+    List<Cue> cues = rules.tick(dashed(1, List.of(new DashFrame(4, DashMoment.WINDUP_STARTED)), knight));
+    assertThat(cues).extracting(Cue::source).containsExactly("DashStartEffect:Knightly");
+    assertThat(cues).extracting(Cue::entity).containsExactly(4);
+    // The dash's start sounds nothing; it is DASHING, not leaving a jump.
+    assertThat(rules.tick(dashed(2, List.of(new DashFrame(4, DashMoment.STARTED)), unit(4, 0, "Knightly", EntityState.DASHING))))
+        .isEmpty();
+    // A landing sounds while the unit is still DASHING, as a row with a landing hold stays.
+    cues = rules.tick(dashed(3, List.of(new DashFrame(4, DashMoment.LANDED)), unit(4, 0, "Knightly", EntityState.DASHING)));
+    assertThat(cues).extracting(Cue::source).containsExactly("LandingEffect:Knightly");
+    assertThat(events(cues)).containsExactly("b/dash_end");
+    assertThat(rules.tick(dashed(4, List.of(), knight))).isEmpty();
+  }
+
+  @Test
+  void aDashMomentOnTheFirstTickToldOrOfAnEntityNeverToldSoundsNothing() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    EntityFrame knight = unit(4, 0, "Knightly", EntityState.MOVING);
+    assertThat(sounds(rules.tick(dashed(7, List.of(new DashFrame(4, DashMoment.WINDUP_STARTED)), knight)))).isEmpty();
+    assertThat(rules.tick(dashed(8, List.of(new DashFrame(9, DashMoment.LANDED)), knight))).isEmpty();
+    // A landing of a unit gone this tick takes its row from the tick before.
+    assertThat(rules.tick(dashed(9, List.of(new DashFrame(4, DashMoment.LANDED)))))
+        .extracting(Cue::source)
+        .containsExactly("LandingEffect:Knightly");
+  }
+
+  private static EntityFrame charging(int id, EntityState state, int progress) {
+    return new EntityFrame(
+        id, EntityKind.TROOP, 0, "Charger", 0, 0, 0, 1, 1, 0, 0, false, false, state, false, false, false, 0, 0,
+        0, 0, 0, 0, 0, List.of(), false, 1, AttackFrame.NONE, progress, progress >= 10000, ForcedAnimationFrame.NONE);
+  }
+
+  @Test
+  void aChargeSoundsOnceAsAMovingUnitsChargeCompletesAndAgainAfterItStops() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(told(0, List.of(), List.of()));
+    assertThat(rules.tick(told(1, List.of(), List.of(), charging(5, EntityState.MOVING, 0)))).isEmpty();
+    assertThat(rules.tick(told(2, List.of(), List.of(), charging(5, EntityState.MOVING, 9999)))).isEmpty();
+    List<Cue> cues = rules.tick(told(3, List.of(), List.of(), charging(5, EntityState.MOVING, 10000)));
+    assertThat(cues).extracting(Cue::source).containsExactly("ChargeEffect:Charger");
+    assertThat(events(cues)).containsExactly("b/charge");
+    assertThat(rules.tick(told(4, List.of(), List.of(), charging(5, EntityState.MOVING, 10000)))).isEmpty();
+    // Attacking takes another slot; walking on with the charge still complete takes the charge's again.
+    assertThat(rules.tick(told(5, List.of(), List.of(), charging(5, EntityState.ATTACKING, 10000)))).isEmpty();
+    assertThat(rules.tick(told(6, List.of(), List.of(), charging(5, EntityState.MOVING, 10000))))
+        .extracting(Cue::source)
+        .containsExactly("ChargeEffect:Charger");
+  }
+
+  @Test
+  void aChargeAlreadyCompleteOnTheFirstTickToldSoundsNothingButANewUnitsDoes() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    assertThat(sounds(rules.tick(told(0, List.of(), List.of(), charging(5, EntityState.MOVING, 10000))))).isEmpty();
+    assertThat(rules.tick(told(1, List.of(), List.of(), charging(5, EntityState.MOVING, 10000)))).isEmpty();
+    // A unit made with its charge complete takes the charge's slot on its graphics' first update.
+    assertThat(rules.tick(told(2, List.of(), List.of(), charging(6, EntityState.MOVING, 10000))))
+        .extracting(Cue::entity)
+        .containsExactly(6);
   }
 
   @Test

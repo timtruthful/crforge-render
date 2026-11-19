@@ -67,6 +67,8 @@ MOMENTS = (
     "KamikazeEffect",
     "LandingEffect",
     "DestroyAtLimitEffect",
+    "DashStartEffect",
+    "ChargeEffect",
 )
 # A row whose kamikaze attack ends it: its death told with cause KAMIKAZE sounds its
 # `KamikazeEffect`, if any, and no death effect (docs/provenance/audio.md, audio-024).
@@ -77,6 +79,10 @@ PATHFIND_VISIBLE = "IngamePathfindVisible"
 # `DestroyAtLimitEffect` fires only on a row with `DestroyAtLimit`, as it leaves at its spawn limit
 # (audio-025); a row without the flag keeps no such moment.
 LIMIT = ("DestroyAtLimitEffect", "DestroyAtLimit")
+# `ChargeEffect` plays as the unit takes the charge's clip slot, which it takes only where the row
+# has a clip for it (audio-032): a 2D row's `charge` clip. A 3D form's slot is its ASM's, not read
+# here, so its moment is a gap.
+CHARGE = ("ChargeEffect", "charge")
 ROW_KINDS = ("CHARACTER", "BUILDING")
 # What a unit holds while it is out of deploying: an effect that lasts as long as its owner, so its
 # sounds play while the owner is there (docs/provenance/audio.md, audio-018).
@@ -139,8 +145,14 @@ TABLES = (
     "csv_client/sounds.csv",
     "csv_client/music.csv",
     "csv_client/client_globals.csv",
+    "csv_logic/rarities.csv",
     "fingerprint.json",
 )
+# Sounds of the hand the client plays from paths in its code, which its tables' root loads into the
+# slots its card item reads (16.402.20, docs/findings/hud.md, "Playing from the drawn hand"): its own
+# select sound (`+0xa00`) and a card's arrival in a hand slot (`+0xa80`).
+SELECT_SPELL = "soundbanks/ui_battle_general/ui_battle_general_select_spell"
+CARD_FLY_IN = "soundbanks/ui_battle_general/ui_battle_general_card_fly_in"
 STRINGS_BANK = "soundbanks/clashroyale.strings.bank"
 # FMOD Studio timelines count in samples at this rate (arithmetic check: docs/findings/audio-bake.md).
 TIMELINE_RATE = 48000
@@ -837,6 +849,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
     globals_table = read_globals(unpack(read_asset("csv_client/client_globals.csv")).decode("utf-8"))
     music = music_rows(unpack(read_asset("csv_client/music.csv")).decode("utf-8"))
     sound_rows = music_rows(unpack(read_asset("csv_client/sounds.csv")).decode("utf-8"))
+    rarities = rarity_sounds(unpack(read_asset("csv_logic/rarities.csv")).decode("utf-8"))
     fingerprint = json.loads(unpack(read_asset("fingerprint.json")))
 
     rows = {}
@@ -851,7 +864,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
     keys, moments, row_lines, gaps = walk_rows(rows, effects, read_asset)
     gaps.extend(("row", name, "an EXT row whose Base %s is in no row file read" % base) for name, base in unread)
     moments.extend(walk_plays(spells, effects, keys, gaps))
-    global_lines = walk_globals(globals_table, music, sound_rows, keys)
+    global_lines = walk_globals(globals_table, music, sound_rows, keys, rarities)
 
     plans = OrderedDict()
     for key in sorted(keys):
@@ -999,6 +1012,13 @@ def walk_rows(rows, effects, read_asset):
                 if effect in effects and has_sound(effects, effect):
                     gaps.append(("moment", name + " " + column, "a 3D form: which clip times it is not read"))
                 continue
+            if column == CHARGE[0]:
+                if three_d:
+                    if effect in effects and has_sound(effects, effect):
+                        gaps.append(("moment", name + " " + column, "a 3D form: whether its ASM has the charge's state is not read"))
+                    continue
+                if not has_clip(rows, kind, name, read_asset, clip_files, gaps, CHARGE[1]):
+                    continue
             found.extend(moment_effects(effects, name, column, effect, gaps))
         continuous = row_value(rows, kind, name, CONTINUOUS)
         held = []
@@ -1121,20 +1141,34 @@ def add_moments(effects, name, found, keys, moments, gaps, lasting=False, force_
             moments.append("moment\t%s\t%s\t%d\t%d\t%s\t%d" % (name, column, side, delay, key, repeat))
 
 
-def clips_of(rows, kind, name, read_asset, clip_files, gaps):
-    """A row's attack clip as `frames,label,fps` and its run clip as `frames,label1,label2,fps`, or `-`."""
+def row_clips(rows, kind, name, read_asset, clip_files, gaps):
+    """A 2D row's clips by export name and its export, or None for a row with no SC file."""
     sc_name = row_value(rows, kind, name, "FileName")
     export = row_value(rows, kind, name, "BlueExportName")
-    attack, run = "-", "-"
     if not isinstance(sc_name, str) or not sc_name.endswith(".sc") or not isinstance(export, str):
-        return attack, run
+        return None
     if sc_name not in clip_files:
         try:
             clip_files[sc_name] = read_clips(read_asset(sc_name))
         except (KeyError, Refused, struct.error) as e:
             gaps.append(("clip", sc_name, "unread: %s" % e))
             clip_files[sc_name] = {}
-    clips = clip_files[sc_name]
+    return clip_files[sc_name], export
+
+
+def has_clip(rows, kind, name, read_asset, clip_files, gaps, action):
+    """Whether a 2D row has a clip of an action, in any direction."""
+    found = row_clips(rows, kind, name, read_asset, clip_files, gaps)
+    return found is not None and clip_of(found[0], found[1], action) is not None
+
+
+def clips_of(rows, kind, name, read_asset, clip_files, gaps):
+    """A row's attack clip as `frames,label,fps` and its run clip as `frames,label1,label2,fps`, or `-`."""
+    attack, run = "-", "-"
+    found = row_clips(rows, kind, name, read_asset, clip_files, gaps)
+    if found is None:
+        return attack, run
+    clips, export = found
     clip = clip_of(clips, export, "attack")
     if clip and clip["labels"].get("action_frame") is not None:
         attack = "%d,%d,%d" % (clip["frames"], clip["labels"]["action_frame"], clip["fps"])
@@ -1255,8 +1289,23 @@ def walk_plays(spells, effects, keys, gaps):
     return moments
 
 
-def walk_globals(globals_table, music, sound_rows, keys):
-    """The match clock's sounds and music. Times and paths pair from the end, as W-06 read them."""
+def rarity_sounds(text):
+    """rarities.csv: each rarity's `SpellSelectedSound`, a bank path, where it names one."""
+    header, *body = list(csv.reader(io.StringIO(text)))
+    name_at, sound_at = header.index("Name"), header.index("SpellSelectedSound")
+    return {
+        cells[name_at]: cells[sound_at]
+        for cells in body[1:]
+        if len(cells) > sound_at and cells[name_at] and cells[sound_at]
+    }
+
+
+def walk_globals(globals_table, music, sound_rows, keys, rarities=None):
+    """The match clock's sounds and music. Times and paths pair from the end, as W-06 read them.
+
+    Then the hand's: the client's select sound and each rarity's `SpellSelectedSound`, which the
+    card item plays as a card is selected, the rarity's first, and a card's arrival in a hand slot.
+    """
     lines = []
     times = [int(t) for t in globals_table.get("SOUND_START_TIMES", [])]
     paths = globals_table.get("SOUNDS_PVP", [])
@@ -1280,7 +1329,11 @@ def walk_globals(globals_table, music, sound_rows, keys):
         "deploy_timer_ding:player": sound_rows["deploy timer ding"],
         "deploy_timer_ding:enemy": sound_rows["enemy deploy timer ding"],
         "music:extra_time": music["Sudden_death"],
+        "select_spell": event_key(SELECT_SPELL),
+        "card_fly_in": event_key(CARD_FLY_IN),
     }
+    for rarity, path in sorted((rarities or {}).items()):
+        named["select_spell:" + rarity] = event_key(path)
     for name in sorted(named):
         keys.add(named[name])
         lines.append("global\t%s\t%s" % (name, named[name]))

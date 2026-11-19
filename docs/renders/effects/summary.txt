@@ -1,6 +1,6 @@
 ticks 0..1400, 4203 refreshes, 720x1280
 battle with the plugin = battle alone, every tick
-scenes sha256 f7f7dd3155e0ba4735322d34589bc3865a04d596e19df45ae44c2314cf1c8372
-pixels sha256 1838b0c36e234d18265909c46ff33583289a83a0568fdecc61204c40fb3f5762
+scenes sha256 4df709e785a6c42cf17231dd3d873a7bcffc14f1d450ed466dc38a8a139964c4
+pixels sha256 fdd5864a77c99836f86aef7c936314aa56abf7b9f7f35ce8e5467418e2cdc646
 GL llvmpipe (LLVM 21.1.8, 256 bits)
 moments.png: traces/roster-battle.json at ticks 119 155 219 320 570 709 1134 1219 1315 1379, from the staging run (:harness:renderBattle); each the tick with the most effect sprites in the clock second the earlier still showed

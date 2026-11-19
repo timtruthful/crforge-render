@@ -109,10 +109,37 @@ public final class BattleAudio {
    * the ticks do not tell (the deploy timer's).
    */
   public void tick(TickFrame frame, List<UiSound> interfaceSounds) {
+    tick(frame, interfaceSounds, HeldSpawns.NONE);
+  }
+
+  /**
+   * As the other, with the units whose SpawnEffect the picture holds to their mark (HeldSpawns): it
+   * sounds as their drop starts, not as they appear.
+   */
+  public void tick(TickFrame frame, List<UiSound> interfaceSounds, HeldSpawns spawns) {
     if (rules == null) {
       return;
     }
-    List<Cue> cues = rules.tick(frame, interfaceSounds);
+    List<Cue> cues = rules.tick(frame, interfaceSounds, spawns);
+    if (listener != null) {
+      cues.forEach(listener);
+    } else if (playing()) {
+      live.ticked(cues);
+    }
+  }
+
+  /**
+   * The viewer's input asked for interface sounds between ticks, such as a hand card's select sound,
+   * which no tick tells: cued on the tick shown and played at the next refresh.
+   *
+   * @param tick the tick shown
+   * @param interfaceSounds the sounds, each a global of the manifest
+   */
+  public void input(int tick, List<UiSound> interfaceSounds) {
+    if (rules == null || interfaceSounds.isEmpty()) {
+      return;
+    }
+    List<Cue> cues = rules.input(tick, interfaceSounds);
     if (listener != null) {
       cues.forEach(listener);
     } else if (playing()) {

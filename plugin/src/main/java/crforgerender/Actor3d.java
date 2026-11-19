@@ -3,6 +3,7 @@ package crforgerender;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -130,18 +131,55 @@ final class Actor3d {
 
   /**
    * A part an ASM state's {@code HideMesh} event hides: from the clip's frame {@code from} up to,
-   * not including, {@code to} (docs/findings/3d-more-actors.md, "Hidden meshes").
+   * not including, {@code to} (docs/findings/3d-more-actors.md, "Hidden meshes"). A {@code held}
+   * hide, from an event with no end frame, also stays hidden through the state's next entries once
+   * its frame has been reached, until the actor shows another state, as the client keeps it ({@link
+   * Actors3d}); {@code to} is then its clip's frame count.
    */
-  record Hide(String part, int from, int to) {}
+  record Hide(String part, int from, int to, boolean held) {
+    Hide(String part, int from, int to) {
+      this(part, from, to, false);
+    }
+  }
+
+  /** A {@code Selector}'s entry: the state it enters when its parameter has this value. */
+  record Switch(int value, String state) {}
+
+  /**
+   * The animation parameter a {@code Selector} selects on, by name, and the value the client gives
+   * it when it makes the actor, its {@code DefaultValue} in the remapping's {@code AnimationParams}
+   * (docs/findings/3d-more-actors.md, "Selector").
+   */
+  record Parameter(String name, int defaultValue) {
+
+    /** {@code EquipState}, which the client's character graphics set by the unit's shield. */
+    static final Parameter EQUIP_STATE = new Parameter("EquipState", 0);
+
+    /** {@code PropState}'s name: the battle sets it, and the presentation API tells it. */
+    static final String PROP_STATE = "PropState";
+  }
 
   /**
    * An ASM state: its clip, whether it loops, its markers' frames, and the parts it hides. A {@code
    * Random} state has no clip of its own; it names the clip states it draws one of, by the client's
-   * odds, a repeated one counting each time (docs/findings/3d-more-actors.md, "Random, Selector and
-   * Sequence states").
+   * odds, a repeated one counting each time. A {@code Selector} on {@code EquipState} or {@code
+   * PropState} has none either; it names its parameter and the state, a clip or a {@code Random},
+   * each value of the parameter enters (docs/findings/3d-more-actors.md, "Random, Selector and
+   * Sequence states"). Any other state's parameter is null.
    */
   record State(
-      String name, String clip, boolean loop, Map<String, Integer> markers, List<Hide> hides, List<String> random) {
+      String name,
+      String clip,
+      boolean loop,
+      Map<String, Integer> markers,
+      List<Hide> hides,
+      List<String> random,
+      List<Switch> selector,
+      Parameter parameter) {
+
+    State(String name, String clip, boolean loop, Map<String, Integer> markers, List<Hide> hides, List<String> random) {
+      this(name, clip, loop, markers, hides, random, List.of(), null);
+    }
 
     /** Whether a part shows at a frame of this state's clip. */
     boolean shows(Part part, int frame) {
@@ -155,6 +193,32 @@ final class Actor3d {
 
     boolean isRandom() {
       return !random.isEmpty();
+    }
+
+    /** Whether any of this state's hides is held ({@link Hide#held}). */
+    boolean holds() {
+      return hides.stream().anyMatch(Hide::held);
+    }
+
+    boolean isSelector() {
+      return !selector.isEmpty();
+    }
+
+    /**
+     * The state a {@code Selector} enters for a value of its parameter: the first entry whose switch
+     * value equals it, else its first entry, as the client's does (read in client 16.402.20, so
+     * approximated). Any other state is itself.
+     */
+    String entered(int value) {
+      if (!isSelector()) {
+        return name;
+      }
+      for (Switch entry : selector) {
+        if (entry.value() == value) {
+          return entry.state();
+        }
+      }
+      return selector.get(0).state();
     }
 
     /**
@@ -196,6 +260,13 @@ final class Actor3d {
    */
   final boolean ingamePathfindVisible;
 
+  /**
+   * Whether the row has a shield, for which the client builds a second ASM whose {@code EquipState}
+   * is 1 and shows it while the unit's shield is above 0 (docs/findings/3d-more-actors.md,
+   * "Selector").
+   */
+  final boolean equipShield;
+
   /** The prefab's model node: its place and scale under the prefab's root. */
   final float[] modelPos;
 
@@ -229,6 +300,11 @@ final class Actor3d {
   final Map<String, State> states;
 
   final String defaultState;
+
+  /** Whether any state's hide is held ({@link Hide#held}). */
+  boolean holds() {
+    return states.values().stream().anyMatch(State::holds);
+  }
 
   /** AnimState slot to ASM state name (the client's remapping table). */
   final Map<Integer, String> remap;
@@ -277,6 +353,7 @@ final class Actor3d {
     }
     attackSequence = List.copyOf(sequenceList);
     ingamePathfindVisible = row.getBoolean("ingamePathfindVisible", false);
+    equipShield = row.getBoolean("equipShield", false);
     JsonValue prefab = root.get("prefab");
     modelPos = prefab.get("pos").asFloatArray();
     modelScale = prefab.get("scl").asFloatArray();
@@ -361,6 +438,39 @@ final class Actor3d {
       for (JsonValue marker : state.get("markers")) {
         markers.put(marker.name, marker.asInt());
       }
+      JsonValue selector = state.get("selector");
+      if (selector != null) {
+        List<Switch> switches = new ArrayList<>();
+        for (JsonValue entry : selector) {
+          switches.add(new Switch(entry.getInt("value"), entry.getString("state")));
+        }
+        if (switches.isEmpty()) {
+          throw new IllegalArgumentException("state " + state.name + " is a Selector with no entries");
+        }
+        // The bake writes the parameter only for one on PropState; one without is on EquipState.
+        JsonValue param = state.get("parameter");
+        Parameter parameter =
+            param == null
+                ? Parameter.EQUIP_STATE
+                : new Parameter(param.getString("name"), param.getInt("default"));
+        if (!parameter.name().equals(Parameter.EQUIP_STATE.name())
+            && !parameter.name().equals(Parameter.PROP_STATE)) {
+          throw new IllegalArgumentException(
+              "state " + state.name + " is a Selector on " + parameter.name() + ", which is not drawn");
+        }
+        stateMap.put(
+            state.name,
+            new State(
+                state.name,
+                null,
+                state.getBoolean("loop"),
+                Map.copyOf(markers),
+                List.of(),
+                List.of(),
+                List.copyOf(switches),
+                parameter));
+        continue;
+      }
       JsonValue random = state.get("random");
       if (random != null) {
         stateMap.put(
@@ -380,13 +490,18 @@ final class Actor3d {
       }
       List<Hide> hides = new ArrayList<>();
       for (JsonValue hide : state.get("hides")) {
-        Hide read = new Hide(hide.getString("part"), hide.getInt("from"), hide.getInt("to"));
+        Hide read =
+            new Hide(hide.getString("part"), hide.getInt("from"), hide.getInt("to"), hide.getBoolean("held", false));
         if (parts.stream().filter(part -> part.name().equals(read.part())).count() != 1) {
           throw new IllegalArgumentException("state " + state.name + " hides " + read.part() + ", not one part");
         }
         if (read.from() < 0 || read.from() >= read.to() || read.to() > clips.get(clip).frames()) {
           throw new IllegalArgumentException(
               "state " + state.name + " hides " + read.part() + " over frames outside its clip");
+        }
+        if (read.held() && read.to() != clips.get(clip).frames()) {
+          throw new IllegalArgumentException(
+              "state " + state.name + " holds " + read.part() + " hidden but not to its clip's end");
         }
         hides.add(read);
       }
@@ -398,9 +513,24 @@ final class Actor3d {
       if (state.isRandom()) {
         for (String sub : state.random()) {
           State drawn = stateMap.get(sub);
-          if (drawn == null || drawn.isRandom()) {
+          if (drawn == null || drawn.clip() == null) {
             throw new IllegalArgumentException("state " + state.name() + " draws " + sub + ", not a baked clip state");
           }
+          if (drawn.holds()) {
+            // Whether the client keeps a hide from one draw of a Random to the next is not read.
+            throw new IllegalArgumentException("state " + state.name() + " draws " + sub + ", which holds a hide");
+          }
+        }
+      }
+      for (Switch entry : state.selector()) {
+        State entered = stateMap.get(entry.state());
+        if (entered == null || entered.isSelector()) {
+          throw new IllegalArgumentException(
+              "state " + state.name() + " enters " + entry.state() + ", not a baked clip or Random state");
+        }
+        if (entered.holds()) {
+          // Whether the client keeps a hide when the entry shown changes is not read.
+          throw new IllegalArgumentException("state " + state.name() + " enters " + entry.state() + ", which holds a hide");
         }
       }
     }
@@ -450,13 +580,20 @@ final class Actor3d {
         throw new IllegalArgumentException(name + "'s attack sequence has a negative entry");
       }
       String named = sequenceState(step);
-      State state = named == null ? null : states.get(named);
-      if (state == null || state.isRandom()) {
-        throw new IllegalArgumentException(
-            name + "'s attack sequence step " + step + " names no baked clip state: " + named);
-      }
-      if (state.release() <= 0) {
-        throw new IllegalArgumentException(name + "'s attack sequence state " + state.name() + " has no release marker");
+      State asked = named == null ? null : states.get(named);
+      // A step that is a Selector is timed by the entry its parameter enters, each a clip state.
+      List<State> shown =
+          asked == null || !asked.isSelector()
+              ? Collections.singletonList(asked)
+              : asked.selector().stream().map(entry -> states.get(entry.state())).toList();
+      for (State state : shown) {
+        if (state == null || state.clip() == null) {
+          throw new IllegalArgumentException(
+              name + "'s attack sequence step " + step + " names no baked clip state: " + named);
+        }
+        if (state.release() <= 0) {
+          throw new IllegalArgumentException(name + "'s attack sequence state " + state.name() + " has no release marker");
+        }
       }
     }
   }

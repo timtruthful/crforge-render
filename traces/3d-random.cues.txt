@@ -1,6 +1,7 @@
 0 MUSIC music:180 -1 -1 music_arena_202610/music_arena_202610 loop | 0 5787001 samples/music_arena_202610/0.wav -4.9000 0.0000
 111 SOUND SPELL.Effect:Ronin -1 0 ui_battle_general/ui_battle_general_character_deploy once | 0 50 samples/ui_battle_general/31.wav -80.0000 -0.0200
 111 SOUND deploy_timer_tick:player -1 0 ui_battle_general/ui_battle_general_deploy_timer_tick once | 0 23001 samples/ui_battle_general/43.wav -28.5000 0.0000
+111 SOUND card_fly_in -1 0 ui_battle_general/ui_battle_general_card_fly_in once | 0 10667 samples/ui_battle_general/10.wav -26.0000 0.0000
 111 SOUND SpawnEffect:Ronin 5000006 0 card_legendary_ronin/card_legendary_ronin_deploy once | 0 144964 samples/card_legendary_ronin/35.wav -2.0000 0.0000 | 0 143291 samples/card_legendary_ronin/14.wav -4.0000 0.0000
 112 SOUND SPELL.Effect:Goblins_hero -1 0 ui_battle_general/ui_battle_general_character_deploy once | 0 50 samples/ui_battle_general/31.wav -80.0000 -0.0200
 112 SOUND deploy_timer_tick:player -1 0 ui_battle_general/ui_battle_general_deploy_timer_tick once | 0 23001 samples/ui_battle_general/43.wav -28.5000 0.0000
@@ -11,6 +12,7 @@
 126 SOUND deploy_timer_tick:player -1 0 ui_battle_general/ui_battle_general_deploy_timer_tick once | 0 23001 samples/ui_battle_general/43.wav -28.5000 0.0000
 127 SOUND deploy_timer_tick:player -1 0 ui_battle_general/ui_battle_general_deploy_timer_tick once | 0 23001 samples/ui_battle_general/43.wav -28.5000 0.0000
 131 SOUND deploy_timer_ding:player -1 0 ui_battle_general/ui_battle_general_deploy_timer_ding once | 0 33800 samples/ui_battle_general/9.wav -18.0000 0.0000
+131 SOUND card_fly_in -1 0 ui_battle_general/ui_battle_general_card_fly_in once | 0 10667 samples/ui_battle_general/10.wav -26.0000 0.0000
 132 SOUND deploy_timer_ding:player -1 0 ui_battle_general/ui_battle_general_deploy_timer_ding once | 0 33800 samples/ui_battle_general/9.wav -18.0000 0.0000
 203 SOUND ProjectileEffect:PrincessTower 5000005 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
 212 SOUND ProjectileImpact:TowerPrincessProjectile 4000000 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -19.5000 -0.0600
@@ -49,6 +51,7 @@
 320 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -15.0000 -0.0600
 321 SOUND SPELL.Effect:Knight -1 1 ui_battle_general/ui_battle_general_character_deploy once | 0 50 samples/ui_battle_general/31.wav -80.0000 -0.0200
 321 SOUND deploy_timer_tick:enemy -1 1 ui_battle_general/ui_battle_general_enemy_deploy_timer_tick once | 0 10795 samples/ui_battle_general/15.wav -26.0000 0.0000
+321 SOUND card_fly_in -1 1 ui_battle_general/ui_battle_general_card_fly_in once | 0 10667 samples/ui_battle_general/10.wav -26.0000 0.0000
 321 SOUND SpawnEffect:Knight 5000012 1 card_common_knight/card_common_knight_deploy once | 0 38302 samples/card_common_knight/7.wav -7.5000 0.0000
 321 SOUND SpawnEffect:Knight 5000012 1 card_common_knight/card_common_knight_deploy_end once | 48000 38156 samples/card_common_knight/4.wav -11.0000 0.0000
 322 SOUND SpawnEffect:GoblinHero_Flag_Building 5000011 0 card_hero_goblins/card_hero_goblins_totem_drop once | 0 140401 samples/card_hero_goblins/9.wav 0.0000 0.0000

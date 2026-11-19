@@ -171,6 +171,37 @@ class Tables(unittest.TestCase):
         self.assertIn("global\tdeploy_timer_ding:enemy\tui/enemy_deploy_timer_ding", lines)
         self.assertIn("ui/enemy_deploy_timer_ding", keys)
 
+    def test_the_hands_sounds_are_globals(self):
+        rows = {
+            name: "ui/x"
+            for name in (
+                "sound_get_star_player",
+                "sound_get_star_enemy",
+                "sound_extra_time_jingle",
+                "Gameend Horn",
+                "deploy timer tick",
+                "enemy deploy timer tick",
+                "deploy timer ding",
+                "enemy deploy timer ding",
+            )
+        }
+        rarities = bake.rarity_sounds(
+            'Name,SpellSelectedSound,BuySound\nstring,string,string\nCommon,,soundbanks/b/buy\n'
+            "Legendary,soundbanks/ui_battle_general/ui_battle_general_select_legendary_spell,\n"
+        )
+        self.assertEqual(
+            rarities, {"Legendary": "soundbanks/ui_battle_general/ui_battle_general_select_legendary_spell"}
+        )
+        keys = set()
+        lines = bake.walk_globals({}, {"Sudden_death": "m/sd"}, rows, keys, rarities)
+        self.assertIn("global\tselect_spell\tui_battle_general/ui_battle_general_select_spell", lines)
+        self.assertIn("global\tcard_fly_in\tui_battle_general/ui_battle_general_card_fly_in", lines)
+        self.assertIn(
+            "global\tselect_spell:Legendary\tui_battle_general/ui_battle_general_select_legendary_spell", lines
+        )
+        self.assertFalse(any(line.startswith("global\tselect_spell:Common") for line in lines))
+        self.assertIn("ui_battle_general/ui_battle_general_card_fly_in", keys)
+
     def test_indented_keys_and_headers_are_read(self):
         rows = {}
         bake.read_rows(
@@ -324,6 +355,36 @@ class Tables(unittest.TestCase):
             ],
         )
         self.assertEqual([r.split("\t")[1] for r in row_lines], ["Egg", "Hog"])
+
+    def test_a_charge_effect_needs_a_charge_clip_and_a_dash_start_is_kept(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Prince]\nFileName = "sc/chr_prince.sc"\nBlueExportName = "Prince"\nChargeEffect = "charge"\n'
+            '[CHARACTER.Plain]\nFileName = "sc/chr_plain.sc"\nBlueExportName = "plain"\nChargeEffect = "charge"\n'
+            '[CHARACTER.Mount]\nPrefabAsset = "sc3d/mount"\nChargeEffect = "charge"\n'
+            '[CHARACTER.Knight]\nDashStartEffect = "dash"\n',
+            rows,
+        )
+        effects = {
+            "charge": {"RenderableComponents": [{"Sound": "soundbanks/b/charge"}]},
+            "dash": {"RenderableComponents": [{"Sound": "soundbanks/b/dash"}]},
+        }
+        clips = {
+            "sc/chr_prince.sc": {"Prince_charge1_3": {"frames": 8, "fps": 24, "labels": {}}},
+            "sc/chr_plain.sc": {"plain_run1_5": {"frames": 8, "fps": 24, "labels": {}}},
+        }
+        with mock.patch.object(bake, "read_clips", side_effect=lambda data: clips[data]), mock.patch.object(
+            bake, "clips_of", return_value=("-", "-")
+        ):
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, lambda name: name)
+        self.assertEqual(
+            [m for m in moments if m.split("\t")[3] == "0"],
+            [
+                "moment\tKnight\tDashStartEffect\t0\t0\tb/dash\t0",
+                "moment\tPrince\tChargeEffect\t0\t0\tb/charge\t0",
+            ],
+        )
+        self.assertIn(("moment", "Mount ChargeEffect", "a 3D form: whether its ASM has the charge's state is not read"), gaps)
 
     def test_area_buff_and_unit_rows_give_their_moments(self):
         rows = {}

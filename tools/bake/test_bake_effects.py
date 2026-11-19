@@ -206,6 +206,12 @@ class RowTest(unittest.TestCase):
         self.assertEqual(value["columns"], {"LandingEffect": "boom", "DestroyAtLimitEffect": "boom"})
         self.assertIsNone(bake_effects.row_value(table, state, "Other"))
 
+    def test_a_unit_keeps_its_dash_start_and_charge_effects(self):
+        rows = {("CHARACTER", "Knight"): {"DashStartEffect": "boom", "ChargeEffect": "boom", "DashEffect": "boom"}}
+        table, state = self.state(rows)
+        value = bake_effects.row_value(table, state, "Knight")["CHARACTER"]
+        self.assertEqual(value["columns"], {"DashStartEffect": "boom", "ChargeEffect": "boom"})
+
     def test_a_buff_keeps_its_hit_clock_damage_and_remove_scale(self):
         rows = {
             ("BUFF", "Snare"): {

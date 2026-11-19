@@ -3,7 +3,10 @@ package crforgerender;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import org.crforge.presentation.CardForm;
 import org.crforge.presentation.EntityKind;
 
 /** The HUD bake's tables (tools/bake/bake_hud.py): bars, card icons, labels and fonts. */
@@ -66,16 +69,30 @@ final class HudData {
    * @param enemy the row for the other side, or null for no timer
    * @param enemyMs its DeployTime
    * @param units the units a play makes, as the client counts them
-   * @param markDelayMs the DeployDelay of the card's one character, whose units the play hands a mark
-   *     each, or 0 for none: a card with a second character, a row that tunnels or has no delay
-   * @param markMs that character's DeployTime, the mark's modulus
+   * @param markDelayMs the DeployDelay of the card's first character, whose units the play hands a mark
+   *     each, or 0 for none: a row that tunnels or has no delay
+   * @param markMs that character's DeployTime, the mark's modulus; 0 for an angle mark
+   * @param angleMark whether the card has a second character, whose play marks its units by their
+   *     formation offset's angle ({@link CardPlays#marks}) rather than by their index
    */
   record DeployTimer(
-      String player, int playerMs, String enemy, int enemyMs, int units, int markDelayMs, int markMs) {
+      String player,
+      int playerMs,
+      String enemy,
+      int enemyMs,
+      int units,
+      int markDelayMs,
+      int markMs,
+      boolean angleMark) {
 
     /** As before marks: no mark. */
     DeployTimer(String player, int playerMs, String enemy, int enemyMs, int units) {
-      this(player, playerMs, enemy, enemyMs, units, 0, 0);
+      this(player, playerMs, enemy, enemyMs, units, 0, 0, false);
+    }
+
+    /** A mark by the units' index, or none. */
+    DeployTimer(String player, int playerMs, String enemy, int enemyMs, int units, int markDelayMs, int markMs) {
+      this(player, playerMs, enemy, enemyMs, units, markDelayMs, markMs, false);
     }
 
     /**
@@ -84,7 +101,7 @@ final class HudData {
      * no mark.
      */
     int markMs(int index, int count) {
-      if (markDelayMs <= 0 || markMs <= 0 || count <= 0) {
+      if (angleMark || markDelayMs <= 0 || markMs <= 0 || count <= 0) {
         return 0;
       }
       return (int) ((long) markDelayMs * index / count % markMs);
@@ -113,9 +130,21 @@ final class HudData {
 
   private final Map<String, String> evolved = new HashMap<>();
 
+  private final Map<String, String> heroes = new HashMap<>();
+
+  private final Map<String, Integer> summonDelays = new HashMap<>();
+
+  private final Set<String> mirrors = new HashSet<>();
+
   private final Map<String, CardDeploy> deploys = new HashMap<>();
 
+  private final Map<String, String> rarities = new HashMap<>();
+
   private final Map<String, String> labels = new HashMap<>();
+
+  private final Set<String> holdsOverlay = new HashSet<>();
+
+  private final int dragObjectAlpha;
 
   private final Map<String, Font> fonts = new HashMap<>();
 
@@ -153,11 +182,26 @@ final class HudData {
                 other == null ? 0 : other.getInt("ms"),
                 timer.getInt("units"),
                 mark == null ? 0 : mark.getInt("delayMs"),
-                mark == null ? 0 : mark.getInt("ms")));
+                mark == null ? 0 : mark.getInt("ms", 0),
+                mark != null && mark.getBoolean("angle", false)));
       }
       String form = card.getString("evolved", null);
       if (form != null) {
         evolved.put(card.name(), form);
+      }
+      String hero = card.getString("hero", null);
+      if (hero != null) {
+        heroes.put(card.name(), hero);
+      }
+      if (card.getInt("summonDelayMs", 0) > 0) {
+        summonDelays.put(card.name(), card.getInt("summonDelayMs"));
+      }
+      if (card.getBoolean("mirror", false)) {
+        mirrors.add(card.name());
+      }
+      String rarity = card.getString("rarity", null);
+      if (rarity != null) {
+        rarities.put(card.name(), rarity);
       }
       JsonValue deploy = card.get("deploy");
       if (deploy != null) {
@@ -179,6 +223,10 @@ final class HudData {
     for (JsonValue font : root.get("fonts")) {
       fonts.put(font.name(), font(font));
     }
+    for (JsonValue row : root.get("holdsOverlay")) {
+      holdsOverlay.add(row.asString());
+    }
+    dragObjectAlpha = root.getInt("dragObjectAlpha");
     JsonValue framing = root.get("replayFraming");
     replayFraming = new ReplayFraming(framing.getInt("height"), framing.getInt("offset"));
   }
@@ -227,13 +275,68 @@ final class HudData {
     return timers.get(form != null ? form : card);
   }
 
+  /** The deploy timer of a play that put a row down, or null for a row whose play shows none. */
+  DeployTimer deployTimer(String row) {
+    return timers.get(row);
+  }
+
   /**
-   * What the deploy-area overlay reads of a card's own row, {@link CardDeploy#NONE} for one the bake has
-   * none for. Which row the client's hand item holds while its next play is evolved was not read: the
-   * renderer reads the card's own row (docs/parity/README.md, hand-input).
+   * The row a play of a card in a form puts down, as 16.402.20's resolver ({@code FUN_00f7dbd8}) takes
+   * it: the card's own for the basic form, else the first of its EvolvedSpells of the form played,
+   * which the bake writes as its evolved or hero row, else the card's own (docs/findings/deploy.md).
    */
-  CardDeploy deploy(String card) {
-    return deploys.getOrDefault(card, CardDeploy.NONE);
+  String playedRow(String card, CardForm form) {
+    String row =
+        switch (form) {
+          case EVOLVED -> evolved.get(card);
+          case HERO -> heroes.get(card);
+          default -> null;
+        };
+    return row != null ? row : card;
+  }
+
+  /** Whether a card is a Mirror: its play repeats its side's last card. */
+  boolean mirror(String card) {
+    return mirrors.contains(card);
+  }
+
+  /** A card's own SummonDeployDelay, 0 for none. */
+  int summonDelayMs(String card) {
+    return summonDelays.getOrDefault(card, 0);
+  }
+
+  /**
+   * What the deploy-area overlay reads of a card's row, {@link CardDeploy#NONE} for one the bake has none
+   * for. The client's hand item holds the row of its next play's form (16.402.20, the hand card's
+   * descriptor and its resolver, docs/findings/hud.md, "The card's form"): an evolved play reads its
+   * evolved card's row, where the card names one. A hero play's form is not told, so it reads the card's
+   * own row (docs/parity/README.md, hand-input).
+   */
+  CardDeploy deploy(String card, boolean evolvedPlay) {
+    String form = evolvedPlay ? evolved.get(card) : null;
+    return deploys.getOrDefault(form != null ? form : card, CardDeploy.NONE);
+  }
+
+  /** Whether a row's death holds the deploy-area overlay: its NoDeploySizeW and H are both above 0. */
+  boolean holdsOverlay(String row) {
+    return holdsOverlay.contains(row);
+  }
+
+  /**
+   * A dragged card's ghost units' alpha: client_globals' SPELL_DRAG_OBJECT_ALPHA times 0.01, as 16.402.20's
+   * gfx drag set-up takes it for a unit with no buffs (docs/findings/hud.md, "The deploy ghost").
+   */
+  float dragObjectAlpha() {
+    return dragObjectAlpha * 0.01f;
+  }
+
+  /**
+   * A card's rarity row's name, or an empty string for one the bake has none for: the row whose
+   * {@code SpellSelectedSound} the client plays as the card is selected (16.402.20: the card's {@code
+   * Rarity} at {@code +0xa0}, its {@code SpellSelectedSound} at {@code +0x1b0}).
+   */
+  String rarity(String card) {
+    return rarities.getOrDefault(card, "");
   }
 
   /** A label's English text, or an empty string. */

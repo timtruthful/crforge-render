@@ -1,6 +1,7 @@
 0 MUSIC music:180 -1 -1 music_arena_202610/music_arena_202610 loop | 0 5787001 samples/music_arena_202610/0.wav -4.9000 0.0000
 191 SOUND SPELL.Effect:Archer -1 0 ui_battle_general/ui_battle_general_character_deploy once | 0 50 samples/ui_battle_general/31.wav -80.0000 -0.0200
 191 SOUND deploy_timer_tick:player -1 0 ui_battle_general/ui_battle_general_deploy_timer_tick once | 0 23001 samples/ui_battle_general/43.wav -28.5000 0.0000
+191 SOUND card_fly_in -1 0 ui_battle_general/ui_battle_general_card_fly_in once | 0 10667 samples/ui_battle_general/10.wav -26.0000 0.0000
 191 SOUND SpawnEffect:Archer 5000006 0 card_common_archer/card_common_archer_deploy once | 0 22914 samples/card_common_archer/4.wav -8.5000 -0.0200
 191 SOUND SpawnEffect:Archer 5000007 0 card_common_archer/card_common_archer_deploy once | 0 22914 samples/card_common_archer/4.wav -8.5000 -0.0200
 196 SOUND deploy_timer_tick:player -1 0 ui_battle_general/ui_battle_general_deploy_timer_tick once | 0 23001 samples/ui_battle_general/43.wav -28.5000 0.0000
@@ -42,6 +43,7 @@
 317 SOUND MoveEffect:Archer 5000007 0 card_common_archer/card_common_archer_steps once | 0 12386 samples/card_common_archer/5.wav -25.0000 0.6000
 321 SOUND SPELL.Effect:Archer -1 1 ui_battle_general/ui_battle_general_character_deploy once | 0 50 samples/ui_battle_general/31.wav -80.0000 -0.0200
 321 SOUND deploy_timer_tick:enemy -1 1 ui_battle_general/ui_battle_general_enemy_deploy_timer_tick once | 0 10795 samples/ui_battle_general/15.wav -26.0000 0.0000
+321 SOUND card_fly_in -1 1 ui_battle_general/ui_battle_general_card_fly_in once | 0 10667 samples/ui_battle_general/10.wav -26.0000 0.0000
 321 SOUND AttackStartEffect:Archer 5000006 0 card_common_archer/card_common_archer_attack_start once | 0 9012 samples/card_common_archer/3.wav -4.0000 -0.0400
 321 SOUND AttackStartEffect:Archer 5000007 0 card_common_archer/card_common_archer_attack_start once | 0 9012 samples/card_common_archer/3.wav -4.0000 -0.0400
 321 SOUND SpawnEffect:Archer 5000008 1 card_common_archer/card_common_archer_deploy once | 0 22914 samples/card_common_archer/4.wav -8.5000 -0.0200

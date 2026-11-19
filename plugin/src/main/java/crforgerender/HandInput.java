@@ -23,7 +23,8 @@ import org.crforge.presentation.PresentContext;
  *       does: its item asks the placement only once the ghost shows.
  *   <li>A press away from the hand, with a card selected, plays it at the battle position drawn
  *       under the pixel: a tap on the arena. With none selected, the press is the host's (a hover's
- *       inspect click, or nothing).
+ *       inspect click, or nothing), and its release away from the hand is a tap with no card
+ *       selected ({@link #noCardTap}), at which the client shows {@code TID_NO_SPELL_SELECTED_TAP}.
  * </ul>
  *
  * The client starts a drag 15 of its touch's units from the press, units not identified: here they
@@ -83,6 +84,12 @@ final class HandInput {
   /** The drag from it, or null before one starts. */
   private Drag drag;
 
+  /** Whether the button went down away from the hand with no card selected. */
+  private boolean pressedWithNone;
+
+  /** Where the last tap with no card selected came up, not yet taken, or null. */
+  private float[] noCardTap;
+
   /** The hand card drawn at a pixel, the last such cell painted, or null. */
   static Cell cellAt(List<Cell> cells, float x, float y) {
     for (int i = cells.size() - 1; i >= 0; i--) {
@@ -121,6 +128,7 @@ final class HandInput {
       pressX = x;
       pressY = y;
       drag = null;
+      pressedWithNone = at == null && !selection;
       if (at != null) {
         return new CardCommand.Select(at.side(), at.slot());
       }
@@ -128,8 +136,15 @@ final class HandInput {
     }
     Cell from = pressed;
     Drag dragged = drag;
+    boolean withNone = pressedWithNone;
     pressed = null;
     drag = null;
+    pressedWithNone = false;
+    // The client's battle screen takes a release on the arena whose press no selected card took and
+    // shows its text there (16.402.20, FUN_00ce1120).
+    if (withNone && at == null) {
+      noCardTap = new float[] {x, y};
+    }
     // A release back on the hand leaves the card selected, as does one before the drag's ghost has
     // shown; one away from it once the ghost has shown plays the card there.
     return from == null || at != null || dragged == null || !dragged.ghost() ? null : play(projection, x, y);
@@ -149,6 +164,7 @@ final class HandInput {
     if (!held) {
       pressed = null;
       drag = null;
+      pressedWithNone = false;
       return;
     }
     if (pressed == null) {
@@ -166,6 +182,16 @@ final class HandInput {
       return;
     }
     drag = new Drag(drag.cell(), x, y, drag.offsetX(), drag.offsetY(), drag.ghost());
+  }
+
+  /**
+   * Where the last tap on the arena with no card selected came up, in pixels (rows from the bottom),
+   * once: null after it is taken, or with none.
+   */
+  float[] noCardTap() {
+    float[] tap = noCardTap;
+    noCardTap = null;
+    return tap;
   }
 
   /** The drag under way, or null. */
@@ -208,7 +234,11 @@ final class HandInput {
     return Math.max(0, fade);
   }
 
-  /** The deploy ghost's alpha at a card's fade: 1 less it, the hidden card's taken as {@link #HIDDEN_FADE}. */
+  /**
+   * The deploy ghost's own alpha at a card's fade: 1 less it, the hidden card's taken as {@link
+   * #HIDDEN_FADE}. The client sets it on the ghost's placement marker and level text, which the renderer
+   * does not draw; the ghost's units keep the drag alpha ({@link HudData#dragObjectAlpha}).
+   */
   static float ghostAlpha(float fade) {
     return 1 - (fade <= 0 ? HIDDEN_FADE : fade);
   }

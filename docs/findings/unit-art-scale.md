@@ -25,7 +25,7 @@ So with no buff that scales it, one of the clip's units is `Scale` / 100 of the 
 
 ### What scales a body beyond its row (issue #75)
 
-Issue #75 read the four factors #43 left at 1. Two of them are 1 in every battle, one is not, and part of the last is still open.
+Issue #75 read the four factors #43 left at 1. Two of them are 1 in every battle: the sub-layers and a projectile's base. Two are not 1. The buff factor is drawn. The owner chain gives an attached character its carrier's factor; it is drawn since the fork tells a character's carrier (issue #152). A buff with a filter scales the parts in a way not yet worked out, and a `Scale` override is still open.
 
 #### The buff factor (**Known**, code)
 
@@ -41,7 +41,26 @@ The object at the gfx's `+0x5e0` is the character's **buff list** as its graphic
 
 So a character's body is its row's `Scale` × the product of `Scale` / 100 over the buffs it holds whose row has a `Scale` and does not name both filter columns. In 16.635.3, five buff rows have a `Scale`. One scales the body: `ElectroGiant_EV1_Pulse_Debuff`, at 80, which an action of the ElectroGiant evolution's applies (`actions.json`) and which has `EnableStacking`. The other four name a filter (below): `GrowthBoost` 130, `PrinceRageBuff2` and `PrinceRageBuff3` 110, and `Barbarian_EVO_Rage` 105.
 
-**The owner chain (Believed, not drawn).** The update multiplies in the same factor from an owner's gfx as long as the logic object's `+0x180` holds one whose `+0x58` gfx answers yes on its virtual slot `0x1c0`. What `+0x180` is (an attached character's carrier is the likely reading) was not read. The renderer applies only the entity's own buffs: tracked in `placement-scale`.
+**The owner chain: an attached character takes its carrier's factor (Known in code; drawn, issue #152).** The update starts from the gfx's own factor, then reads the logic object's `+0x180`. When that object has a gfx (its `+0x58`) that answers yes on slot `0x1c0`, it multiplies in that gfx's factor and goes on from that object. Slot `0x1c0` of the character gfx's table returns 1 (`FUN_00934764`). So the body takes the product of the factors of the character and of each holder up the chain.
+
+| Step | What the client does | Where |
+|---|---|---|
+| The field | The character's decoder reads `+0x180` as a reference to another game object | `FUN_0107e6f4` (`FUN_0108bfe0`, type 5) |
+| Set | When a character is spawned from another character, `+0x180` takes the spawner if the spawner's row has the flag at `+0x3a5` and two flags of the spawn request (`+0x64`, `+0x67`) are clear | `FUN_0108aac8` at `0x0108b620` (getter `FUN_00ee0710`) |
+| Copied | A copy of a character takes the original's `+0x180` | `FUN_0108d9a8` |
+| Cleared | When the object it holds leaves the battle, `+0x180` is cleared, and the character is marked at `+0x173` | `FUN_01081da4` |
+| Read for placement | The gfx's node of a type-5 object is lifted by its `+0x180` holder's height, through the same slot `0x1c0` test | `FUN_00951b84` |
+
+**Believed:** that row `+0x3a5` is `SpawnAttach`. The column's string has no reference in the analysed code, so the loader's store was not found. The reading is that a character spawned with this flag keeps a link to its spawner, and in 16.635.3 exactly the carriers have `SpawnAttach`: `Ram` (rider `RamRider`), `GoblinGiant` and `GoblinGiant_EV1` (their `SpearGoblinGiant` rows), `IceWizardHero` (its floating cube), `RoyalHogs_crazy_2` (`MountedArcher`) and some mode variants. `FUN_0108e6fc` also writes `+0x180` (its second argument, at whose position the object is placed). **Believed** to be the projectile's own field: it sits beside the projectile row getter `FUN_0108e020`, and `FUN_0108f618` clears it after a hit. If so, it is not a character's.
+
+So an attached character's body (a Spear Goblin on a Goblin Giant, a Ram's rider) also takes `Scale` / 100 of each body-scaling buff on its carrier. This factor is not 1 in a battle. It applies whenever the carrier holds `ElectroGiant_EV1_Pulse_Debuff`, and the fork models these carriers' attached children. Since issue #152 the presentation API's `EntityFrame.carrierId` tells the id of the character a rider is attached to: the fork sets it for a character a `SpawnAttach` spawner attached to itself, from the attach until that carrier leaves, and the renderer multiplies the carrier's factor in (below).
+
+What the renderer takes on trust from the fork, and was not compared with the client:
+- **Believed:** that the fork's attach is the client's `+0x180`. Both rest on `SpawnAttach`, which is itself **Believed** to be row `+0x3a5`. The spawn request's two flags (`+0x64`, `+0x67`) that also gate the client's set were not identified, so a spawn they would leave unattached is not known.
+- **Not compared:** the client's copy (`FUN_0108d9a8`) gives a copy of a rider its original's `+0x180`. The fork gives a clone of a carrier riders of its own, attached to the clone. Whether the two agree for a Clone spell on a carrier was not checked.
+- The fork refuses a rider that carries riders, so every chain it tells is one link long. The renderer walks the chain all the same.
+
+The client also lifts a type-5 object by its holder's height (`FUN_00951b84`, above). That is placement, not scale, and is not drawn: tracked in `placement-scale`.
 
 #### A buff with a filter scales through it (**Known** for the rule; **not drawn**)
 
@@ -52,11 +71,13 @@ For a buff whose row names both filter columns, the buff graphics object animate
 - It sets `s` through slot `0x30` on the node of every part the gfx registered (the gfx's part list at `+0x290`, entries made by `FUN_0094d4ec`) whose byte at `+0x2d` is 0. It does this only when the filter's clip has children.
 - When the filter ends, it sets 1 (`FUN_00934f74`, `FUN_0092ef6c`).
 
-Which parts have `+0x2d` set was not read, so whether this replaces the body node's own scale or scales a node above it is not known. The renderer does not draw this growth. That is the visible part of Rage on the Prince's and the Barbarian evolution's buffs, and of `GrowthBoost`: tracked in `placement-scale`.
+**Which parts (Known).** `+0x2d` is 0 when an entry is made (`FUN_0094d4ec` clears `+0x27` to `+0x2e`). Only `FUN_0093ea74` sets it, to 1, on the parts it makes. Those parts are hung on another part looked up by name. Every other registered part takes the filter's scale. On a character these are the parts the gfx's constructor registers: `GO_SPRITE` (the gfx's own node at `+0x10`, the one placed by the mapping), `BASE_SPRITE` (the body node at `+0x138`), `TOP_SPRITE` (a new node), and `ATTACHED_TOP`, which `FUN_00936e58` registers when the row has one (`FUN_00936860`, strings at `0x003e7e04`, `0x003e7e0e`, `0x00433332`, `0x003dacd8`).
+
+**How it combines with the body's own scale (not established).** `FUN_0133c564` replaces the matrix's `a` and `d`; it does not multiply them. In the gfx's frame, the update (table slot `0x2a8`, `FUN_00940d44`, called at `0x00939e50`) sets `BASE_SPRITE` to `Scale` × the buff chain. The buff list's update runs later in the same frame (`0x0093b61c`). Taken literally, the filter would then leave `BASE_SPRITE` at `s` instead of `Scale` × `s` until the next update. It would also set `GO_SPRITE`, above it, to `s`. The other filters in a buff object's list (`+0x18`, count `+0x24`) set every one of these parts to 1 each frame they run. That reading would drop the row's `Scale` from any unit under such a buff. Three things were not read: the test that gates `FUN_0092ef6c` (a 16-bit count at `+0x4e` of the filter's clip), whether `BASE_SPRITE` is a child of `GO_SPRITE`, and whether the draw happens between the two updates. So what reaches the screen is not established, and the renderer does not draw this growth. That is the visible part of Rage on the Prince's and the Barbarian evolution's buffs, and of `GrowthBoost`. Tracked in `placement-scale`.
 
 #### The sub-layers (**Known**: identity)
 
-The battle layer's constructor makes its 14 sub-layers at `+0xa0` to `+0x108`. Twelve are plain sprites (`FUN_01352778`) over the display object's constructor, which sets the matrix from `0x003b4540` to `1, 0, 0, 1`, the identity (`FUN_0133c4d4`). Sub-layer 7 is a `FUN_0096969c` object, built on the same constructor as a gfx's part nodes (`FUN_00950c20`, not read). In one mode of the layer (its flag bit 0), sub-layer 4 is a `FUN_0096b2e0` object, itself a plain sprite at the top. `FUN_0095625c` takes each from its parent and adds it to the layer with no matrix set (`FUN_0133c928`, `FUN_01352994`). Neither the constructor nor `FUN_00956088`, which it calls, sets a sub-layer's scale. **Believed** for sub-layers 7 and 4, whose own constructors were not read to the end.
+The battle layer's constructor makes its 14 sub-layers at `+0xa0` to `+0x108`. Twelve are plain sprites (`FUN_01352778`) over the display object's constructor, which sets the matrix from `0x003b4540` to `1, 0, 0, 1`, the identity (`FUN_0133c4d4`). Sub-layer 7 is a `FUN_0096969c` object: `FUN_00950c20`, the constructor of a gfx's part nodes, which is a plain sprite (`FUN_01352778`) with fields cleared and no matrix set. Its own constructor then clears fields only. In one mode of the layer (its flag bit 0), sub-layer 4 is a `FUN_0096b2e0` object, a plain sprite at the top that holds a render target for sprite shadows. Its constructor and the four functions it calls (`FUN_0096b3f4` shaders, `FUN_0096b510` and `FUN_0096b66c` render targets, `FUN_0096ba78` a thread) set no matrix. `FUN_0095625c` takes each from its parent and adds it to the layer with no matrix set (`FUN_0133c928`, `FUN_01352994`). Neither the constructor nor `FUN_00956088`, which it calls, sets a sub-layer's scale. All 14 are at identity.
 
 #### A projectile's base factor (**Known**: 1)
 
@@ -64,7 +85,7 @@ A projectile's gfx (0x320 bytes, the factory's type 4) stores 1.0 at `+0x310` in
 
 The three functions #43 named as its writers (`FUN_00933b84`, `FUN_00933ea8`, `FUN_009342c8`) are a different class: the factory's sprite object for types below 4 other than 1, 0x328 bytes, named `GO_SPRITE`. There `+0x310` holds an effect's handle.
 
-#### Other scale writes (**partly read**)
+#### Other scale writes (**Known** for the battle's scene code)
 
 The display object's virtual slots `0x30`, `0x38` and `0x40` are `FUN_0133c564` (both axes), `FUN_0133c570` (`a`) and `FUN_0133c578` (`d`), read from the battle layer's table at `0x0198dfd8`. In the code read, slot `0x30` sets these:
 
@@ -72,9 +93,17 @@ The display object's virtual slots `0x30`, `0x38` and `0x40` are `FUN_0133c564` 
 - the `ATTACHED_TOP` node, by `+0xc40`, the `Scale` at the end of the row's `+0x2f8` chain;
 - the filter's scale, above.
 
-Scale set through slot `0x30` was still not traced across all the scene code.
+Issue #75 then swept the scene code, `0x00920000` to `0x00980000`, with a Capstone disassembly. It looked for every virtual call through slot `0x30` (a `ldr` of `#0x30` from a table followed by a `blr`, 47 sites) and every direct call of the three setters. Besides the three above and the projectile's own (`FUN_009545e0`, `FUN_009554b0`), the scale writes are:
 
-**An override of `Scale` (Unknown).** `+0x32c` and `+0x328` take the row's `Scale`, or, when `FUN_01082908` finds an object for the character, that object's virtual slot `0x58`. `FUN_01082908` looks the row up through player-side tables (`FUN_01093d2c`, `FUN_00e43334`, `FUN_00e37430`). What it finds is a tower skin set's names for the row (`hud-028`), whose slot `0x58` returns 1.0 for a set's `KingTower` and `PrincessTower` names; what a set's other answers (a row whose `SkinType` is neither, looked up in a map) return was not read. The renderer takes the row's `Scale`: tracked in `placement-scale`.
+- an effect particle's (`FUN_009311e8`, `FUN_0092f2c0`);
+- a scattered piece's random scale (`FUN_0095a11c`);
+- a `turret` child flipped by ±1 on `a` (`FUN_009455cc`, the facing's mirror);
+- an effect's mirror (`FUN_0092b49c`);
+- the HUD's badge and other UI in `0x0097xxxx`.
+
+The other slot `0x30` sites are another class's slot, called with no float before the object is deleted (`FUN_0094ab94`, `FUN_0094b410`, `FUN_0094e088`). So nothing else in that range scales a body node. Code outside that range that might reach a body node through these slots was not swept.
+
+**An override of `Scale` (Unknown).** `+0x32c` and `+0x328` take the row's `Scale`, or, when `FUN_01082908` finds an object for the character, that object's virtual slot `0x58`. `FUN_01082908` looks the row up through player-side tables (`FUN_01093d2c`, `FUN_00e43334`, `FUN_00e37430`). What it finds is a tower skin set's names for the row (`hud-028`), whose slot `0x58` returns 1.0 for a set's `KingTower` and `PrincessTower` names; what a set's other answers (a row whose `SkinType` is neither, looked up in a map) return was not read. Issue #75 read the lookup's three paths, all on the player's side (`FUN_01093d2c`): the object at `+0x1a8` of a table `FUN_00ec7bf0` returns, through its `+0x68` slot `0x48`; the player's entry from `FUN_00e339d0`, a list at the player's `+0x2e8`, through a map at its `+0x10` (`FUN_012d2408`); and the player's `+0x1b0`, `+0x18`, `+0x1c8` slot `0x48`. Which objects those hold for a troop's row was not read. The renderer takes the row's `Scale`: tracked in `placement-scale`.
 
 #### Still as #43 left them
 
@@ -89,7 +118,7 @@ Scale set through slot `0x30` was still not traced across all the scene code.
 
 - `ArenaCamera.ART_PER_UNIT_X` and `ART_PER_UNIT_Y` are now `15 / 500` and `12 / 500`, the client's factors, in place of the fitted 0.0298 and 0.024125. A unit therefore moves by at most about 0.7 percent of its distance from the arena's centre across, and 0.5 percent along. The arena is now 768 art units along, which is what the replay framing's 250 above and 182 below assume (`hud-020`). At the old factors it was 772.
 - Sprites stay at one art unit a clip unit times the row's `Scale` (`Scene.Units`, under the location's camera). That rule is unchanged, and it now has a source.
-- A body is also multiplied by `Scale` / 100 of each buff the battle tells on it whose row scales the body (issue #75; `Scene.Units.buffFactor`). The effects bake writes those rows' `Scale` as `buffScales` in `effects.json`: in 16.635.3, `ElectroGiant_EV1_Pulse_Debuff` at 80. Each instance told counts, so stacked instances multiply. **Believed**: that the client's list holds one entry per stacked instance, as the API tells them; how the logic keeps a stack was not read. Troops, buildings and towers take it, projectiles and area effects do not. **Believed** for buildings and towers: the factory gives the character gfx to every logic type but 1, 4, 6 and those below 4, and which types buildings and towers are was not read. The shadow is drawn at the body's scale, so it takes the factor too, as the client's shadow holder does.
+- A body is also multiplied by `Scale` / 100 of each buff the battle tells on it whose row scales the body (issue #75; `Scene.Units.buffFactor`). The effects bake writes those rows' `Scale` as `buffScales` in `effects.json`: in 16.635.3, `ElectroGiant_EV1_Pulse_Debuff` at 80. Each instance told counts, so stacked instances multiply. **Believed**: that the client's list holds one entry per stacked instance, as the API tells them; how the logic keeps a stack was not read. Troops, buildings and towers take it, projectiles and area effects do not. **Believed** for buildings and towers: the factory gives the character gfx to every logic type but 1, 4, 6 and those below 4, and which types buildings and towers are was not read. The shadow is drawn at the body's scale, so it takes the factor too, as the client's shadow holder does. An attached character also takes its carrier's factor (the owner chain above; issue #152): `buffFactor` multiplies in each holder's own buff factor, not its row's `Scale`, up `EntityFrame.carrierId` through the entities the last tick told. As the client goes on only through a holder with the character gfx, a carrier that is a projectile or an area effect ends the chain, as do a carrier the tick did not tell and one already counted.
 - At 720 by 1280 under the replay framing the arena is drawn at pixels x 72 to 648 and y 194 to 1013 from the bottom (`ArenaCameraTest`). A clip unit is 1.07 pixels there, against the first slice's 1.6.
 
 The grid's fit on `goblin_bgr` was not drawn again at the client's factors: renders are the staging validation's. At 0.03 and 0.024 the grid's outer lines move by up to 1.8 art units across and 2 along from where the fit put them. That is under a tenth of a tile, within what a fit by eye could miss.

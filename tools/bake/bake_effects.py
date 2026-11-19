@@ -58,13 +58,15 @@ COLUMNS = {
         "SpawnEffect", "DeathEffect", "AttackStartEffect", "ProjectileEffect", "DamageEffect", "DamageEffectSpecial",
         "MoveEffect", "ContinuousEffect", "KamikazeEffect", "TargetedHitEffect", "TargetedHitEffectSpecial",
         "TargettedDamageEffect1", "TargettedDamageEffect2", "TargettedDamageEffect3", "LandingEffect",
-        "DestroyAtLimitEffect",
+        "DestroyAtLimitEffect", "DashStartEffect", "ChargeEffect",
     ),
     "PROJECTILE": ("HitEffect", "TrailEffect", "DeathEffect"),
     "AEO": ("ScaledEffect", "LoopingEffect", "OneShotEffect"),
     "BUFF": ("ContinuousEffect", "PreContinuousEffect", "MarkEffect", "Effect", "HitEffect", "TopEffect", "RemoveEffect", "DeathEffectOverride"),
 }
 COLUMNS["BUILDING"] = COLUMNS["CHARACTER"]
+# `ChargeEffect` is kept on every row that names one: whether a unit has the charge's clip slot, the
+# client's condition for it (docs/findings/effects.md), is the plugin's to tell from the art it shows.
 # A column kept only on a row whose flag is set: `DestroyAtLimitEffect` plays only as a `DestroyAtLimit`
 # row leaves at its spawn limit (16.402.20's spawn routine; docs/parity/effects.md, limit), as the
 # audio bake keeps it.

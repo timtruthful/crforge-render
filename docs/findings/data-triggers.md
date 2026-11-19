@@ -76,7 +76,7 @@ For example, `Fireball.CastSound = soundbanks/card_rare_fireball/card_rare_fireb
 
 ### Route C: action rows (Known; the data gives the most exact trigger here)
 
-Actions are the one place the data expresses a presentation trigger as a schedule the sim already runs. Crforge builds these rows as `InertAction`, and W-02 lists them as needing an event.
+Actions are the one place the data expresses a presentation trigger as a schedule the sim already runs. Crforge builds these rows as `InertAction`, except `ActionSetAnimationModifier`, which it now runs and reports per entity (`3d-more-actors.md`), and W-02 lists the rest as needing an event.
 
 | Class | Count (recursive) | Columns of note |
 |---|---|---|

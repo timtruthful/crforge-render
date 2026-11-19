@@ -69,7 +69,7 @@ A clip component keeps its `FlashWidth`. While it plays with a source and a targ
 - it takes the target's screen position (its height raised) and the source's, the source moved to its clip's pivot if it has one;
 - its matrix is **replaced** by a turn to the target, and, for a positive width, a stretch along x of the screen distance over the width; for `-1` (muzzles) it only turns. The effect's own scales are not kept.
 
-The plugin does the same on its straight-down screen, the distance in game units over its 40 game units a clip unit. The target is kept to the entity as it is told.
+The plugin does the same on its camera's screen (`camera`; with no location, its straight-down one): the way to the target in game units, taken in clip units by the camera's factors across and along, so the turn is the one on screen, as the client's (issue #74, [`aim-angles.md`](aim-angles.md)). The target is kept to the entity as it is told.
 
 **When a beam is given a target is not read (Believed):**
 

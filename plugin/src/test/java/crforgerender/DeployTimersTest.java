@@ -22,7 +22,7 @@ class DeployTimersTest {
   private static final HudData DATA =
       HudData.parse(
           """
-          {"bars":{},"units":{},"labels":{},"fonts":{},"replayFraming":{"height":1,"offset":0},
+          {"bars":{},"units":{},"labels":{},"fonts":{},"holdsOverlay":[],"dragObjectAlpha":50,"replayFraming":{"height":1,"offset":0},
            "cards":{
             "Knight":{"sc":"hud_ui_spells","export":"k","evolved":"Knight_EV1",
               "deployTimer":{"player":{"row":"Knight","ms":1000},"enemy":{"row":"Knight","ms":1000},"units":1}},
@@ -171,15 +171,18 @@ class DeployTimersTest {
     assertThat(timers.sounds()).containsExactly(new UiSound("deploy_timer_tick:player", 0));
   }
 
+  private static Map<Integer, Integer> marks(TickFrame frame, HudData data) {
+    return CardPlays.marks(new CardPlays(DATA).tick(frame), frame, data);
+  }
+
   @Test
   void aPlaysUnitsTakeMarksEvenlyAcrossTheDeployDelayInFormationOrder() {
     // Archers: DeployDelay 400 over 2 units, the second at 200 ms; the first's 0 is no mark.
-    assertThat(EffectsHook.marks(frame(2, play(0, "Archers", CardForm.BASIC, 0, 0, 7, 8)), DATA))
-        .isEqualTo(Map.of(8, 200));
+    assertThat(marks(frame(2, play(0, "Archers", CardForm.BASIC, 0, 0, 7, 8)), DATA)).isEqualTo(Map.of(8, 200));
     // A card with no mark, and a spell, mark nothing.
-    assertThat(EffectsHook.marks(frame(2, play(0, "Knight", CardForm.BASIC, 0, 0, 9)), DATA)).isEmpty();
-    assertThat(EffectsHook.marks(frame(2, play(0, "Zap", CardForm.BASIC, 0, 0)), DATA)).isEmpty();
-    assertThat(EffectsHook.marks(frame(2), null)).isEmpty();
+    assertThat(marks(frame(2, play(0, "Knight", CardForm.BASIC, 0, 0, 9)), DATA)).isEmpty();
+    assertThat(marks(frame(2, play(0, "Zap", CardForm.BASIC, 0, 0)), DATA)).isEmpty();
+    assertThat(marks(frame(2), null)).isEmpty();
   }
 
   @Test

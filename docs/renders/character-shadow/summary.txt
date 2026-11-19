@@ -1,4 +1,4 @@
-shadows.png: crops of traces/roster-battle.json at 2.5x, from the staging run on staging 5a391c0 (fm/crv-staging-4) (:harness:renderBattle frames):
+shadows.png: crops of traces/roster-battle.json at 2.5x, from the staging run on staging 5a20558 (fm/crv-staging-5) (:harness:renderBattle frames):
 left, the P.E.K.K.A at tick 400 with an arrow on it; middle, the P.E.K.K.A and a Baby Dragon at tick 639 by
 the blue princess tower; right, the red Tesla (hidden) and a Wizard at tick 639.
 Character shadows show again: since #101 the shadow layers are composited over the location's ground
@@ -7,5 +7,5 @@ docs/parity/README.md). Not compared with the game.
 The earlier still (character shadows on the stand-in ground, before the arena) is in git history (428bd31).
 Crops made by a scratch script: frame t<tick>-3.png, centre and size in pixels of the 720x1280 frame,
 (177,790) 152x152; (171,820) 184x280; (190,515) 152x192.
-roster-battle scenes sha256 f7f7dd3155e0ba4735322d34589bc3865a04d596e19df45ae44c2314cf1c8372
+roster-battle scenes sha256 4df709e785a6c42cf17231dd3d873a7bcffc14f1d450ed466dc38a8a139964c4
 GL llvmpipe (LLVM 21.1.8, 256 bits)

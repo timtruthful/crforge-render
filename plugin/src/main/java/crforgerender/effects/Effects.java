@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
 import java.util.function.ToIntFunction;
+import org.crforge.presentation.DashFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
@@ -56,10 +57,11 @@ public final class Effects {
   /** The marks the plays of the tick about to be taken hand their units, by unit id (deployLook). */
   private final Map<Integer, Integer> marks = new HashMap<>();
 
-  /** A drop held until its unit's deploy time run reaches its mark: from the tick it began deploying. */
-  private record HeldDrop(int startTick, int markMs, String filter) {}
+  /** The drops held until their unit's deploy time run reaches its mark. */
+  private final DropHolds drops = new DropHolds();
 
-  private final Map<Integer, HeldDrop> heldDrops = new TreeMap<>();
+  /** Which units hold their drop to a mark. */
+  private final java.util.function.Function<EntityFrame, String> holder;
 
   /** A beam lasting from an attacker to its victim, by attacker id: the inferno's. */
   private final Map<Integer, Beam> beams = new TreeMap<>();
@@ -69,6 +71,9 @@ public final class Effects {
 
   /** The tick each unit was first told attacking, in its current attack. */
   private final Map<Integer, Integer> attackingSince = new HashMap<>();
+
+  /** The units shown in the charge's slot last tick: its effect plays as one takes it (charged). */
+  private final Set<Integer> charging = new HashSet<>();
 
   /** A lasting beam: whom it reaches, at which stage, and what plays it. */
   private static final class Beam {
@@ -139,6 +144,7 @@ public final class Effects {
     this.clips = clips;
     this.lifts = lifts;
     looks = new Looks(table);
+    holder = DropHolds.holder(table, clips);
   }
 
   /**
@@ -168,6 +174,7 @@ public final class Effects {
         run.step(TICK_MS);
       }
     }
+    drops.tick(frame, marks, holder);
     for (EntityFrame entity : frame.entities()) {
       attacking(entity);
       cloneLook(entity);
@@ -181,7 +188,11 @@ public final class Effects {
       } else {
         landed(before, entity);
       }
+      charged(entity);
       lastingStart(entity);
+    }
+    if (!first) {
+      dashes(frame, now);
     }
     for (DeathFrame death : frame.deaths()) {
       if (now.containsKey(death.id()) || known.containsKey(death.id())) {
@@ -232,7 +243,7 @@ public final class Effects {
       case PROJECTILE -> launched(entity, now);
       case TROOP, BUILDING -> {
         // A unit whose drop is held fires its SpawnEffect with the drop, as the client's does.
-        if (!first && !heldDrops.containsKey(entity.id())) {
+        if (!first && !drops.started().contains(entity.id())) {
           fire("SpawnEffect", entity);
         }
       }
@@ -344,6 +355,52 @@ public final class Effects {
   }
 
   /**
+   * The dash moments the battle tells (fork PR #14), in its order: a wind-up's start plays the row's
+   * DashStartEffect, as 16.402.20's targeting update hands it to the unit's graphics on loading the
+   * dash wind-up timer from a timer at or under 0; a landing plays its LandingEffect, as the movement
+   * update's dashing branch hands it over as it lands the dash. A dash's start plays nothing. Each
+   * plays at the unit as told this tick, else as told last, and does not follow it: the graphics
+   * hook spawns it at the unit, its owner, not attached (docs/findings/effects.md).
+   */
+  private void dashes(TickFrame frame, Map<Integer, EntityFrame> now) {
+    for (DashFrame dash : frame.dashes()) {
+      String column =
+          switch (dash.moment()) {
+            case WINDUP_STARTED -> "DashStartEffect";
+            case LANDED -> "LandingEffect";
+            case STARTED -> null;
+          };
+      EntityFrame entity = now.containsKey(dash.id()) ? now.get(dash.id()) : known.get(dash.id());
+      if (column != null && entity != null) {
+        fire(column, entity);
+      }
+    }
+  }
+
+  /**
+   * A charge: 16.402.20's character graphics update takes the charge's slot (3) for a MOVING unit
+   * whose charge progress is 10000 or more when its art has a clip for it, and plays the row's
+   * ChargeEffect as it takes the slot from another. A unit's graphics start in no slot, so one first
+   * told charging plays it too, but not at a battle's first tick told. The hook spawns it at the unit,
+   * not attached. A looping ChargeEffect would be spawned attached in the client; its stop was not
+   * read and none loops on 16.635, so it plays once here (docs/parity/effects.md, dash-charge).
+   */
+  private void charged(EntityFrame entity) {
+    boolean charged =
+        entity.state() == EntityState.MOVING
+            && entity.chargeProgress() >= EntityFrame.CHARGE_COMPLETE
+            && clips.chargeClip(entity);
+    if (charged && !charging.contains(entity.id()) && !first) {
+      fire("ChargeEffect", entity);
+    }
+    if (charged) {
+      charging.add(entity.id());
+    } else {
+      charging.remove(entity.id());
+    }
+  }
+
+  /**
    * A spawner leaving at its limit: the 16.402.20 spawn routine, once a DestroyAtLimit row has used its
    * SpawnLimit, marks it to go and spawns its DestroyAtLimitEffect at its place through the world's
    * effect listener (audio-025). The API tells that leave as no death, so a row the bake keeps the
@@ -374,6 +431,7 @@ public final class Effects {
     continuing.remove(last.id());
     cloned.remove(last.id());
     attackingSince.remove(last.id());
+    charging.remove(last.id());
     looks.left(last.id());
     toldStatuses.remove(last.id());
     Map<String, Buff> buffsHeld = buffs.remove(last.id());
@@ -586,17 +644,15 @@ public final class Effects {
         || last != null && last.state() == EntityState.DEPLOYING) {
       return;
     }
+    if (drops.started().contains(entity.id())) {
+      return;
+    }
     Row row = entityRow(entity);
-    boolean directional = clips.directional(entity);
-    if (row != null && row.deployFilter() != null && (row.useAnimator() || !directional)) {
-      int mark = directional && last == null ? marks.getOrDefault(entity.id(), 0) : 0;
-      if (mark > 0) {
-        heldDrops.put(entity.id(), new HeldDrop(tick, mark, row.deployFilter()));
-      } else {
-        looks.deploy(entity.id(), table.ownFilter(row.deployFilter()));
-      }
+    if (row != null && row.deployFilter() != null && (row.useAnimator() || !clips.directional(entity))) {
+      looks.deploy(entity.id(), table.ownFilter(row.deployFilter()));
     }
   }
+
 
   /**
    * The held drops whose unit's deploy time run, on the tick clock since it began deploying, has
@@ -604,17 +660,16 @@ public final class Effects {
    * drops its hold.
    */
   private void releaseDrops(Map<Integer, EntityFrame> now) {
-    for (Iterator<Map.Entry<Integer, HeldDrop>> each = heldDrops.entrySet().iterator(); each.hasNext(); ) {
-      Map.Entry<Integer, HeldDrop> held = each.next();
-      EntityFrame entity = now.get(held.getKey());
-      if (entity == null || entity.state() != EntityState.DEPLOYING) {
-        each.remove();
-      } else if ((tick - held.getValue().startTick()) * TICK_MS >= held.getValue().markMs()) {
-        looks.deploy(entity.id(), table.ownFilter(held.getValue().filter()));
-        fire("SpawnEffect", entity);
-        each.remove();
-      }
+    for (DropHolds.Release release : drops.released()) {
+      EntityFrame entity = now.get(release.id());
+      looks.deploy(entity.id(), table.ownFilter(release.filter()));
+      fire("SpawnEffect", entity);
     }
+  }
+
+  /** The drops held to a mark, as of the last tick taken: for the units' alpha and the sound. */
+  public DropHolds drops() {
+    return drops;
   }
 
   /**

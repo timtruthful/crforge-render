@@ -61,3 +61,25 @@ Findings: [`../findings/attack-clips.md`](../findings/attack-clips.md) (issue #1
 - version: 16.402.20; data 16.635.3
 - method: as `attack-clips-001`.
 - confidence: Known (code), approximated; not drawn.
+
+### attack-clips-007: the evolved Baby Dragon shows attack1
+- decision: `BabyDragon_EV1` keeps `attack1` for every hit (rule `ONE`); its `attack2` clip is not shown by client 16.402.20's rules.
+- source:
+    - libg: `FUN_00940d44`, every assignment of the slot it draws (the variable passed to the per-slot table at `+0x61`): slot 6 is set only in the attacking branch, by the `AttackStateCount` rule and the sequence rule (`attack-clips-001`, `attack-clips-002`), which the attacking branch enters only from slot 2. The other slots come from the logic state, the movement and status tests, and the forced custom state at graphics `+0xc6c` (1 slot 24, 2 slot 26, above 2 slot 28, overriding the rest); the later uses of that variable compute frames for the clip already fetched
+    - libg: the frame routine `FUN_00945244` reads the slot it is given (`param_4[1]`) and does not write it
+    - fork: `ForcedAnimationFrame` on `EntityFrame` (crforge fork `e2d3f512`, https://github.com/timtruthful/crforge/pull/14) reports `ActionRunForcedAnimationOnce`'s custom state, which is the client's slots 24 to 28
+    - table: `characters` `BabyDragon_EV1` (16.635.3): no `AttackSequence`, `AttackSequenceList`, `VariableDamageTime1` or `AttackStateCount`; `OnAttackAction` `baby_dragon_evo_wind_action` (`ActionSpawnResetableAeO` of `BabyDragon_EV1_wind_aeo`). The actions reachable from its character, evolved-spell, area effect and buff rows are 8, and none is `ActionRunForcedAnimationOnce` or `ActionStopForcedAnimation`
+    - asset: the committed roster's `BabyDragon_EV1` has `attack1`, `attack2`, `idle1`, `run1` in each colour; the CDN fingerprints give `sc/chr_baby_dragon_evolution.sc` a different sha in 16.426.25 than in 16.635.3 and 16.635.8
+- version: 16.402.20; data 16.635.3
+- method: Ghidra 12.1.4 headless decompile, read-only (`q.sh` over a private copy of `~/tools/cr-ghidra-proj`); `python3 -I` over the 16.635.3 tables' action references; `AttackClipsTest.committedRosterRules` over the committed roster.
+- confidence: Known (code and data), approximated for 16.635: the art changed after 16.426.25, and a later client may show `attack2` by a rule 16.402.20 does not have.
+
+### attack-clips-008: what the Mighty Miner's out-of-bounds read reads
+- decision: none: `MightyMiner` stays on `attack1`, a tracked gap (`attack-sequences`).
+- source:
+    - libg: `FUN_00ee0fe0` checks the index only against the order's length (`+0x3d4`) and returns the 4 bytes at `+0x3c8`'s pointer plus 4 times the index; the order's storage is grown by `FUN_0088f4d4`, which allocates it with `operator new[]` of 4-byte entries and copies the old ones, so nothing of the array sits before its first entry and index -1 reads the allocator's memory
+    - libg: the schedule `FUN_0094a9cc`: the lead is `min(L, HitSpeed) * label / frames`, at least 1, where `L` is the clip's virtual `+0x120` (Believed its length in ms), so a label on frame 0 gives a lead of 1 and a frame of 0 within a first cycle (`param_5 / HitSpeed` 0); past a whole cycle (the start-delay term `param_8` added to the timer can carry it there), a timer below `HitSpeed - lead` and past the clip gives the clip's last frame when the slot entry's byte at `+0x34` is set, else 0
+    - table: `MightyMiner` (0, 1, 2, `Hittime`, `VisualHitSpeed` 450, every attack clip's `action_frame` on frame 0)
+- version: 16.402.20; data 16.635.3
+- method: as `attack-clips-007`.
+- confidence: Known that the value read is the allocator's, so it is not established by code; not read what the slot entry's `+0x34` byte is, nor when the start-delay term carries the timer past a cycle. This corrects the finding's earlier statement that the Mighty Miner's step never tests as winding up: that holds only within a first cycle or where that byte is clear.

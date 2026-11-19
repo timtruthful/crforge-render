@@ -6,7 +6,19 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from bake_hud import HudFile, Refused, deploy_overlay, deploy_timer, replay_framing, unit_bar
+from bake_hud import (  # noqa: E402
+    HudFile,
+    Refused,
+    deploy_overlay,
+    deploy_timer,
+    drag_object_alpha,
+    evolved_row,
+    hero_row,
+    holds_overlay,
+    replay_framing,
+    summon_delay,
+    unit_bar,
+)
 
 
 def hud_file(fields):
@@ -100,7 +112,7 @@ class DeployTimerTest(unittest.TestCase):
     }
 
     def timer(self, row):
-        return deploy_timer(self.HEADER, row, self.ROWS.get)
+        return deploy_timer(dict(zip(self.HEADER, row)), self.ROWS.get)
 
     def test_a_blank_number_is_one_unit(self):
         self.assertEqual(
@@ -122,12 +134,63 @@ class DeployTimerTest(unittest.TestCase):
     def test_a_card_of_one_character_with_a_deploy_delay_hands_its_units_a_mark(self):
         self.assertEqual(self.timer(["Archers", "Archer", "2", "", ""])["mark"], {"delayMs": 400, "ms": 1000})
 
-    def test_a_card_with_a_second_character_or_no_deploy_delay_has_no_mark(self):
-        self.assertNotIn("mark", self.timer(["Barbarians", "Barbarian", "5", "Spear", "2"]))
+    def test_a_card_with_no_deploy_delay_has_no_mark(self):
         self.assertNotIn("mark", self.timer(["Knight", "Knight", "", "", ""]))
+
+    def test_a_card_with_a_second_character_takes_the_angle_mark_by_its_first_rows_deploy_delay(self):
+        self.assertEqual(
+            self.timer(["Barbarians", "Barbarian", "5", "Spear", "2"])["mark"], {"angle": True, "delayMs": 400}
+        )
+        self.assertEqual(self.timer(["KnightGang", "Knight", "1", "Spear", "2"])["mark"], {"angle": True, "delayMs": 0})
+
+    def test_a_tunnelling_first_row_shows_no_timer_and_takes_no_mark(self):
+        self.assertIsNone(self.timer(["MinerGang", "Miner", "1", "Spear", "2"]))
 
     def test_a_spell_summons_nothing(self):
         self.assertIsNone(self.timer(["Zap", "", "", "", ""]))
+
+    def test_the_own_side_reads_the_first_of_the_list_when_there_is_no_first_or_second(self):
+        # As Giant_EV1's TOML override: SummonCharacter blank over the CSV's placeholder, a list of one.
+        row = {"Name": "Giant_EV1", "SummonCharacter": "", "SummonCharactersList": ["Knight"]}
+        self.assertEqual(deploy_timer(row, self.ROWS.get), {"player": {"row": "Knight", "ms": 1000}, "units": 1})
+
+    def test_the_list_adds_its_length_to_the_count(self):
+        row = {"Name": "X", "SummonCharacter": "Barbarian", "SummonNumber": 2, "SummonCharactersList": ["Spear", "Spear"]}
+        self.assertEqual(deploy_timer(row, self.ROWS.get)["units"], 4)
+
+    def test_a_toml_number_is_read_as_a_number(self):
+        row = {"Name": "Balloon_hero", "SummonCharacter": "Knight", "SummonNumber": 1}
+        self.assertEqual(deploy_timer(row, self.ROWS.get)["units"], 1)
+
+
+class EvolvedRowTest(unittest.TestCase):
+    SPELLS = {
+        "Knight": {"EvolvedSpells": ["Knight_EV1", "Knight_hero"]},
+        "Giant": {"EvolvedSpells": ["Giant_hero", "Giant_EV1"]},
+        "Goblins": {"EvolvedSpells": ["Goblins_hero"]},
+        "Archer": {"EvolvedSpells": "Archer_EV1"},
+        "Zap": {"EvolvedSpells": ""},
+        "Lost": {"EvolvedSpells": ["Lost_EV1"]},
+        "Knight_EV1": {},
+        "Knight_hero": {"CardForm": "HeroForm"},
+        "Giant_EV1": {"CardForm": ""},
+        "Giant_hero": {"CardForm": "HeroForm"},
+        "Goblins_hero": {"CardForm": "HeroForm"},
+        "Archer_EV1": {},
+    }
+
+    def test_the_first_listed_row_not_of_the_hero_form(self):
+        self.assertEqual(evolved_row(self.SPELLS, "Knight"), "Knight_EV1")
+        self.assertEqual(evolved_row(self.SPELLS, "Giant"), "Giant_EV1")
+
+    def test_a_csv_cell_is_read_as_a_list(self):
+        self.assertEqual(evolved_row(self.SPELLS, "Archer"), "Archer_EV1")
+
+    def test_a_card_listing_no_evolution_has_none(self):
+        self.assertIsNone(evolved_row(self.SPELLS, "Goblins"))
+        self.assertIsNone(evolved_row(self.SPELLS, "Zap"))
+        self.assertIsNone(evolved_row(self.SPELLS, "Lost"))
+        self.assertIsNone(evolved_row(self.SPELLS, "Nobody"))
 
 
 class DeployOverlayTest(unittest.TestCase):
@@ -145,28 +208,88 @@ class DeployOverlayTest(unittest.TestCase):
     ]
 
     def test_a_troop_summons(self):
-        self.assertEqual(deploy_overlay(self.HEADER, ["Knight", "Knight", "", "", "", "", "", "", "", ""]), {"summons": True})
+        self.assertEqual(deploy_overlay(dict(zip(self.HEADER, ["Knight", "Knight", "", "", "", "", "", "", "", ""]))), {"summons": True})
 
     def test_a_second_row_summons_only_with_a_count(self):
-        self.assertEqual(deploy_overlay(self.HEADER, ["X", "", "Spear", "3", "", "", "", "", "", ""]), {"summons": True})
-        self.assertEqual(deploy_overlay(self.HEADER, ["X", "", "Spear", "", "", "", "", "", "", ""]), {})
+        self.assertEqual(deploy_overlay(dict(zip(self.HEADER, ["X", "", "Spear", "3", "", "", "", "", "", ""]))), {"summons": True})
+        self.assertEqual(deploy_overlay(dict(zip(self.HEADER, ["X", "", "Spear", "", "", "", "", "", "", ""]))), {})
 
     def test_only_what_is_set_is_kept(self):
         self.assertEqual(
-            deploy_overlay(self.HEADER, ["Log", "", "", "", "0", "LogProjectile", "TRUE", "TRUE", "", ""]),
+            deploy_overlay(dict(zip(self.HEADER, ["Log", "", "", "", "0", "LogProjectile", "TRUE", "TRUE", "", ""]))),
             {"projectile": True, "spellAsDeploy": True, "enemySide": True},
         )
         self.assertEqual(
-            deploy_overlay(self.HEADER, ["Rage", "RageBottle", "", "", "3000", "", "", "TRUE", "", ""]),
+            deploy_overlay(dict(zip(self.HEADER, ["Rage", "RageBottle", "", "", "3000", "", "", "TRUE", "", ""]))),
             {"summons": True, "radius": True, "enemySide": True},
         )
         self.assertEqual(
-            deploy_overlay(self.HEADER, ["RoyalRecruits", "RoyalRecruit", "", "", "", "", "", "", "", "TRUE"]),
+            deploy_overlay(dict(zip(self.HEADER, ["RoyalRecruits", "RoyalRecruit", "", "", "", "", "", "", "", "TRUE"]))),
             {"summons": True, "fullLane": True},
         )
 
+    def test_a_list_entry_summons(self):
+        self.assertEqual(deploy_overlay({"Name": "Giant_EV1", "SummonCharacter": "", "SummonCharactersList": ["Giant_EV1"]}), {"summons": True})
+
+    def test_toml_values_are_read_as_their_types(self):
+        self.assertEqual(
+            deploy_overlay({"Name": "Mirror_EV1", "SummonCharacter": "", "Radius": 0, "CanDeployOnEnemySide": True}),
+            {"enemySide": True},
+        )
+
     def test_a_table_without_a_column_reads_it_as_unset(self):
-        self.assertEqual(deploy_overlay(["Name", "OnlyOwnTroops"], ["Heal", "TRUE"]), {"ownTroops": True})
+        self.assertEqual(deploy_overlay({"Name": "Heal", "OnlyOwnTroops": "TRUE"}), {"ownTroops": True})
+
+
+class DragObjectAlphaTest(unittest.TestCase):
+    HEADER = ["Name", "NumberValue", "BooleanValue"]
+
+    def test_the_global_is_read(self):
+        rows = [["MAX_MANA", "10", ""], ["SPELL_DRAG_OBJECT_ALPHA", "50", ""]]
+        self.assertEqual(drag_object_alpha(self.HEADER, rows), 50)
+
+    def test_a_table_without_it_is_refused(self):
+        with self.assertRaises(Refused):
+            drag_object_alpha(self.HEADER, [["MAX_MANA", "10", ""]])
+
+
+class HoldsOverlayTest(unittest.TestCase):
+    def test_a_row_with_both_no_deploy_sizes_holds_the_overlay(self):
+        self.assertTrue(holds_overlay({"Name": "PrincessTower", "NoDeploySizeW": 11, "NoDeploySizeH": 21}))
+
+    def test_a_row_without_one_of_them_does_not(self):
+        self.assertFalse(holds_overlay({"Name": "X", "NoDeploySizeW": 11, "NoDeploySizeH": 0}))
+        self.assertFalse(holds_overlay({"Name": "X", "NoDeploySizeH": 21}))
+        self.assertFalse(holds_overlay({"Name": "Knight"}))
+
+
+class HeroRowTest(unittest.TestCase):
+    SPELLS = EvolvedRowTest.SPELLS
+
+    def test_the_first_listed_row_of_the_hero_form(self):
+        self.assertEqual(hero_row(self.SPELLS, "Knight"), "Knight_hero")
+        self.assertEqual(hero_row(self.SPELLS, "Giant"), "Giant_hero")
+        self.assertEqual(hero_row(self.SPELLS, "Goblins"), "Goblins_hero")
+
+    def test_a_card_listing_no_hero_row_has_none(self):
+        self.assertIsNone(hero_row(self.SPELLS, "Archer"))
+        self.assertIsNone(hero_row(self.SPELLS, "Zap"))
+        self.assertIsNone(hero_row(self.SPELLS, "Nobody"))
+
+
+class SummonDelayTest(unittest.TestCase):
+    def test_a_blank_or_missing_delay_is_zero(self):
+        self.assertEqual(summon_delay({"SummonDeployDelay": ""}), 0)
+        self.assertEqual(summon_delay({}), 0)
+        self.assertEqual(summon_delay({"SummonDeployDelay": None}), 0)
+
+    def test_a_delay_is_read_as_a_number(self):
+        self.assertEqual(summon_delay({"SummonDeployDelay": "100"}), 100)
+        self.assertEqual(summon_delay({"SummonDeployDelay": 200}), 200)
+
+    def test_a_delay_that_is_not_a_number_refuses_the_bake(self):
+        with self.assertRaises(Refused):
+            summon_delay({"SummonDeployDelay": "soon"})
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ Then by state, for a unit with a movement component (`FUN_010942c8`; every troop
 | Logic state | Slot | Notes |
 |---|---|---|
 | 0 `STANDING` | 1 | With its idle breaks (18, 20) and the other idles (19, 25), not drawn (`idle-clip`) |
-| 1 `MOVING` | 0 | Or 3 at a movement speed value of 10000 or more (charge), 27 and 29 by status bits (#134) |
+| 1 `MOVING` | 0 | Or 3 when the charge progress is 10000 or more and the slot has a clip, else 1 ([below](#the-charge)); 27 and 29 by status bits (#134) |
 | 2 `ATTACKING` | 2, 6 to 8 | [`attack-clips.md`](attack-clips.md) |
 | 3 `DASHING`, 5 `JUMPING` | 4, 13, 14, 15 | One of the run variants, drawn at random ([below](#dash-and-jump)). With none, a dash takes slot 1 and a jump slot 0 |
 | 6 `SPAWN_PATHFIND`, 8 `CLONE_SETUP` | 1 | |
@@ -58,7 +58,11 @@ The footsteps follow the run: the 2D effects fire `MoveEffect` from the run clip
 
 - **The targeting scan's slot 2.** The client shows the attack in any state while its scan holds; what the scan tests (`FUN_010c21d8`) was not read, so the renderer shows the attack only in `ATTACKING`.
 - **`WAITING_TO_DEPLOY`.** The client's state 11 takes slot 1, idle. The API tells such a unit as deploying, and the renderer shows `deploy1` for it, as it did. The deploy drop's own rule ([`deploy.md`](deploy.md)) holds a waiting unit's drop; whether the client draws its body while it waits was not read, so the token is not changed here.
-- **The status bits and the forced custom states** (slots 16, 21 to 29), which the API does not tell (#134).
+- **The status bits** (slots 16, 21 to 23, 27 and 29), which the API does not tell (#134). The forced custom states (24, 26, 28) are told since fork PR #14 and drawn by the 3D actors ([`3d-more-actors.md`](3d-more-actors.md), "Forced animations and the charge"); their 2D suffixes are not decoded, so the 2D roster takes none.
+
+## The charge
+
+Since fork PR #14 the API tells a unit's charge progress, the value the client's slot 3 is chosen by (its bookkeeping, `FUN_010cf8d4`, is the fork's `ChargeBookkeeping`; `actor3d-137`). A `MOVING` unit whose progress is 10000 or more now takes `charge1` (slot 3, W-05's `_charge1_`, Believed), on the run's clock (the client times slots 0 and 3 in one branch), and idle where the row has no `charge1`, as the client keeps slot 1 then. The 3D actors take `Charge` likewise. In the 16.635 roster `charge1` is in the art of the six rows with a `ChargeEffect` (Prince, Dark Prince, Battle Ram and its evolution, Ram, the evolved Royal Recruits). The footstep cues still follow `MOVING` on the run clip's labels while the charge shows (`audio-footsteps`): whether the charge clip has step labels and the client steps on them was not read.
 
 ## Dash and jump
 

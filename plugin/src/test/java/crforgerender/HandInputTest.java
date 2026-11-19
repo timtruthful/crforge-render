@@ -295,4 +295,60 @@ class HandInputTest {
     assertThat(CrForgeRenderPlugin.selectionText(NONE, NONE)).isEmpty();
     assertThat(CrForgeRenderPlugin.selectionText(1, 3)).isEqualTo("selected 1 3\n");
   }
+
+  @Test
+  @DisplayName("a tap on the arena with no card selected comes up as one, once, and no other press does")
+  void aTapWithNoCardSelected() {
+    HandInput input = new HandInput();
+    List<HandInput.Cell> cells = List.of(new HandInput.Cell(0, 0, 0, 0, 100, 100));
+    int none = PresentContext.NO_SELECTION;
+    assertThat(input.command(cells, null, none, none, 300, 500, false)).isNull();
+    assertThat(input.command(cells, null, none, none, 302, 498, true)).isNull();
+    assertThat(input.noCardTap()).containsExactly(302f, 498f);
+    assertThat(input.noCardTap()).isNull();
+    // Coming up on the hand, pressing a card, or with a card selected, it is not one.
+    input.command(cells, null, none, none, 300, 500, false);
+    input.command(cells, null, none, none, 50, 50, true);
+    assertThat(input.noCardTap()).isNull();
+    input.command(cells, null, none, none, 50, 50, false);
+    input.command(cells, null, none, none, 300, 500, true);
+    assertThat(input.noCardTap()).isNull();
+    input.command(cells, null, 0, 1, 300, 500, false);
+    input.command(cells, null, 0, 1, 300, 500, true);
+    assertThat(input.noCardTap()).isNull();
+  }
+
+  @Test
+  @DisplayName("a new selection sounds its rarity's select sound and then the client's; the same one or none, nothing")
+  void aNewSelectionSounds() {
+    HudData cards =
+        HudData.parse(
+            "{\"bars\":{},\"units\":{},\"cards\":{\"Knight\":{\"sc\":\"a\",\"export\":\"k\","
+                + "\"rarity\":\"Common\"},\"Princess\":{\"sc\":\"a\",\"export\":\"p\",\"rarity\":\"Legendary\"},"
+                + "\"Unrated\":{\"sc\":\"a\",\"export\":\"u\"}},\"labels\":{},\"fonts\":{},"
+                + "\"holdsOverlay\":[],\"dragObjectAlpha\":50,\"replayFraming\":{\"height\":1200,\"offset\":250}}");
+    CardFrame knight = new CardFrame("Knight", 3, 11, false, true, 0, 0, false);
+    CardFrame princess = new CardFrame("Princess", 3, 11, false, true, 0, 0, false);
+    CardFrame unrated = new CardFrame("Unrated", 3, 11, false, true, 0, 0, false);
+    org.crforge.presentation.TickFrame frame =
+        new org.crforge.presentation.TickFrame(
+            5, 250, false, -1, List.of(), false, 1,
+            List.of(
+                new org.crforge.presentation.SideFrame(
+                    0, 0, 0, 0, List.of(knight, princess, unrated, CardFrame.NONE), knight, List.of(), 0)),
+            0, 100_000, 0, 0, 0);
+    int none = PresentContext.NO_SELECTION;
+    assertThat(CrForgeRenderPlugin.selectSounds(none, none, new PresentContext(0, 0, 720, 1280, 0, 0, 1), frame, cards))
+        .extracting(crforgerender.audio.UiSound::name)
+        .containsExactly("select_spell:Legendary", "select_spell");
+    assertThat(CrForgeRenderPlugin.selectSounds(0, 1, new PresentContext(0, 0, 720, 1280, 0, 0, 0), frame, cards))
+        .extracting(crforgerender.audio.UiSound::name)
+        .containsExactly("select_spell:Common", "select_spell");
+    assertThat(CrForgeRenderPlugin.selectSounds(0, 1, new PresentContext(0, 0, 720, 1280, 0, 0, 2), frame, cards))
+        .extracting(crforgerender.audio.UiSound::name)
+        .containsExactly("select_spell");
+    assertThat(CrForgeRenderPlugin.selectSounds(0, 1, new PresentContext(0, 0, 720, 1280, 0, 0, 1), frame, cards)).isEmpty();
+    assertThat(CrForgeRenderPlugin.selectSounds(0, 1, new PresentContext(0, 0, 720, 1280, 0), frame, cards)).isEmpty();
+    assertThat(CrForgeRenderPlugin.selectSounds(none, none, new PresentContext(0, 0, 720, 1280, 0, 0, 3), frame, cards)).isEmpty();
+  }
 }

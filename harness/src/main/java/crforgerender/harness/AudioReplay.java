@@ -1,6 +1,6 @@
 package crforgerender.harness;
 
-import crforgerender.DeployTimerSounds;
+import crforgerender.InterfaceSounds;
 import crforgerender.audio.AudioManifest;
 import crforgerender.audio.BattleAudio;
 import crforgerender.audio.Cue;
@@ -110,9 +110,14 @@ public final class AudioReplay {
     BattleSession session = battles.shown().getSession();
     BattleAudio audio = new BattleAudio(manifest, cues::add);
     audio.battleStarted(new BattleStart(0, 0, session.tick()));
-    // The deploy timers' sounds, as the plugin hands them over.
-    DeployTimerSounds timers = DeployTimerSounds.baked();
-    HostTicks.follow(session, frame -> audio.tick(frame, timers.tick(frame)));
+    // The interface's sounds, the deploy timers' and the hand's arrivals, as the plugin hands them over.
+    InterfaceSounds interfaceSounds = InterfaceSounds.baked();
+    HostTicks.follow(
+        session,
+        frame -> {
+          List<crforgerender.audio.UiSound> sounds = interfaceSounds.tick(frame);
+          audio.tick(frame, sounds, interfaceSounds.spawns());
+        });
     battles.start();
     while (battles.step()) {
       // Lockstep compares the battles after each step.

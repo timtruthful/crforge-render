@@ -2,7 +2,7 @@
 
 **Question (issue #74):** a game unit is longer across the arena than along it on screen (15 against 12 layer units a 500 game units, [`unit-art-scale.md`](unit-art-scale.md)). The client has a helper, `FUN_0094f314`, that works out an angle between two positions **on screen**, after that mapping. The renderer works every aim out in game units. Which of the client's aims take the screen's angle: a unit's facing, a turret's frame, a projectile's turn?
 
-**Answer:** none of the aims the renderer draws. A unit's facing, the `turret` child's frame and a projectile's turn all take an angle in game units, with no screen mapping. The screen helper has three callers, and each sets a timed **action pose** on a character: an angle and one of the clip slots 24, 26 or 28. Those slots are not decoded, and the renderer draws none of them. So the renderer's aims stay in game units, as the client's do, and a turned sprite running a few degrees off its path on screen is the client's own behaviour, not an error.
+**Answer:** of the aims the renderer draws, only a beam's. A unit's facing, the `turret` child's frame and a projectile's turn all take an angle in game units, with no screen mapping. The screen helper has three callers, and each sets a timed **action pose** on a character: an angle and one of the clip slots 24, 26 or 28. They are three battle actions, read in the second pass below: `ActionRunForcedAnimationOnce` when its `PointToInstigator` is set, `ActionChefTower` (the Royal Chef's pancake throw) and `ActionHunterNetAttack` (the evolved Hunter's net). Those slots are not decoded and the API does not tell these actions, so the renderer draws none of them (issue #134). A beam's turn and stretch are worked out on screen by other code, the clip component's update, and the renderer already takes them on its camera's screen (second pass, below). So the renderer's unit, turret and projectile aims stay in game units, as the client's do, and a turned sprite running a few degrees off its path on screen is the client's own behaviour, not an error.
 
 **All code results are of client 16.402.20, not this build** (W-05's version caveat): 16.635.x code is encrypted, while art and tables are 16.635. So the rules are `approximated`, and nothing here was compared with a real client's frame. Provenance: `aim-angles` in [`../provenance/w22-arena-towers.md`](../provenance/w22-arena-towers.md). Addresses are Ghidra addresses (ELF vaddr + 0x100000) on `clash-royale-rl/captured/libg.decrypted.so`, sha256 `0319b8ec399eabd0...`.
 
@@ -26,13 +26,49 @@
 
 So `facing`, `turret-aim` and `projectile-pose` take the angle the client takes. Their drawn art can run up to about 6.4 degrees off the path on screen, as the client's does: a heading of equal dx and dy points at 45 degrees and runs at 38.7.
 
-### What the read leaves open (**Believed** or **Unknown**)
+### What the first read left open, and where it stands
 
-- **Which units take the action pose.** The three callers' classes were not named: their vtables carry no name read here. From what they do, they are logic components that act on a target on a timer: `FUN_010b70bc` finds a target (`FUN_010b732c`), poses toward it, and later starts something at its position (`FUN_0095fe50`). Clip slots 24, 26 and 28 are W-05's undecoded slots ([`event-emission.md`](event-emission.md), clip selection). **Unknown** which rows these are. The renderer draws no such pose, so whatever it is, it is missing, not misaimed. A unit in it shows its facing angle in the renderer, which is the logic angle in game units.
-- **`timeline-turn`.** Since issue #111, **Known** (code) that the unit update poses the `turret` child of a `HasRotationOnTimeline` row by the facing angle ("The turret's rule", below). Since issue #118, **Known** (code) that the set-up stops such a row's clip and that `UseAnimator` keeps `BrokenCannon` and `Cannon_EV1` out of the rule ("`timeline-turn`'s rows", below), and the renderer draws `Cannon` and `Xbow` so.
-- **`tower-attacks`.** The troop standing on a tower is a character. **Believed** that it faces by the facing angle like any other. Its gfx class was not traced.
+- **Which units take the action pose.** Read in the second pass: "The action pose's three actions", below.
+- **`timeline-turn`.** Since issue #111, **Known** (code) that the unit update poses the `turret` child of a `HasRotationOnTimeline` row by the facing angle ("The turret's rule", below). Since issue #118, **Known** (code) that the set-up stops such a row's clip and that `UseAnimator` keeps `BrokenCannon` and `Cannon_EV1` out of the rule ("`timeline-turn`'s rows", below), and the renderer draws `Cannon` and `Xbow` so. Nothing of it stays open for this issue.
+- **`tower-attacks`.** Narrowed in the second pass: "The tower troop", below. Still **Believed** that the troop faces by a facing angle in game units.
 - **The King tower's turret.** Read since, in issue #111: it is posed by `FUN_009455cc` ("The turret's rule", below).
-- **Other screen angles.** The table atan `FUN_013946d4` has four other callers (`FUN_00fe60a4`, `FUN_01253b34`, `FUN_012c0fc8`, `FUN_01394e04`). None maps through the layer, and `FUN_00fe60a4` reads logic positions. No other caller of the layer's mapping was searched for an angle: an aim worked out on screen by other code than `FUN_0094f314` is not ruled out.
+- **Other screen angles.** Read in the second pass: "Other angles worked out on screen", below. Two are found besides the helper's: a beam's, which the renderer matches, and two clip turns whose classes are not named.
+
+## The action pose's three actions (issue #74 second pass, **Known**, code)
+
+Read on client 16.402.20, so `approximated` on this build. Provenance: `aim-pose-actions` in [`../provenance/w22-arena-towers.md`](../provenance/w22-arena-towers.md). The vtables carry no class name, so each class is named by the data it reads: the loader that stores those fields, whose class-name string sits beside it.
+
+| Caller | The action | How it is named | What it poses |
+|---|---|---|---|
+| `FUN_00fc74a0` | `ActionRunForcedAnimationOnce` | Its vtable's next slot, `FUN_00fc7528`, is the loader: `PlaybackDuration` to `+0xec`, `PointToInstigator` to `+0xf0`, `CustomStateNumber` (default 1) to `+0xf4`, `ForcedDuration` to `+0xf8`; `FUN_00fc75b8` registers `logic.data.actions.LogicActionRunForcedAnimationOnceData`. The caller reads exactly those four | The actor's graphics, mode `CustomStateNumber`, play time `PlaybackDuration`, limit `ForcedDuration`. The angle is on screen, toward the instigator's position, only when `PointToInstigator` is set; otherwise −1, no angle |
+| `FUN_010ae238` | `ActionChefTower` | Its data (`+0x18`) is `LogicActionChefTowerData`: the loader at `0x00fabe84` to `0x00fabef8` stores `PancakeThrowDuration` at `+0x164`, `PancakeThrowDelay` `+0x168`, `ContributionPercentForAltAnimation` `+0x170`, `PancakeThrowDelayTreshold` `+0x174`, `WaitPancakeThrowAfterAttackTime` `+0x178`, and `CookingDoneAction` `+0x188` (`0x00fabbe8`), each read by the caller in that role; it also calls the data class's `FUN_00fabb6c` | When the pancake is thrown: the friendly object nearest the target, attacking ones first (`FUN_010ae93c`, from a list by player and team not read; **Believed** the towers), has its logic vector `+0xf8` set toward the target (`FUN_01084d7c`), and its own graphics (`+0x58`) are posed toward the target on screen, mode 1, for `PancakeThrowDuration` |
+| `FUN_010b70bc` | `ActionHunterNetAttack` | Its data is `LogicActionHunterNetAttackData` (loader before `0x00fba270`): `Cooldown` `+0xec`, `ActionOnCooldownReady` `+0x100`, `ActionOnPrepareShot` `+0x108`, `TrapCastTime` `+0x128`, `ForbidNetShotIfAttackWithin` `+0x12c`, each used by the caller in that role | When it takes a target: the unit's graphics posed toward it on screen, mode 1, play time −1 (the clip's own length); after `TrapCastTime` it fires at the target's position |
+
+Mode 1 shows clip slot 24, mode 2 slot 26 (W-05's table: [`event-emission.md`](event-emission.md), clip selection). In this build's data (16.635.3, **Known**, data): `PointToInstigator` is set on `ronin_play_deflect_animation` (Ronin and its variants, mode 1) and `GiantHero_Play_Slap_Animation_Right` and `_Left` (the hero Giant, modes 1 and 2); `ActionChefTower` is `ChefTower_CookingAction`, on `ChefTowerKing`, with `PancakeThrowDuration` 900; `ActionHunterNetAttack` is `Hunter_EV1_net_attack`, on `Hunter_EV1`. The other 18 `ActionRunForcedAnimationOnce` rows set no `PointToInstigator`, so they pose with no angle and the unit keeps its facing.
+
+What the renderer takes from this: nothing drawn changes. None of these poses is drawn, as slots 24, 26 and 28 have no decoded clip name and the API tells none of these actions or their moments. Issue #134 asks the fork to report the forced animation. When it is drawn, its angle is to be taken on the camera's screen, as `FUN_0094f314` takes it. **Not read:** the fourth call to `FUN_00947694`, at `0x009e67e8` in code Ghidra holds in no function, and where its angle comes from.
+
+## The tower troop (issue #74 second pass)
+
+**Known (code):** the tower's own graphics take part of the attached character's art, and all of it when a byte of the row is set. The set-up loads the `AttachedCharacter` row's (`+0x2f8`) file and adds an export that row names (its `+0x7e8` or `+0x7f0`) as `ATTACHED_TOP`, and the getters of a row's file and exports follow `+0x2f8` while a byte at `+0x573` is set (`FUN_00ee03ac`, `FUN_00ee03d8`, `FUN_00ee0404`). Whether the graphics make a set of directional clips is read from the last row of that chain (`FUN_00ee0468`). The Chef's throw (above) turns the logic vector `+0xf8` of the friendly object it picks, the vector the facing getter reads (`FUN_01081d0c`), and poses that object's own graphics. **Believed** that the object is the chef's tower: the list it picks from (`FUN_00e3c460`, by player and team) was not read.
+
+**Believed:** that a tower troop's direction is the facing angle of the graphics that draw it, so in game units, as the renderer takes it. What is not read: which graphics draw the troop's body when `+0x573` is clear (the princess tower's row names its own file, `building_tower.sc`), and so which logic object's angle that is. The renderer's troop faces the target told, as before.
+
+## Other angles worked out on screen (issue #74 second pass, **Known**, code)
+
+The layer's mapping `FUN_00957ffc` has seven callers. Each was read for an angle, as was each caller of `atan2f`, and of the table atan `FUN_01394e04`, from `0x00920000` to `0x00980000`.
+
+| Code | What it does | On screen? | Renderer |
+|---|---|---|---|
+| `FUN_0092a994`, the clip component's update | Maps the target's position (its height raised) and takes the clip's own place on the layer, `atan2f` of the difference, turns the clip by it and stretches its x by the distance over its `FlashWidth`: a beam | **Yes** | `SceneRenderer.beam` takes the turn and the stretch in clip units, after the camera's factors across and along, so under a location's camera on the same screen (`beams`, [`effects-colour.md`](effects-colour.md)) |
+| `FUN_0092fcc4` | For a component with a flag at `+0x1c0`, turns its clip along the change of its own place on the layer and stretches it by that length over the clip's width (`FUN_0133ca58`); a 3D route takes the same through the 3D camera's matrix | **Yes** | Not drawn: which component and column set the flag was not read |
+| `FUN_0095d2e8`, from `FUN_0095c9b8` | `FUN_0095c9b8` maps two logic positions through the layer; `FUN_0095d2e8` turns a clip by `atan2f` of the difference and stretches it by the length over a width | **Yes** | Not drawn: the class (it reaches its data through `FUN_00933450`) was not named |
+| `FUN_0095e944` | `atan2f` of two logic positions' difference, for a piece laid between two units | No, game units | Not drawn; the class was not named |
+| `FUN_009554b0` | A projectile's turn, `atan2f` of logic positions × 57.297466, as `FUN_009545e0` | No, game units | `projectile-pose` |
+| `FUN_00934104`, `FUN_00961ea8`, `FUN_0092b7ac`, `FUN_009311e8`, `FUN_00951828` | The table atan of logic vectors or positions | No, game units | — |
+| `FUN_00951b84`, `FUN_0095d170`, `FUN_0096a610`, `FUN_00a9c39c`, `FUN_00ce4938` | Place things by the mapping, or take a distance on it; no angle | — | — |
+
+Not followed: `FUN_009329e8` (an `atan2f` of its two arguments) and `0x0093e408` (the table atan of a vector, picking one of four entries by quarter turn), both in code Ghidra holds in no function, so their inputs were not recovered; callers of `atan2f` outside that range, and the 3D camera's mapping `FUN_00956dd0`.
 
 ## The turret's rule (issue #111, **Known**, code)
 
@@ -80,4 +116,5 @@ What the renderer takes from this (`Scene.Units.turretPose`, `Scene.Units.body`)
 ## What the renderer does
 
 - Nothing changes in how it aims. `Facing.angle` and `ProjectilePose.screenDegrees` keep taking the heading in game units, now from the client's rule rather than for want of one. `FacingTest.angleInGameUnits` and `SceneTest.projectileTurnInGameUnits` hold that they do. A heading of 1000 across and 1280 along lands in facing bucket 1, where its angle on screen would land in bucket 2.
-- The action pose of slots 24, 26 and 28 is not drawn, and was not before.
+- The action pose of slots 24, 26 and 28 is not drawn, and was not before. Its three actions are named above. It waits on the fork reporting the forced animation (issue #134) and on a decoded clip name.
+- A beam's turn is worked out on screen, by the client and the renderer alike. `SceneTest.a_beam_turns_its_clip_s_x_to_its_target_and_stretches_it_to_cover_the_way` holds that a way of equal game units across and down turns under 45 degrees when a clip unit covers less across.

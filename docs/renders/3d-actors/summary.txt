@@ -1,19 +1,29 @@
 Each 3D actor at the first tick of each of its ASM states (at most six), cropped around it at 2x and
-labelled name, state, tick, from the staging run on staging 5a391c0 (fm/crv-staging-4). Made by a scratch script from each
+labelled name, state, tick, from the staging run on staging 5a20558 (fm/crv-staging-5). Made by a scratch script from each
 run's scenes.txt Actor lines and frames/t<tick>-3.png (two ticks after the state starts).
-minion-giant.png  traces/minion-giant.json (:harness:renderActor), scenes sha256 8f20083ece2f31e09df45a5d3c01b2b66551fed6965800535d1fb648ed770c76
-3d-forms.png      traces/3d-forms.json (:harness:renderForms3d), scenes sha256 584a2b9a4095f31cb0675b1aad046bb0b53ece9334212fac201c513ebcb2f65e
+minion-giant.png  traces/minion-giant.json (:harness:renderActor), scenes sha256 bb4932733b7f9d118f7e53822b59a663632a39f2d3f71e04c6a426466708e942
+3d-forms.png      traces/3d-forms.json (:harness:renderForms3d), scenes sha256 1a6757c26ffe48951448e1862a5eec20c25ceaa3bc78eaa059f2d106bfd8d445
                   The hero Tombstone draws as a red stand-in square (tracked: 3d-remaining in docs/parity/README.md).
-3d-random.png     traces/3d-random.json (:harness:renderRandom3d), scenes sha256 bdf5fdec5f8bee12f55b855598fc4f454dc5713c2342444e3c51f684aa18b6d6
+3d-random.png     traces/3d-random.json (:harness:renderRandom3d), scenes sha256 54dfb1f7a57c1c5e31ab8c1e6b30d5f42bf64c43e78c368150471062c329ff6f
                   The Ronin's two Random attack states, Attack_01 and Attack_02.
-3d-sequences.png traces/3d-sequences.json (:harness:renderSequences3d), scenes sha256 8a3b13aca5ff38db533549cabff9673fc75c65ccaaa6bb1fab71008b8f799477
+                  And its Deflect_02 state (t352), a custom state the battle now forces (#159).
+3d-sequences.png traces/3d-sequences.json (:harness:renderSequences3d), scenes sha256 0527712a4d6e6fdd0f26bb2dcf99d092dd00de34509fdebc213ec3c4aad89339
                   The hero Berserker (and its bear form) and hero Bowler's Attack, Attack2 and Attack3 states, drawn by
                   the battle's sequence index (#108). Where a crop shows the blue princess tower, the hero stands behind it.
-3d-wings.png      traces/3d-wings.json (:harness:renderWings3d), scenes sha256 b09eea843321cb3f7979a35a21a95179041018627f88d69853f892cd3db383b5
+3d-wings.png      traces/3d-wings.json (:harness:renderWings3d), scenes sha256 2753ac1524a7c638be6f1781ed0b141b9b8a2b2d694613ecc7022689f0a62be3
                   The hero Wizard: its vfx_mask2 wings draw as yellow to orange flames while it deploys (Deploy t113),
                   and not after, as its clips scale the wing joints to 0.01 (3d-effect-materials, #129, #136).
+3d-shield.png     traces/3d-shield.json (:harness:renderShield3d), scenes sha256 aa26e87718b6bb3703d2031700ddfae7322a07b2362c25ef66640f7127260a02
+                  The hero Knight: DeployBasic and WalkBasic without its shield, then Skill, Idle_shield, Walk_shield and
+                  Attack2_shield, its EquipState Selectors drawn by the shield (#154).
+3d-props.png      traces/3d-props.json (:harness:renderProps3d), scenes sha256 828d48ad9ae44a9bd4b17df9e1887c25ca147aeb67cd442fb136347ca7aa90e5
+                  The evolved Angry Barbarians (both rows) and the hero Barbarian Barrel: their PropState Selectors
+                  (_Prop, _Origin) drawn by the value the battle reports (#169).
 The Deploy and Walk crops show the deploy timer at each play's point, for a card of any number of units
-(#107, #132); a Walk crop two ticks after the deploy ends can catch the timer's white finish pop over the
+(#107, #132), drawn over the HUD and towers (#165). Since #165 a hero play's timer reads its hero row:
+the hero Ice Wizard's play (t359) shows a timer it lacked, and the side-1 hero Tombstone play (t342) no
+longer shows the enemy timer that sat over its skeletons' first crops. Not compared with the game.
+A Walk crop two ticks after the deploy ends can catch the timer's white finish pop over the
 body, sized by the client's HUD stage rule (#141).
 No 3D actor has a shadow (3d-shadow). Nothing here is compared with the game.
 GL llvmpipe (LLVM 21.1.8, 256 bits)

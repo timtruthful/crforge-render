@@ -181,11 +181,34 @@ class ColourTest {
     assertThat(effects.look(1, 0).ty()).isEqualTo(-10);
     assertThat(effects.look(2, 0)).isNull();
     assertThat(clips(effects)).containsExactly("die");
+    // The held unit is the one the drops hold: it shows at the drag alpha until its release.
+    assertThat(effects.drops().started()).containsExactly(2);
+    assertThat(effects.drops().holding(1)).isFalse();
+    assertThat(effects.drops().holding(2)).isTrue();
     effects.tick(tick(2, deploying(1, "Archer"), deploying(2, "Archer")), 0);
     assertThat(effects.look(2, 0)).isNull();
+    assertThat(effects.drops().started()).isEmpty();
+    assertThat(effects.drops().released()).isEmpty();
     effects.tick(tick(3, deploying(1, "Archer"), deploying(2, "Archer")), 0);
     assertThat(effects.look(2, 0).ty()).isEqualTo(-10);
     assertThat(clips(effects)).containsExactly("die", "die");
+    assertThat(effects.drops().released()).containsExactly(new DropHolds.Release(2, "drop"));
+    assertThat(effects.drops().holding(2)).isFalse();
+  }
+
+  @Test
+  void a_held_unit_that_stops_deploying_before_its_mark_is_let_go_unreleased() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    effects.marks(java.util.Map.of(2, 300));
+    effects.tick(tick(1, deploying(2, "Archer")), 0);
+    effects.marks(java.util.Map.of());
+    assertThat(effects.drops().holding(2)).isTrue();
+    effects.tick(tick(2, troop(2, 0, "Archer", 1, 1)), 0);
+    assertThat(effects.drops().holding(2)).isFalse();
+    assertThat(effects.drops().released()).isEmpty();
+    assertThat(effects.look(2, 0)).isNull();
+    assertThat(clips(effects)).isEmpty();
   }
 
   @Test

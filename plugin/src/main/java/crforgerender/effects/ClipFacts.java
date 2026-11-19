@@ -16,4 +16,13 @@ public interface ClipFacts {
   default boolean directional(org.crforge.presentation.EntityFrame entity) {
     return false;
   }
+
+  /**
+   * Whether an entity's art has a clip for the charge's slot (slot 3): client 16.402.20's character
+   * graphics update takes the slot, and plays the row's ChargeEffect, only where it does
+   * (docs/findings/effects.md).
+   */
+  default boolean chargeClip(org.crforge.presentation.EntityFrame entity) {
+    return false;
+  }
 }

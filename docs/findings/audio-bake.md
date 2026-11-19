@@ -56,6 +56,8 @@ Each rule's source and version is a [provenance](../provenance/audio.md) entry. 
 | Match music | `BattleMusic`, `60sec_loop`, `30sec_loop` at 180, 60, 30 seconds left, one channel | Pairs are data (16.635). **Believed**: that a new one replaces the old |
 | Overtime | `sound_extra_time_jingle` and `Sudden_death` as `overtime` turns on | **Believed** (W-05 G7) |
 | Battle end | `Gameend Horn` and the music stops | Known (code, 16.402.20) for the horn, with its condition **Believed**. Stopping stands in for the result screen, which the renderer does not have |
+| A hand card selected | Its rarity row's `SpellSelectedSound`, then `ui_battle_general_select_spell`, as the host's selection turns to it; live only | Known (code, 16.402.20, `hud-033`) for the sounds and their order. Following the host's selection is the renderer's (`audio-hand`) |
+| A card into a hand slot | `ui_battle_general_card_fly_in` on the tick the slot's card changes to another, either side's | Known (code, 16.402.20, `hud-033`) |
 
 Sample choice is a draw from a value of (tick, entity, event, part), so it needs no call order and a step back gets the same draws. W-18's limit stands: the client's own draws cannot be matched.
 
@@ -102,17 +104,17 @@ The character loader names its columns from a table, so `FIND` reaches no reader
 | `KamikazeEffect` | The kamikaze fire hands it to the graphics and marks the object; the death effect getter then returns nothing | On a `KAMIKAZE` death of a `Kamikaze` row, in place of any death effect | Known (code) |
 | `DestroyAtLimitEffect` | The spawn routine, once a `DestroyAtLimit` row has used its `SpawnLimit`, marks the object to go and spawns it at the object | As such a row leaves with no death told (Phoenix Egg) | Known (code); the leave as the limit is Derived from the API's contract |
 | `LandingEffect`, from a jump | The state setter, as a unit leaves state 5 (`JUMPING`) | The first tick told out of `JUMPING` | Known (code) |
-| `LandingEffect`, from a dash | The dashing update, as the dash ends, with the landing's area damage | Silent: leaving `DASHING` is not that moment for rows with a landing time | Known (code); API moment missing |
-| `DashStartEffect` | The targeting update, as the dash wind-up timer starts | Silent: the API tells no wind-up | Known (code); API moment missing |
-| `ChargeEffect` | The graphics update, as a charge starts | Silent: the API tells no charge | Known (code); API moment missing |
+| `LandingEffect`, from a dash | The dashing update, as the dash ends, with the landing's area damage | On the API's dash landing (`DashMoment.LANDED`, fork PR #14; `audio-032`) | Known (code) |
+| `DashStartEffect` | The targeting update, as the dash wind-up timer starts | On the API's wind-up start (`DashMoment.WINDUP_STARTED`; `audio-032`) | Known (code) |
+| `ChargeEffect` | The graphics update, as a `MOVING` unit whose charge progress is 10000 or more takes the charge's slot 3, which needs a clip | As the told charge progress reaches 10000 while `MOVING`, for a row with a `charge1` clip (`audio-032`) | Known (code); the slot's clip Believed `charge1` |
 | `DashEffect` | Only the preload reads its accessor | Silent | Not established |
 | `TakeDamageEffect` | An accessor with one caller, not followed | Nothing to sound: no row sets it | Known (data) |
 
 **A card play** (issue #79, `audio-030`). In 16.402.20 the logic's play routine resolves the spell row the card puts down in its form, calls the battle graphics' play handler, which plays that row's `CastSound` (an FMOD event named by its path, either side), and then spawns the row's `Effect` at the placed point with no owner. The API now tells each play (`TickFrame.plays`), so the play's tick cues the `CastSound` and then the `Effect`'s sounds. The bake reads the five card tables with their TOML overrides, which match crforge's decoded tables on all 375 rows: 286 rows' `Effect` is `CharacterDeploy`, so every troop play but `ElectroGiant`'s sounds `ui_battle_general_character_deploy`, and 87 rows set a `CastSound`. A Mirror's play stays silent: the API does not tell the card it repeats.
 
-The dash wind-up, a dash's end and a charge each need a moment the API does not tell; `audio-031` names the client's moment and the fork's matching point for each (issue #79).
+The dash wind-up, a dash's end and a charge each needed a moment the API did not tell; `audio-031` named the client's moment and the fork's matching point for each (issue #79), and fork PR #14 tells them: `audio-032` sounds them.
 
-**Still open:** an area's `HitEffect` (stored at `+0xd8`, reader not found) and `SpawnEffect`, a buff's `MarkEffect`, `HitEffect` and `RemoveEffect` (issue #58), the dash, wind-up and charge moments above, and a Mirror's play. They are silent and tracked in [`../parity/audio.md`](../parity/audio.md).
+**Still open:** an area's `HitEffect` (stored at `+0xd8`, reader not found) and `SpawnEffect`, a buff's `MarkEffect`, `HitEffect` and `RemoveEffect` (issue #58), and a Mirror's play. They are silent and tracked in [`../parity/audio.md`](../parity/audio.md).
 
 ## Hero and evolved forms (issue #116)
 

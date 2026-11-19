@@ -7,11 +7,12 @@
   "url": "https://github.com/vgmstream/vgmstream/releases/download/r2168/vgmstream-linux.zip",
   "version": "r2168"
  },
- "output_sha256": "ff64dabe87bc6231863ea76f20f99820f3415087ae2848a54bd0dcae040b90a7",
+ "output_sha256": "7cb06a8388dd8ca2a91ac02c9f388fe4065215a4d808317076d2b7a60816f0c7",
  "sources": {
   "csv_client/client_globals.csv": "0f278b5980eb8cea7e2852216221c098cfdb11bf",
   "csv_client/music.csv": "aa44321b9730a3a726c1289b0347d07a0aec9e50",
   "csv_client/sounds.csv": "9859e25a4e326f239ce731012fbb83536db38a04",
+  "csv_logic/rarities.csv": "ff1aea2807157878c022de841f67e065ecb2a3b5",
   "csv_logic/spells_buildings.csv": "92a38d12b1ecdf7064609986b135df39e0ba35af",
   "csv_logic/spells_characters.csv": "c63a02875399a4e26ef00e01ba3cd4a3419f0137",
   "csv_logic/spells_evolved.csv": "4b933f23a502b8e340223cee5225a785fb020ff6",
@@ -268,6 +269,7 @@
   "soundbanks/card_evolution_npc.bank": "15915b1041d60e93a6ac77a3a154217b60bc7878",
   "soundbanks/card_evolution_pekka.bank": "7160470dff6fc2548410df10b4bea39e8199bc26",
   "soundbanks/card_evolution_princess.bank": "c64462ff0369f5e9d7b81265cbf8c3a4b9cabe95",
+  "soundbanks/card_evolution_recruits.bank": "a764c5fb9426d89f3fddb9ab2c10a391eb6e70e4",
   "soundbanks/card_evolution_royal_delivery.bank": "a3ef2f2c24df953372ab46c17dbb63686f721138",
   "soundbanks/card_evolution_royal_giant.bank": "8cdd1e3f5b5e0b8f125d7c58fe0acbd2a7ac0291",
   "soundbanks/card_evolution_royale_ghost.bank": "3a2aaf4072b833f0e25c298c18fc9b0a7d02b741",

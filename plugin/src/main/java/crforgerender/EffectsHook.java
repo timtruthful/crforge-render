@@ -2,6 +2,7 @@ package crforgerender;
 
 import crforgerender.audio.UiSound;
 import crforgerender.effects.ClipFacts;
+import crforgerender.effects.DropHolds;
 import crforgerender.effects.EffectTable;
 import crforgerender.effects.Effects;
 import crforgerender.effects.Look;
@@ -12,8 +13,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
-import org.crforge.presentation.CardForm;
-import org.crforge.presentation.CardPlayFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.TickFrame;
@@ -37,6 +36,9 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
   private final ArtLibrary library;
 
   private final Scene.Units units;
+
+  /** The 3D actors, whose clips an entity drawn by one shows instead of its roster row's. */
+  private final Actors3d actors;
 
   private final Effects effects;
 
@@ -65,45 +67,23 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
   private final Map<Integer, Integer> nowAttackTimers = new HashMap<>();
 
   EffectsHook(EffectTable table, Roster roster, ArtLibrary library, Scene.Units units) {
-    this(table, roster, library, units, null);
+    this(table, roster, library, units, null, Actors3d.none());
   }
 
-  /** As the other, with the HUD bake's cards, whose plays show a deploy timer. */
-  EffectsHook(EffectTable table, Roster roster, ArtLibrary library, Scene.Units units, HudData hud) {
+  /**
+   * As the other, with the HUD bake's cards, whose plays show a deploy timer, and the 3D actors, whose
+   * art an entity drawn by one shows.
+   */
+  EffectsHook(
+      EffectTable table, Roster roster, ArtLibrary library, Scene.Units units, HudData hud, Actors3d actors) {
     this.table = table;
     this.roster = roster;
     this.library = library;
     this.units = units;
+    this.actors = actors;
     effects = new Effects(table, this, this::lift);
     timers = hud == null ? null : new DeployTimers(hud);
     this.hud = hud;
-  }
-
-  /**
-   * The marks a tick's plays hand their units (16.402.20's card play construction): the k-th unit of a
-   * play of n, in the order the API tells, waits {@code (DeployDelay × k / n) mod DeployTime} of its
-   * deploy time before it drops, the card's one character's; a card with a second character is not
-   * marked here (docs/parity/README.md, deploy). An evolved play reads its evolved card.
-   */
-  static Map<Integer, Integer> marks(TickFrame frame, HudData hud) {
-    Map<Integer, Integer> marks = new HashMap<>();
-    if (hud == null) {
-      return marks;
-    }
-    for (CardPlayFrame play : frame.plays()) {
-      HudData.DeployTimer timer = hud.deployTimer(play.card(), play.form() == CardForm.EVOLVED);
-      if (timer == null) {
-        continue;
-      }
-      List<Integer> ids = play.unitIds();
-      for (int k = 0; k < ids.size(); k++) {
-        int mark = timer.markMs(k, ids.size());
-        if (mark > 0) {
-          marks.put(ids.get(k), mark);
-        }
-      }
-    }
-    return marks;
   }
 
   /**
@@ -122,12 +102,12 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
   /** Takes a tick, after the units have. */
   void tick(TickFrame frame, int viewBottomSide) {
     tickBottomSide = viewBottomSide;
-    effects.marks(marks(frame, hud));
-    effects.tick(frame, viewBottomSide);
     if (timers != null) {
       timers.tick(frame, viewBottomSide, this::timerClip);
       timerTick = frame.tick();
+      effects.marks(CardPlays.marks(timers.plays(), frame, hud));
     }
+    effects.tick(frame, viewBottomSide);
     Map<Integer, Scene.Sprite> nowPoses = new HashMap<>();
     for (EntityFrame entity : frame.entities()) {
       if (entity.kind() != EntityKind.TROOP && entity.kind() != EntityKind.BUILDING) {
@@ -288,6 +268,20 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
     return effects.look(id, bottomSide);
   }
 
+  /**
+   * A unit's body alpha: while its drop is held to its mark, client_globals' SPELL_DRAG_OBJECT_ALPHA
+   * times 0.01, as 16.402.20's graphics set it ({@code FUN_00946b2c}; docs/findings/deploy.md).
+   */
+  @Override
+  public float alpha(int id) {
+    return hud != null && effects.drops().holding(id) ? hud.dragObjectAlpha() : 1f;
+  }
+
+  /** The drops held to a mark, as of the last tick taken: the sound holds their SpawnEffect too. */
+  DropHolds drops() {
+    return effects.drops();
+  }
+
   @Override
   public boolean drawsArea(EntityFrame entity) {
     return effects.drawsArea(entity);
@@ -304,12 +298,30 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
 
   @Override
   public boolean directional(EntityFrame entity) {
+    return directional(roster, entity, tickBottomSide);
+  }
+
+  /** Whether an entity's art, seen with a side at the bottom, is a set of directional clips. */
+  static boolean directional(Roster roster, EntityFrame entity, int bottomSide) {
     Roster.Row row = roster.row(entity.name());
     if (row == null) {
       return false;
     }
-    Roster.ClipSet clips = entity.side() == tickBottomSide ? row.blueClips() : row.redClips();
+    Roster.ClipSet clips = entity.side() == bottomSide ? row.blueClips() : row.redClips();
     return clips != null && !clips.tokens().isEmpty();
+  }
+
+  /**
+   * Whether the art an entity shows has a clip for the charge's slot: a 3D actor's {@code Charge}
+   * state through its remapping, else the {@code charge1} clip of its row's art as drawn (W-05's
+   * {@code _charge1_}, Believed).
+   */
+  @Override
+  public boolean chargeClip(EntityFrame entity) {
+    if (actors.draws(entity)) {
+      return Actors3d.hasCharge(actors.actor(entity.name()));
+    }
+    return units.hasClip(entity, Scene.Units.CHARGE);
   }
 
   @Override

@@ -287,7 +287,7 @@ final class ActorPainter implements AutoCloseable {
     shader.setUniformf("u_ambient", a[0], a[1], a[2]);
     for (Actor3d.Part part : actor.parts) {
       Actor3d.Texture diffuse = actor.textures.get(part.texture());
-      if (diffuse.effect() != null || !state.shows(part, shown.frame())) {
+      if (diffuse.effect() != null || !shown.shows(state, part)) {
         continue;
       }
       texture(diffuse.file()).bind(0);
@@ -314,7 +314,7 @@ final class ActorPainter implements AutoCloseable {
     boolean bound = false;
     for (Actor3d.Part part : actor.parts) {
       Actor3d.Effect effect = actor.textures.get(part.texture()).effect();
-      if (effect == null || !state.shows(part, shown.frame())) {
+      if (effect == null || !shown.shows(state, part)) {
         continue;
       }
       if (!bound) {

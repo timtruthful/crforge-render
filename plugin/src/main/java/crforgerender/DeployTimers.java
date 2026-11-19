@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.function.Function;
-import org.crforge.presentation.CardForm;
 import org.crforge.presentation.CardPlayFrame;
 import org.crforge.presentation.TickFrame;
 
@@ -79,8 +78,13 @@ final class DeployTimers {
 
   private final List<Timer> timers = new ArrayList<>();
 
+  private final CardPlays cardPlays;
+
+  private List<CardPlays.Play> plays = List.of();
+
   DeployTimers(HudData data) {
     this.data = data;
+    cardPlays = new CardPlays(data);
   }
 
   /**
@@ -91,8 +95,9 @@ final class DeployTimers {
    * @param clip a timer clip's facts by its export, or null for a clip not baked
    */
   void tick(TickFrame frame, int viewBottomSide, Function<String, Clip> clip) {
-    for (CardPlayFrame play : frame.plays()) {
-      played(play, play.side() == viewBottomSide, frame.tick());
+    plays = cardPlays.tick(frame);
+    for (CardPlays.Play play : plays) {
+      played(play, play.frame().side() == viewBottomSide, frame.tick());
     }
     chime(frame.tick());
     for (Iterator<Timer> each = timers.iterator(); each.hasNext(); ) {
@@ -107,11 +112,12 @@ final class DeployTimers {
   /**
    * A card was played: the client's handler makes a timer at the play's point for a card whose first
    * summoned row does not tunnel in, over that row's DeployTime. The other side's handler reads the
-   * card's SummonCharacter alone. An evolved play reads its evolved card's row; a hero play reads the
-   * card's own (docs/parity/README.md, deploy-timer).
+   * card's SummonCharacter alone. The handler reads the row the play put down, as the play routine
+   * does (CardPlays): an evolved or hero play its form's row, a Mirror's the card it repeats.
    */
-  private void played(CardPlayFrame play, boolean own, int tick) {
-    HudData.DeployTimer timer = data.deployTimer(play.card(), play.form() == CardForm.EVOLVED);
+  private void played(CardPlays.Play resolved, boolean own, int tick) {
+    CardPlayFrame play = resolved.frame();
+    HudData.DeployTimer timer = resolved.row() == null ? null : data.deployTimer(resolved.row());
     if (timer == null) {
       return;
     }
@@ -150,6 +156,11 @@ final class DeployTimers {
         each.remove();
       }
     }
+  }
+
+  /** The plays of the last tick taken, each with the row it put down. */
+  List<CardPlays.Play> plays() {
+    return plays;
   }
 
   /** The sounds the timers made on the last tick taken, in the order their plays were taken. */

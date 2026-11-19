@@ -59,8 +59,13 @@ from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sh
 # nothing more than several meshes on one skin and the rest-pose face rule, then the forms whose attack
 # is a Random state, then the forms whose attacks follow their row's attack sequence, then the hero
 # Wizard, whose wings are effect materials, then the hero Mega Minion, whose attack is timed by its
-# action_frame1 (docs/findings/3d-more-actors.md). Every other 3D form is
-# refused by a gate here or is left out for a reason that page lists.
+# action_frame1, then the hero Elite Archer, whose attacks hide the arrow until the state changes,
+# then the hero Knight, whose states are Selectors on EquipState, then the heroes whose material
+# overrides lay a normal map over the embedded material, three of them with suffix-named sides, then
+# the evolved Angry Barbarians and the hero Barbarian Barrel, whose states are Selectors on PropState,
+# the value the battle sets
+# (docs/findings/3d-more-actors.md).
+# Every other 3D form is refused by a gate here or is left out for a reason that page lists.
 ACTORS = (
     "MinionGiant",
     "ElectroGiant_EV1",
@@ -78,6 +83,16 @@ ACTORS = (
     "BowlerHero",
     "WizardHero",
     "MegaMinionHero",
+    "EliteArcherHero",
+    "KnightHero",
+    "GiantHero",
+    "MusketeerHero",
+    "MiniPekkaHero",
+    "IceGolemiteHero",
+    "AngryBarbarian_EV1",
+    "AngryBarbarian_EV1_2",
+    "BarbLogBarbarianHero",
+    "BarbLogBarbarianHeroNaked",
 )
 
 GLOBALS = "assets/csv_client/client_globals.csv"
@@ -91,6 +106,14 @@ REMAP_GLOBAL = "VANILLA_3D_ACTOR_ANIMATION_REMAPPING"
 # otherwise.
 ATTACK_SLOT = 2
 SEQUENCE_SLOTS = {1: 6, 2: 7, 3: 8}
+
+# The animation parameters a Selector is baked on (docs/findings/3d-more-actors.md, "Selector",
+# read in client 16.402.20). EquipState: the client builds, for a row with a shield, a second ASM
+# whose EquipState is 1 beside the first's 0, and shows the second while the unit's shield is above
+# 0. PropState: the battle's ActionSetAnimationModifier sets it, and the presentation API tells
+# each entity's value (crforge fork PR #17, API 1.4).
+EQUIP_PARAMETER = "EquipState"
+PROP_PARAMETER = "PropState"
 
 # Prefab components, by the objectType the census in docs/provenance/3d-pipeline.md read.
 MODEL_COMPONENT = 5001
@@ -118,6 +141,9 @@ NORMALIZER = {5120: 127.0, 5121: 255.0, 5122: 32767.0, 5123: 65535.0}
 DECIMALS = 6
 # A clip's keyframes are on its frames when each time is within this of k / fps.
 FRAME_TOLERANCE = 1e-4
+# The rates a clip's keys are read at, the first its keys all sit on: 214 of the package's 216
+# clips at 30, and the hero Barbarian Barrel's roll at 24 (docs/findings/3d-pipeline.md, W-13).
+CLIP_RATES = (30, 24)
 # A left and right joint pair counts towards the face when it spans at least this on the ground, in
 # model units, and every pair must lie within this many degrees of their mean.
 FACE_MIN_SPAN = 0.01
@@ -493,11 +519,19 @@ def asm_states(asm, remapping):
 
     `AnimClip` states are baked, and `Random` states over `AnimClip` states, with the sub-states they
     draw from, in order and with any repeat kept: the client draws one index of the list
-    (docs/findings/3d-more-actors.md, "Random, Selector and Sequence states"). A reachable state of
-    any other type, a `Random` over one, or a `Random` with `Loop` (which the client draws again on
-    each pass, and the plugin does not) is refused, so that no state is shown as another. A
-    `HideMesh` event is baked as the geometries it hides and its frames (hide_events); one this bake
-    cannot time is refused, since drawing the geometry would show what the game hides."""
+    (docs/findings/3d-more-actors.md, "Random, Selector and Sequence states"). A `Selector` on
+    `EquipState` is baked as its switch values and the sub-state each enters, each a clip state or a
+    `Random` over clips: the client builds a second ASM with `EquipState` 1 for a row with a shield,
+    and shows it while the unit has one (EQUIP_PARAMETER, actor_row). A `Selector` on `PropState`
+    is baked the same way, with its parameter's name and its `DefaultValue` (0 where none is given),
+    the value the client gives every parameter when it makes the actor: the battle sets it by
+    `ActionSetAnimationModifier`, and the presentation API tells the value set (PROP_PARAMETER). A
+    `Selector` on any other parameter is refused: `MountState`, which the client's mount code sets,
+    is not drawn. A reachable state of any other type, a `Random` over
+    one, or a `Random` with `Loop` (which the client draws again on each pass, and the plugin does
+    not) is refused, so that no state is shown as another. A `HideMesh` event is baked as the
+    geometries it hides and its frames (hide_events); one this bake cannot time is refused, since
+    drawing the geometry would show what the game hides."""
     reachable = {entry["AsmStateName"] for entry in remapping["AnimationStates"]}
     by_name = {state["Name"]: state for state in asm["States"]}
     states = {}
@@ -510,20 +544,60 @@ def asm_states(asm, remapping):
             raise Refused("ASM state %s is a %s" % (name, state["Type"]))
         return dict(clip=asset_name(state["Animation"]), **state_fields(name, state))
 
+    def random_state(name, state):
+        subs = state.get("SubStates", [])
+        if not subs:
+            raise Refused("ASM state %s is a Random with no sub-states" % name)
+        if state.get("Loop"):
+            raise Refused("ASM state %s is a Random with Loop" % name)
+        for sub in subs:
+            if sub not in states:
+                states[sub] = clip_state(sub)
+            if any(hide.get("held") for hide in states[sub]["hides"]):
+                # Whether the client keeps a hide from one draw of a Random to the next is not read.
+                raise Refused("ASM state %s draws %s, which holds a hide until the state changes" % (name, sub))
+        return dict(random=list(subs), **state_fields(name, state))
+
+    def entered_state(name):
+        """A state a Selector enters: a clip state, or a Random over clips."""
+        state = by_name.get(name)
+        if state is not None and state["Type"] == "Random":
+            return random_state(name, state)
+        return clip_state(name)
+
+    params = remapping.get("AnimationParams", [])
     for state in asm["States"]:
         name = state["Name"]
         if name not in reachable and name != asm.get("DefaultState"):
             continue
         if state["Type"] == "Random":
-            subs = state.get("SubStates", [])
-            if not subs:
-                raise Refused("ASM state %s is a Random with no sub-states" % name)
-            if state.get("Loop"):
-                raise Refused("ASM state %s is a Random with Loop" % name)
+            states[name] = random_state(name, state)
+        elif state["Type"] == "Selector":
+            index = state.get("Parameter", 0)
+            known = isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(params)
+            param = params[index].get("Name") if known else None
+            if param not in (EQUIP_PARAMETER, PROP_PARAMETER):
+                raise Refused("ASM state %s is a Selector on %s, which is not drawn" % (name, param or index))
+            subs, values = state.get("SubStates", []), state.get("SwitchValues")
+            if not subs or not isinstance(values, list) or len(values) != len(subs):
+                raise Refused("ASM state %s is a Selector whose switch values do not match its sub-states" % name)
+            if not all(isinstance(v, int) and not isinstance(v, bool) for v in values):
+                raise Refused("ASM state %s is a Selector with switch values %r" % (name, values))
             for sub in subs:
                 if sub not in states:
-                    states[sub] = clip_state(sub)
-            states[name] = dict(random=list(subs), **state_fields(name, state))
+                    states[sub] = entered_state(sub)
+                if any(hide.get("held") for hide in states[sub]["hides"]):
+                    # Whether the client keeps a hide when the entry shown changes is not read.
+                    raise Refused("ASM state %s enters %s, which holds a hide until the state changes" % (name, sub))
+            states[name] = dict(
+                selector=[{"value": v, "state": sub} for v, sub in zip(values, subs)], **state_fields(name, state)
+            )
+            if param == PROP_PARAMETER:
+                # Written only on a Selector on PropState, so the EquipState actors' bytes stay.
+                default = params[index].get("DefaultValue", 0)
+                if not isinstance(default, int) or isinstance(default, bool):
+                    raise Refused("ASM state %s is a Selector on %s, whose DefaultValue is %r" % (name, param, default))
+                states[name]["parameter"] = {"name": param, "default": default}
         elif name not in states:
             states[name] = clip_state(name)
     if asm.get("DefaultState") not in states:
@@ -566,8 +640,11 @@ def hide_events(state, event, start_frame=0):
     with an end frame hides from `Frame` to `EndFrame`; one without, at the clip's first frame, hides
     for the whole state (`to` None, filled by check_hides with the clip's frame count), as on the
     hero Balloon's skeleton's `Deploy`. One without an end frame that hides later in the clip (the
-    hero Elite Archer's attacks) stays hidden into the state's next entry, which a hide by the
-    clip's frames cannot say, so it is refused, as is an event whose `HideMesh` is not true (it
+    hero Elite Archer's attacks) is `held`: hidden from `Frame` to the clip's end and, once the
+    frame has reached `Frame`, through the state's next entries until the actor shows another state,
+    which the plugin carries from entry to entry. One with no end frame in a clip with a
+    `StartFrame` other than its `Frame` is refused (its `Frame` before it on the Dark Prince's
+    `Skill_NoShield` and mounted `Dash` states), as is an event whose `HideMesh` is not true (it
     shows its parts) or that names no geometry."""
     names = event.get("GeometryNames") or []
     if event.get("HideMesh") is not True:
@@ -584,14 +661,29 @@ def hide_events(state, event, start_frame=0):
         end = int(end)
     elif start == start_frame:
         end = None
+    elif start > start_frame == 0:
+        # Written only on such a hide, so the other actors' bytes stay. In a clip with a StartFrame
+        # (which the plugin does not start the clip at) no held hide is in the data; it is refused.
+        return [{"part": name, "from": int(start), "to": None, "held": True} for name in names]
     else:
-        raise Refused("ASM state %s hides %s from frame %s until the state changes, with no EndFrame" % (state, names, start))
+        raise Refused("ASM state %s hides %s from frame %s, with no EndFrame, in a clip with StartFrame %s" % (state, names, start, start_frame))
     return [{"part": name, "from": int(start) if end is not None else 0, "to": end} for name in names]
+
+
+def check_rates(states, clips):
+    """Refuses a state with markers or hides on a clip not at 30 fps: the ASM's event frames are
+    read as the clip's frames at 30 (every timed clip so far), and at what rate the client counts
+    them on a clip at another rate is not read."""
+    for name, state in sorted(states.items()):
+        clip = clips.get(state.get("clip"))
+        if clip is not None and clip["fps"] != 30 and (state["markers"] or state["hides"]):
+            raise Refused("ASM state %s times events on a clip at %d fps" % (name, clip["fps"]))
 
 
 def check_hides(states, model, clips):
     """Each hide names exactly one of the model's parts, and ends within its state's clip. A hide
-    for the whole state (`to` None, hide_events) is given the clip's frame count as its end."""
+    for the whole state or a held one (`to` None, hide_events) is given the clip's frame count as its
+    end; a held one must start within the clip, or the client would never reach its frame."""
     names = [part["name"] for part in model["mesh"]["parts"]]
     for name, state in sorted(states.items()):
         for hide in state["hides"]:
@@ -602,6 +694,8 @@ def check_hides(states, model, clips):
             frames = clips[state["clip"]]["frames"]
             if hide["to"] is None:
                 hide["to"] = frames
+            if hide["from"] >= hide["to"]:
+                raise Refused("ASM state %s hides %s from frame %d of a clip of %d" % (name, hide["part"], hide["from"], frames))
             if hide["to"] > frames:
                 raise Refused("ASM state %s hides %s until frame %d of a clip of %d" % (name, hide["part"], hide["to"], frames))
 
@@ -619,6 +713,10 @@ def actor_row(row, prefab_path, states, remap):
     if sequence is not None:
         # Written only for a row the client draws by its sequence, so the other actors' bytes stay.
         fields["attackSequence"] = sequence
+    if number(row, "ShieldHitpoints") > 0:
+        # The client builds the second ASM, EquipState 1, only for such a row (EQUIP_PARAMETER).
+        # Written only where set: no other baked actor's row has a shield, so their bytes stay.
+        fields["equipShield"] = True
     if truthy(row.get("IngamePathfindVisible")):
         # The client shows the run in INGAME_PATHFIND only for such a row (docs/findings/state-clips.md).
         # Written only where set: no baked actor's row sets it, so their bytes stay.
@@ -633,7 +731,10 @@ def attack_sequence(row, states, remap):
     animation at slot 6 or 7 (docs/findings/3d-more-actors.md, "Attack sequences"). A row the client
     times by `AttackStateCount`, or that sets `ResetHitTimerWhenNoTarget` (another branch of the
     switch, not read in full), is refused rather than drawn by the wrong rule; so is a step whose
-    state is not baked, is a `Random`, or has no release marker to time its switch by (release_frame)."""
+    state is not baked, is a `Random`, or has no release marker to time its switch by (release_frame).
+    A step whose state is a `Selector` (the evolved Angry Barbarians' `Attack`, on `PropState`) is
+    timed by the entry its parameter enters, so each of its entries must be a clip state with a
+    release marker."""
     order = row.get("AttackSequence") or []
     if not isinstance(order, list) or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in order):
         raise Refused("AttackSequence is not a list of entries: %r" % (order,))
@@ -648,10 +749,12 @@ def attack_sequence(row, states, remap):
         state = states.get(name)
         if state is None:
             raise Refused("attack sequence entry %d's ASM state %s is not baked" % (entry, name))
-        if "random" in state:
-            raise Refused("attack sequence entry %d's ASM state %s is a Random" % (entry, name))
-        if release_frame(state["markers"]) <= 0:
-            raise Refused("attack sequence entry %d's ASM state %s has no release marker" % (entry, name))
+        entered = [states[e["state"]] for e in state["selector"]] if "selector" in state else [state]
+        for shown in entered:
+            if "random" in shown:
+                raise Refused("attack sequence entry %d's ASM state %s is or enters a Random" % (entry, name))
+            if release_frame(shown["markers"]) <= 0:
+                raise Refused("attack sequence entry %d's ASM state %s has no release marker" % (entry, name))
     return list(order)
 
 
@@ -876,8 +979,9 @@ def read_model(gltf, binary, overrides=()):
 def read_clip(gltf, binary, new_index, nodes, model_names):
     """A converted clip as one local pose per frame, for each node a channel moves.
 
-    Keyframes must sit on the clip's frames at 30 fps, as every sampled clip does
-    (docs/findings/3d-pipeline.md, W-13 note), so no frame between keys is made up."""
+    Keyframes must sit on the clip's frames at one rate, 30 fps as all but one sampled clip does,
+    or 24 as the hero Barbarian Barrel's roll does (docs/findings/3d-pipeline.md, W-13 note;
+    CLIP_RATES), so no frame between keys is made up. Every channel must sit on the same rate."""
     animations = gltf.get("animations", [])
     if not animations:
         raise Refused("a clip with no animation")
@@ -888,7 +992,7 @@ def read_clip(gltf, binary, new_index, nodes, model_names):
     if names != model_names:
         raise Refused("a clip whose nodes are not its model's")
     animation = animations[0]
-    fps = 30
+    rates = set(CLIP_RATES)
     tracks, frames = {}, None
     for channel in animation["channels"]:
         sampler = animation["samplers"][channel["sampler"]]
@@ -896,9 +1000,9 @@ def read_clip(gltf, binary, new_index, nodes, model_names):
             raise Refused("a %s sampler" % sampler["interpolation"])
         times = [t[0] for t in accessor(gltf, binary, sampler["input"])]
         values = accessor(gltf, binary, sampler["output"])
-        for k, time in enumerate(times):
-            if abs(time * fps - k) > FRAME_TOLERANCE * fps:
-                raise Refused("a keyframe off the clip's frames: %s at %s" % (k, time))
+        rates &= {rate for rate in CLIP_RATES if all(abs(time * rate - k) <= FRAME_TOLERANCE * rate for k, time in enumerate(times))}
+        if not rates:
+            raise Refused("a keyframe off the clip's frames: %s" % times[:3])
         if frames is None:
             frames = len(times)
         elif frames != len(times):
@@ -908,6 +1012,7 @@ def read_clip(gltf, binary, new_index, nodes, model_names):
             raise Refused("a %s channel" % path)
         node = new_index[channel["target"]["node"]]
         tracks.setdefault(node, {})[path] = [normalized(v) if path == "rotation" else v for v in values]
+    fps = next(rate for rate in CLIP_RATES if rate in rates)
     poses = []
     for node in sorted(tracks):
         rest = nodes[node]
@@ -931,24 +1036,45 @@ def pose_at(model, clip, frame):
     return local
 
 
-def face_direction(model):
-    """The way the model faces in its own space, on the ground plane, and how many joint pairs gave it.
+def side_pairs(names):
+    """The rig's left and right joints, as (left, right) index pairs, and the naming they were read by.
 
-    Read from the rest pose's left and right joints: each `L_x` with its `R_x`. The character's right
-    is the mean of R_x minus L_x, and its front is up (z) times its right. The rig is taken to name
-    the character's own left and right (Believed); on MinionGiant this gives the same front as its
-    head and upper lip (docs/findings/3d-more-actors.md, "Facing"). A rig with no pair, or with a pair
-    off the others' line, is refused."""
-    names = [n["name"] for n in model["nodes"]]
-    world = world_matrices(model["nodes"], [(n["t"], n["r"], n["s"]) for n in model["nodes"]])
-    lateral = []
+    A rig names a side by a prefix (`L_x` with `R_x`) or by a suffix (`x_L` with `x_R`, the one the
+    hero Giant's, Musketeer's and Mini P.E.K.K.A's rigs use, each with `_M` for the middle); both are
+    read, each taken to name the character's own left and right (Believed)."""
+    pairs, kinds = [], []
     for index, name in enumerate(names):
         if name.startswith("L_") and "R_" + name[2:] in names:
-            left = apply4(world[index], (0, 0, 0))
-            right = apply4(world[names.index("R_" + name[2:])], (0, 0, 0))
-            dx, dy = right[0] - left[0], right[1] - left[1]
-            if math.hypot(dx, dy) > FACE_MIN_SPAN:
-                lateral.append((dx, dy))
+            pairs.append((index, names.index("R_" + name[2:])))
+            if "L_ and R_" not in kinds:
+                kinds.append("L_ and R_")
+    for index, name in enumerate(names):
+        if name.endswith("_L") and name[:-2] + "_R" in names:
+            pairs.append((index, names.index(name[:-2] + "_R")))
+            if "_L and _R" not in kinds:
+                kinds.append("_L and _R")
+    return pairs, "rest-pose %s joints" % ", and ".join(kinds) if kinds else None
+
+
+def face_direction(model):
+    """The way the model faces in its own space, on the ground plane, how many joint pairs gave it and
+    the naming they were read by.
+
+    Read from the rest pose's left and right joints (`side_pairs`). The character's right is the mean
+    of right minus left, and its front is up (z) times its right. The rig is taken to name the
+    character's own left and right (Believed); on MinionGiant this gives the same front as its head
+    and upper lip (docs/findings/3d-more-actors.md, "Facing"). A rig with no pair, or with a pair off
+    the others' line, is refused."""
+    names = [n["name"] for n in model["nodes"]]
+    world = world_matrices(model["nodes"], [(n["t"], n["r"], n["s"]) for n in model["nodes"]])
+    pairs, source = side_pairs(names)
+    lateral = []
+    for left_index, right_index in pairs:
+        left = apply4(world[left_index], (0, 0, 0))
+        right = apply4(world[right_index], (0, 0, 0))
+        dx, dy = right[0] - left[0], right[1] - left[1]
+        if math.hypot(dx, dy) > FACE_MIN_SPAN:
+            lateral.append((dx, dy))
     if not lateral:
         raise Refused("no left and right joints to read the face from")
     sx, sy = sum(v[0] for v in lateral), sum(v[1] for v in lateral)
@@ -956,7 +1082,7 @@ def face_direction(model):
     for dx, dy in lateral:
         if (dx * sx + dy * sy) / (math.hypot(dx, dy) * span) < math.cos(math.radians(FACE_TOLERANCE_DEGREES)):
             raise Refused("left and right joints that do not agree on the face")
-    return [rounded(-sy / span), rounded(sx / span)], len(lateral)
+    return [rounded(-sy / span), rounded(sx / span)], len(lateral), source
 
 
 def skinned_bounds(model, clips):
@@ -1258,8 +1384,9 @@ def bake_actor(context, name, gaps):
     for state in sorted(states):
         for event in states[state]["unbakedEvents"]:
             gaps.append({"actor": name, "state": state, "event": event, "why": "not drawn or played from the ASM"})
+    check_rates(states, clips)
     check_hides(states, model, clips)
-    forward, pairs = face_direction(model)
+    forward, pairs, face_source = face_direction(model)
     reach, low, high = skinned_bounds(model, list(clips.values()))
     remap = remap_table(remapping)
     check_release(row, states, remap)
@@ -1272,7 +1399,7 @@ def bake_actor(context, name, gaps):
         "asm": {"default": asm["DefaultState"], "states": states},
         "remap": remap,
         "clips": {path: clips[path] for path in sorted(clips)},
-        "face": {"from": "rest-pose L_ and R_ joints", "pairs": pairs, "forward": forward},
+        "face": {"from": face_source, "pairs": pairs, "forward": forward},
         "bounds": {"reach": rounded(reach), "low": rounded(low), "high": rounded(high)},
         "camera": camera,
         "light": light,

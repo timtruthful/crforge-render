@@ -13,10 +13,12 @@ import java.util.ServiceLoader;
 import java.util.StringJoiner;
 import java.util.function.ToIntFunction;
 import org.crforge.presentation.ArenaProjection;
+import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.BattleStart;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
 import org.crforge.presentation.PresentContext;
 import org.crforge.presentation.PresentationPlugin;
 import org.crforge.presentation.StatusFrame;
@@ -286,6 +288,42 @@ class SceneTest {
             assertThat(Scene.Units.action(unit(7, 0, 0, 0, state), false)).as(state.name()).isEqualTo(token));
   }
 
+  private static EntityFrame charging(EntityState state, int progress) {
+    return new EntityFrame(
+        7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 0, 0, false, false, state, false, false, false,
+        0, 0, 0, 100, 0, 0, 0, List.of(), false, 1, AttackFrame.NONE, progress,
+        progress >= EntityFrame.CHARGE_COMPLETE, ForcedAnimationFrame.NONE);
+  }
+
+  @Test
+  @DisplayName("a moving unit whose charge is complete shows its charge clip, or idle without one (slot 3)")
+  void aCompleteChargeShowsTheChargeClip() {
+    assertThat(Scene.Units.action(charging(EntityState.MOVING, 9999), false)).isEqualTo("run1");
+    assertThat(Scene.Units.action(charging(EntityState.MOVING, 10000), false)).isEqualTo("charge1");
+    assertThat(Scene.Units.action(charging(EntityState.ATTACKING, 10000), false)).isEqualTo("attack1");
+    String withCharge = ROSTER.replace("\"run1\":[1],", "\"run1\":[1],\"charge1\":[1],");
+    for (String roster : List.of(ROSTER, withCharge)) {
+      Scene.Units units = new Scene.Units(Roster.parse(roster), library(List.of("u_charge1_1")));
+      TickFrame frame = tick(0, charging(EntityState.MOVING, 10000));
+      units.tick(frame, 0);
+      assertThat(first(null, frame, 1f, units).clip()).isEqualTo(roster == ROSTER ? "u_idle1_1" : "u_charge1_1");
+    }
+  }
+
+  @Test
+  @DisplayName("the effects hook tells a charge clip only where the row's art has one (slot 3)")
+  void theHookTellsAChargeClipOnlyWhereTheArtHasOne() {
+    EffectTable table = EffectTable.parse("{\"ruins\":[],\"emitters\":{},\"rows\":{},\"effects\":{}}");
+    String withCharge = ROSTER.replace("\"run1\":[1],", "\"run1\":[1],\"charge1\":[1],");
+    for (String roster : List.of(ROSTER, withCharge)) {
+      Scene.Units units = new Scene.Units(Roster.parse(roster), library(List.of("u_charge1_1")));
+      EffectsHook hook = new EffectsHook(table, Roster.parse(roster), LIBRARY, units);
+      TickFrame frame = tick(0, charging(EntityState.MOVING, 10000));
+      units.tick(frame, 0);
+      assertThat(hook.chargeClip(charging(EntityState.MOVING, 10000))).isEqualTo(roster != ROSTER);
+    }
+  }
+
   @Test
   @DisplayName("in-game pathfinding runs only for a row with IngamePathfindVisible")
   void ingamePathfindRunsOnlyWhereVisible() {
@@ -412,6 +450,41 @@ class SceneTest {
     Scene.Units none = units();
     none.tick(frame, 0);
     assertThat(first(null, frame, 1f, none).scale()).isCloseTo(40f * 0.87f, within(1e-4f));
+  }
+
+  @Test
+  @DisplayName("an attached character takes its carrier's buff factor up the chain, not past a lost carrier")
+  void carrierBuffScale() {
+    ToIntFunction<String> scales = buff -> buff.equals("Pulse") ? 80 : 0;
+    Scene.Units units = new Scene.Units(Roster.parse(ROSTER), LIBRARY, scales);
+    EntityFrame giant = withStatuses(unit(1, 0, 0, 0, EntityState.STANDING), "Pulse");
+    EntityFrame rider = carriedBy(unit(2, 0, 0, 0, EntityState.STANDING), 1);
+    EntityFrame pulsedRider = carriedBy(withStatuses(unit(3, 0, 0, 0, EntityState.STANDING), "Pulse"), 1);
+    EntityFrame onRider = carriedBy(unit(4, 0, 0, 0, EntityState.STANDING), 3);
+    EntityFrame lost = carriedBy(unit(5, 0, 0, 0, EntityState.STANDING), 77);
+    EntityFrame looped = carriedBy(withStatuses(unit(6, 0, 0, 0, EntityState.STANDING), "Pulse"), 6);
+    EntityFrame dart = withStatuses(projectile("Dart", 0, 0, 0, 0, 0, 0), "Pulse");
+    EntityFrame onDart = carriedBy(unit(8, 0, 0, 0, EntityState.STANDING), dart.id());
+    units.tick(tick(3, giant, rider, pulsedRider, onRider, lost, looped, dart, onDart), 0);
+    assertThat(units.buffFactor(rider)).isCloseTo(0.8f, within(1e-6f));
+    assertThat(units.buffFactor(pulsedRider)).isCloseTo(0.64f, within(1e-6f));
+    assertThat(units.buffFactor(onRider)).isCloseTo(0.64f, within(1e-6f));
+    assertThat(units.buffFactor(lost)).isEqualTo(1f);
+    assertThat(units.buffFactor(looped)).isCloseTo(0.8f, within(1e-6f));
+    assertThat(units.buffFactor(onDart)).isEqualTo(1f);
+    // The carrier is the one the last tick told: once it leaves, its rider is let go.
+    units.tick(tick(4, rider), 0);
+    assertThat(units.buffFactor(rider)).isEqualTo(1f);
+  }
+
+  private static EntityFrame carriedBy(EntityFrame entity, int carrierId) {
+    return new EntityFrame(
+        entity.id(), entity.kind(), entity.side(), entity.name(), entity.x(), entity.y(), entity.radius(),
+        entity.hitPoints(), entity.maxHitPoints(), entity.shield(), entity.maxShield(), entity.air(),
+        entity.king(), entity.state(), entity.deploying(), entity.hidden(), entity.hasTarget(),
+        entity.targetX(), entity.targetY(), entity.headingX(), entity.headingY(), entity.aimX(),
+        entity.aimY(), entity.height(), entity.statuses(), entity.isClone(), entity.level(),
+        entity.attack(), entity.chargeProgress(), entity.charging(), entity.forcedAnimation(), carrierId);
   }
 
   private static EntityFrame withStatuses(EntityFrame entity, String... buffs) {

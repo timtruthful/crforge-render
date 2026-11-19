@@ -93,11 +93,16 @@ UI_EXPORTS = (
     "deployArea_innerCorner_bottomRight",
     "deployArea_innerCorner_bottomLeft",
     "deployArea_innerCorner_topLeft",
+    # The floater the client shows at a tap on the arena with no card selected, with
+    # `TID_NO_SPELL_SELECTED_TAP` (docs/findings/hud.md, "Playing from the drawn hand").
+    "floater_text",
 )
 # Children with no value to show or that the client only shows for a button. Their clips are left
 # out, which also keeps the scaling grids under the cheer buttons out of the bake. The elixir bar's
 # `ghost` is kept: the client scales it to the elixir in hundredths (docs/findings/hud.md).
-UI_SKIP = {"cheer_button_blue", "cheer_button_red", "clan_icon", "elixir_warning", "bar_refund"}
+# The floater's `shadow` is a scaling grid the client stretches to its text, which the plugin does not
+# draw: it is left out, a tracked gap (docs/parity/README.md, hand-input).
+UI_SKIP = {"cheer_button_blue", "cheer_button_red", "clan_icon", "elixir_warning", "bar_refund", "shadow"}
 # Summoner's clip holds a mask, which the plugin does not draw (docs/parity/README.md, hud-gaps).
 BAR_ROWS = ("Small", "Medium", "High", "Tower")
 CARD_TABLES = ("spells_characters", "spells_buildings", "spells_other", "spells_evolved", "spells_hero_form")
@@ -112,6 +117,7 @@ LABELS = (
     "TID_SECONDS",
     "TID_LEFT",
     "TID_ELIXIR_MULTIPLIER",
+    "TID_NO_SPELL_SELECTED_TAP",
 )
 # The name a text field holds, its shipped file, and the atlas it bakes to.
 FONTS = {
@@ -353,31 +359,71 @@ def unit_bar(row):
     return {"bar": bar, "offsetY": offset, "offsetYBlue": blue, "offsetYRed": red}
 
 
-def deploy_timer(header, row, entity):
+def holds_overlay(row):
+    """Whether an object of this row shows the deploy-area overlay for 3 s as it dies: its NoDeploySizeW and
+    NoDeploySizeH are both above 0 (16.402.20, the object gfx's death virtual `FUN_00940c4c`, docs/findings/
+    hud.md, "The hold"). row is a CHARACTER or BUILDING row merged with its TOML override."""
+    return number(row, "NoDeploySizeW") > 0 and number(row, "NoDeploySizeH") > 0
+
+
+def card_row(spells, name):
+    """A card's row as the bake reads it: the CSV row with its TOML override over it (`Rows.spells`).
+
+    The card tables' TOML overrides set more than their CSV rows: a hero or evolution row's CSV row is a
+    placeholder (`Giant_EV1` names `Knight`), its TOML the real `SummonCharacter`, `SummonCharactersList`,
+    icon and `EvolvedSpells`; the audio bake merges the same way, matching crforge's decoded tables.
+    """
+    return spells.get(name, {})
+
+
+def listed(value):
+    """A list column's entries: a TOML list, or a CSV cell of comma-separated names."""
+    if isinstance(value, list):
+        return [str(v) for v in value if v]
+    return [v.strip() for v in str(value or "").split(",") if v.strip()]
+
+
+def evolved_row(spells, name):
+    """The row a card's evolved play puts down, or None: as 16.402.20's resolver [`FUN_00f7dbd8`, the spell
+    row's virtual `+0x1f0`] takes a form other than the basic, the first of the card's `EvolvedSpells` that
+    is a spell row of that form; an evolution row names no `CardForm = HeroForm` (docs/provenance/audio.md,
+    audio-030). None where the card lists no evolution: its play reads its own row."""
+    for evolved in listed(card_row(spells, name).get("EvolvedSpells")):
+        if evolved in spells and spells[evolved].get("CardForm") != "HeroForm":
+            return evolved
+    return None
+
+
+def deploy_timer(row, entity):
     """A card's deploy timer, as 16.402.20's play handlers make it (docs/findings/deploy.md), or None.
 
     The handler for the viewer's own side reads the card's first summoned row, SummonCharacter, else
-    SummonCharacterSecond, and its count, max(1, SummonNumber) for the first and SummonCharacterSecondCount
-    for the second; the other side's reads SummonCharacter alone. Either shows a timer only for a row whose
-    SpawnPathfindSpeed is 0, over its DeployTime. The table's SummonCharactersList, also counted by the
-    client, has no column in this build's card tables. entity(name) is a CHARACTER or BUILDING row, or None.
+    SummonCharacterSecond, else the first of SummonCharactersList, and its count, max(1, SummonNumber) for
+    the first, SummonCharacterSecondCount for the second and the list's length; the other side's reads
+    SummonCharacter alone. Either shows a timer only for a row whose SpawnPathfindSpeed is 0, over its
+    DeployTime. row is the card's merged row (card_row); SummonCharactersList is set only by the TOML
+    overrides. entity(name) is a CHARACTER or BUILDING row, or None.
 
-    "mark" is what 16.402.20's card play construction hands each unit's graphics as it makes them: for a
-    card with a SummonCharacter and no SummonCharacterSecond, whose row does not tunnel in and has a
+    "mark" is what 16.402.20's card play construction [`FUN_00e423bc`] hands each unit's graphics as it
+    makes them, for a card whose first row does not tunnel in. With no SummonCharacterSecond and a
     DeployTime, the k-th of n units starts its drop once (DeployDelay * k / n) mod DeployTime of its deploy
-    time has run, the row's DeployDelay and DeployTime. A card with a second character takes a mark by
-    its units' angle instead, not baked. None is written when DeployDelay is 0, as every mark is then 0.
+    time has run, the row's DeployDelay and DeployTime; none is written when DeployDelay is 0, as every
+    mark is then 0. With a SummonCharacterSecond, the mark is D * angle / 360 by the unit's formation
+    offset's angle (docs/findings/deploy.md): "angle" is set and "delayMs" is the first row's DeployDelay,
+    the D the construction takes when the played card's own SummonDeployDelay is 0 (summon_delay).
     """
     def column(name):
-        return row[header.index(name)] if name in header else ""
+        value = row.get(name, "")
+        return "" if value is None else value
 
     def count(name):
         value = column(name)
-        return int(value) if value else 0
+        return int(value) if value != "" else 0
 
     first, second = column("SummonCharacter"), column("SummonCharacterSecond")
+    members = listed(row.get("SummonCharactersList"))
     primary = max(1, count("SummonNumber")) if first else 0
-    units = primary + (count("SummonCharacterSecondCount") if second else 0)
+    units = primary + (count("SummonCharacterSecondCount") if second else 0) + len(members)
 
     def timer(name):
         found = entity(name) if name else None
@@ -386,7 +432,7 @@ def deploy_timer(header, row, entity):
         return {"row": name, "ms": number(found, "DeployTime")}
 
     value = {}
-    own = timer(first or second) if units > 0 else None
+    own = timer(first or second or (members[0] if members else "")) if units > 0 else None
     if own:
         value["player"] = own
     other = timer(first)
@@ -395,12 +441,35 @@ def deploy_timer(header, row, entity):
     if not value:
         return None
     value["units"] = units
-    found = entity(first) if first and not second else None
+    found = entity(first) if first else None
     if found is not None and not number(found, "SpawnPathfindSpeed"):
         delay, length = number(found, "DeployDelay"), number(found, "DeployTime")
-        if delay > 0 and length > 0:
+        if second:
+            value["mark"] = {"angle": True, "delayMs": delay}
+        elif delay > 0 and length > 0:
             value["mark"] = {"delayMs": delay, "ms": length}
     return value
+
+
+def summon_delay(row):
+    """A card's own SummonDeployDelay, 0 when blank. 16.402.20's card play construction [`FUN_00e423bc`]
+    takes it from the played card's own row (the hand card's, `FUN_00f80654`, not the form played) as the
+    D of a card with a second character when it is above 0 (docs/findings/deploy.md)."""
+    value = row.get("SummonDeployDelay", "")
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        raise Refused("SummonDeployDelay is not a number: %r" % (value,)) from None
+
+
+def hero_row(spells, name):
+    """The row a card's hero play puts down, or None: as 16.402.20's resolver [`FUN_00f7dbd8`] takes a
+    form other than the basic, the first of the card's `EvolvedSpells` of that form, here the first naming
+    `CardForm = HeroForm` (docs/provenance/audio.md, audio-030). None where the card lists no hero row."""
+    for form in listed(card_row(spells, name).get("EvolvedSpells")):
+        if form in spells and spells[form].get("CardForm") == "HeroForm":
+            return form
+    return None
 
 
 # A card's columns the client's deploy-area overlay reads (docs/findings/hud.md, "The deploy-area overlay"):
@@ -414,23 +483,29 @@ DEPLOY_FLAGS = (
 )
 
 
-def deploy_overlay(header, row):
+def deploy_overlay(row):
     """What 16.402.20's deploy-area overlay reads of a card (FUN_009cb0f4, FUN_00969d44), only what is set.
 
     "summons": the card's first summoned row is not empty (FUN_00f7e840): a SummonCharacter, or a
-    SummonCharacterSecond with a SummonCharacterSecondCount above 0; the client's SummonCharactersList has
-    no column in this build's card tables. "radius": its Radius is above 0. The rest are its columns
+    SummonCharacterSecond with a SummonCharacterSecondCount above 0, or an entry of SummonCharactersList,
+    which only the TOML overrides set. "radius": its Radius is above 0. The rest are its columns
     Projectile (not empty), SpellAsDeploy, CanDeployOnEnemySide, OnlyOwnTroops and FullLaneDeploy.
+    row is the card's merged row (card_row).
     """
     def column(name):
-        return row[header.index(name)] if name in header else ""
+        value = row.get(name, "")
+        return "" if value is None else value
 
     second_count = column("SummonCharacterSecondCount")
     value = {}
-    if column("SummonCharacter") or (column("SummonCharacterSecond") and second_count and int(second_count) > 0):
+    if (
+        column("SummonCharacter")
+        or (column("SummonCharacterSecond") and second_count != "" and int(second_count) > 0)
+        or listed(row.get("SummonCharactersList"))
+    ):
         value["summons"] = True
     radius = column("Radius")
-    if radius and int(radius) > 0:
+    if radius != "" and int(radius) > 0:
         value["radius"] = True
     for key, name in DEPLOY_FLAGS:
         if truthy(column(name)):
@@ -450,6 +525,20 @@ def replay_framing(header, rows):
         except (KeyError, ValueError):
             raise Refused("client_globals has no number %s" % key) from None
     return framing
+
+
+def drag_object_alpha(header, rows):
+    """client_globals' SPELL_DRAG_OBJECT_ALPHA: a dragged card's ghost units' alpha, in hundredths. 16.402.20's
+    gfx drag set-up (`FUN_0094f538`, which the character gfx's `+0x250` calls on each ghost unit) takes the
+    unit's alpha as it times 0.01, docs/findings/hud.md, "The deploy ghost"."""
+    value = header.index("NumberValue")
+    for row in rows:
+        if row and row[0] == "SPELL_DRAG_OBJECT_ALPHA":
+            try:
+                return int(row[value])
+            except ValueError:
+                break
+    raise Refused("client_globals has no number SPELL_DRAG_OBJECT_ALPHA")
 
 
 def table_rows(apk, path):
@@ -545,15 +634,19 @@ def run_bake(args, apk):
     header, rows = table_rows(apk, "assets/csv_client/client_globals.csv")
     sources["assets/csv_client/client_globals.csv"] = short_sha(apk.read("assets/csv_client/client_globals.csv"))
     framing = replay_framing(header, rows)
+    drag_alpha = drag_object_alpha(header, rows)
 
     rows_by_name = Rows(apk)
     units = {}
+    holds = set()
     for name in sorted(rows_by_name.by_name):
         for section, key in rows_by_name.by_name[name]:
             if section in ENTITY_SECTIONS:
                 entry = unit_bar(rows_by_name.merged((section, key)))
                 if entry:
                     units[name] = entry
+            if section in ("CHARACTER", "BUILDING") and holds_overlay(rows_by_name.merged((section, key))):
+                holds.add(name)
     sources.update(rows_by_name.read_files)
 
     def summoned(name):
@@ -570,12 +663,16 @@ def run_bake(args, apk):
             continue
         sources[path] = short_sha(apk.read(path))
         header, rows = table_rows(apk, path)
-        name_at, swf_at, icon_at = header.index("Name"), header.index("IconSWF"), header.index("IconFile")
-        for row in rows:
-            name, icon = row[name_at], row[icon_at]
-            if not name or not icon or name in cards:
+        name_at = header.index("Name")
+        for csv_row in rows:
+            name = csv_row[name_at]
+            if not name or name in cards:
                 continue
-            swf = row[swf_at] or ICON_DEFAULT
+            row = card_row(rows_by_name.spells, name)
+            icon = row.get("IconFile") or ""
+            if not icon:
+                continue
+            swf = row.get("IconSWF") or ICON_DEFAULT
             if swf not in files:
                 files[swf] = HudFile(swf, read("assets/" + swf))
             why = files[swf].add_export(icon)
@@ -583,15 +680,27 @@ def run_bake(args, apk):
                 gaps.append({"card": name, "icon": icon, "file": swf, "why": why})
                 continue
             cards[name] = {"sc": "hud_" + swf[3:-3], "export": icon}
-            timer = deploy_timer(header, row, summoned)
+            timer = deploy_timer(row, summoned)
             if timer:
                 cards[name]["deployTimer"] = timer
-            evolved = row[header.index("EvolvedSpells")] if "EvolvedSpells" in header else ""
+            evolved = evolved_row(rows_by_name.spells, name)
             if evolved:
                 cards[name]["evolved"] = evolved
-            deploy = deploy_overlay(header, row)
+            hero = hero_row(rows_by_name.spells, name)
+            if hero:
+                cards[name]["hero"] = hero
+            delay = summon_delay(row)
+            if delay > 0:
+                cards[name]["summonDelayMs"] = delay
+            if truthy(row.get("Mirror", "")):
+                cards[name]["mirror"] = True
+            deploy = deploy_overlay(row)
             if deploy:
                 cards[name]["deploy"] = deploy
+            # The card's rarity row, whose `SpellSelectedSound` the client plays as it is selected.
+            rarity = row.get("Rarity") or ""
+            if rarity:
+                cards[name]["rarity"] = rarity
 
     header, rows = table_rows(apk, "assets/csv_client/texts.csv")
     sources["assets/csv_client/texts.csv"] = short_sha(apk.read("assets/csv_client/texts.csv"))
@@ -656,10 +765,12 @@ def run_bake(args, apk):
         {
             "bars": bars,
             "units": units,
+            "holdsOverlay": sorted(holds),
             "cards": dict(sorted(cards.items())),
             "labels": labels,
             "fonts": fonts,
             "replayFraming": framing,
+            "dragObjectAlpha": drag_alpha,
         },
         compact=True,
     )

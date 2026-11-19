@@ -39,6 +39,17 @@ import org.crforge.desktop.battle.BattleSession;
  *       the back of the left lane, whose wings are effect materials; it walks, attacks side 1's
  *       Skeletons and the princess tower, and dies. Its ability is never tapped, so it stays on the
  *       ground.
+ *   <li>{@code 3d-shield.json} (docs/findings/3d-more-actors.md): side 0 plays its hero Knight in
+ *       the left lane, whose states are ASM {@code Selector}s on {@code EquipState}, shown with its
+ *       shield while the shield is up. It deploys with none; its ability, tapped as it walks, gives
+ *       it one. Side 1 plays a Musketeer to meet it, so the Musketeer's and the princess tower's
+ *       shots break the shield, and it fights on without it.
+ *   <li>{@code 3d-props.json} (docs/findings/3d-more-actors.md): side 0 plays its Angry Barbarians,
+ *       cycles four cards, among them its hero Barbarian Barrel, whose barbarian holds a barrel,
+ *       and plays the Angry Barbarians again, now evolved: each holds its spear, throws it, fights
+ *       on without it and takes up another after its cooldown. Their states are ASM {@code Selector}s on {@code
+ *       PropState}, the value the battle sets. Side 1 plays a Knight and a Musketeer to meet them.
+ *       It ends before they take side 1's king tower.
  * </ul>
  *
  * <p>A side's plays are given in order, each as soon as its tick has come, its card is in the hand
@@ -213,7 +224,65 @@ public final class WriteActorTrace {
               new Play(1, "Skeletons", 300, LEFT_LANE_X, 19000)),
           700);
 
-  static final List<Script> SCRIPTS = List.of(MINION_GIANT, FORMS, RANDOM, SEQUENCES, WINGS);
+  /** Side 0: the Knight in a hero slot. */
+  private static final List<String> SHIELD_DECK_0 =
+      List.of("Knight", "Skeletons", "IceSpirits", "Bats", "Archer", "Giant", "Arrows", "Fireball");
+
+  private static final int[] SHIELD_SLOTS_0 = {MatchSide.HERO_SLOT, 0, 0, 0, 0, 0, 0, 0};
+
+  private static final List<String> SHIELD_DECK_1 =
+      List.of("Musketeer", "Knight", "Archer", "Skeletons", "IceSpirits", "Arrows", "Zap", "Fireball");
+
+  static final Script SHIELD =
+      new Script(
+          "3d-shield.json",
+          SHIELD_DECK_0,
+          SHIELD_SLOTS_0,
+          SHIELD_DECK_1,
+          new int[SHIELD_DECK_1.size()],
+          List.of(
+              new Play(0, "Knight", 0, LEFT_LANE_X, 9000),
+              // As it walks: its ability, which gives it its shield (it deploys with none).
+              Play.ability(0, "Knight", 200),
+              new Play(1, "Musketeer", 300, LEFT_LANE_X, 23500)),
+          1000);
+
+  /** Side 0: the Angry Barbarians in the evolution slot, the Barbarian Barrel in a hero slot. */
+  private static final List<String> PROPS_DECK_0 =
+      List.of("AngryBarbarians", "BarbLog", "Skeletons", "IceSpirits", "Bats", "Knight", "Arrows", "Fireball");
+
+  private static final int[] PROPS_SLOTS_0 = {
+    MatchSide.EVOLUTION_SLOT, MatchSide.HERO_SLOT, 0, 0, 0, 0, 0, 0
+  };
+
+  private static final List<String> PROPS_DECK_1 =
+      List.of("Knight", "Archer", "Skeletons", "IceSpirits", "Musketeer", "Arrows", "Zap", "Fireball");
+
+  static final Script PROPS =
+      new Script(
+          "3d-props.json",
+          PROPS_DECK_0,
+          PROPS_SLOTS_0,
+          PROPS_DECK_1,
+          new int[PROPS_DECK_1.size()],
+          List.of(
+              // The first Angry Barbarians count the evolution slot, at the back of side 0's half.
+              new Play(0, "AngryBarbarians", 0, LEFT_LANE_X, 2500),
+              new Play(0, "Skeletons", 0, RIGHT_LANE_X, 9000),
+              // Its barbarian comes out of the barrel holding another. Its ability, which throws it,
+              // is not tapped: crforge never offers it (docs/findings/3d-more-actors.md).
+              new Play(0, "BarbLog", 0, RIGHT_LANE_X, 9000),
+              new Play(0, "IceSpirits", 0, RIGHT_LANE_X, 9000),
+              new Play(0, "Bats", 0, RIGHT_LANE_X, 8000),
+              // Back in the hand after four plays, and evolved: each holds its spear, throws it as its
+              // attack sequence's second step, and fights on without it.
+              new Play(0, "AngryBarbarians", 0, LEFT_LANE_X, 9000),
+              new Play(1, "Knight", 300, LEFT_LANE_X, 22000),
+              new Play(1, "Musketeer", 300, RIGHT_LANE_X, 23500)),
+          // Before the evolved Angry Barbarians take side 1's king tower, which ends the match.
+          1040);
+
+  static final List<Script> SCRIPTS = List.of(MINION_GIANT, FORMS, RANDOM, SEQUENCES, WINGS, SHIELD, PROPS);
 
   private static final String ARENA = "Arena1";
 

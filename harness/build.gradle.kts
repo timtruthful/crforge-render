@@ -295,8 +295,25 @@ tasks.register<JavaExec>("renderWings3d") {
     renders("traces/3d-wings.json", "traces/3d-wings.scenes.sha256", "render-wings-3d")
 }
 
+// Renders the battle of the hero Knight, whose states are ASM Selectors on EquipState, shown with
+// its shield while the shield is up, to PNG frames, with the same gates.
+tasks.register<JavaExec>("renderShield3d") {
+    group = "application"
+    description = "Renders traces/3d-shield.json to PNG frames (needs a GL context)."
+    renders("traces/3d-shield.json", "traces/3d-shield.scenes.sha256", "render-shield-3d")
+}
+
+// Renders the battle of the evolved Angry Barbarians and the hero Barbarian Barrel, whose states are
+// ASM Selectors on PropState, the value the battle sets, to PNG frames, with the same gates.
+tasks.register<JavaExec>("renderProps3d") {
+    group = "application"
+    description = "Renders traces/3d-props.json to PNG frames (needs a GL context)."
+    renders("traces/3d-props.json", "traces/3d-props.scenes.sha256", "render-props-3d")
+}
+
 // Writes traces/minion-giant.json, traces/3d-forms.json, traces/3d-random.json,
-// traces/3d-sequences.json and traces/3d-wings.json anew: the 3D actors' fixed replays.
+// traces/3d-sequences.json, traces/3d-wings.json, traces/3d-shield.json and traces/3d-props.json
+// anew: the 3D actors' fixed replays.
 tasks.register<JavaExec>("writeActorTrace") {
     group = "application"
     description = "Plays the scripted 3D actor battles on the battle core and writes them as replays."

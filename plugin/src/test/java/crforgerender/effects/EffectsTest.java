@@ -5,11 +5,15 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.crforge.presentation.AttackFrame;
+import org.crforge.presentation.DashFrame;
+import org.crforge.presentation.DashMoment;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
 import org.crforge.presentation.StatusFrame;
 import org.crforge.presentation.StrikeFrame;
 import org.crforge.presentation.TickFrame;
@@ -42,7 +46,10 @@ class EffectsTest {
         "Nester":{"CHARACTER":{"columns":{"DeathEffect":"nest"}}},
         "Golem":{"CHARACTER":{"columns":{"DeathEffect":"crumble","DamageEffect":"shatter"}}},
         "Walker":{"CHARACTER":{"columns":{"ContinuousEffect":"aura"}}},
-        "Ball":{"PROJECTILE":{"columns":{"TrailEffect":"smoke"}}}},
+        "Ball":{"PROJECTILE":{"columns":{"TrailEffect":"smoke"}}},
+        "Dasher":{"CHARACTER":{"columns":{"DashStartEffect":"dashStart","LandingEffect":"dashEnd"}}},
+        "Charger":{"CHARACTER":{"columns":{"ChargeEffect":"charge"}}},
+        "Clipless":{"CHARACTER":{"columns":{"ChargeEffect":"charge"}}}},
        "effects":{
         "die":{"parts":[{"sc":"fx","export":"die","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false,"enemy":"dieRed"},
         "dieRed":{"parts":[{"sc":"fx","export":"dieRed","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
@@ -65,7 +72,10 @@ class EffectsTest {
         "crumble":{"parts":[{"emitter":"dust","timeMs":0,"layer":"Above","scale":100},{"emitter":"shards","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "shatter":{"parts":[{"emitter":"dust","timeMs":0,"layer":"Above","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "aura":{"parts":[{"sc":"fx","export":"aura","timeMs":0,"layer":"Ground","scale":100}],"scale":100,"loop":true,"forcedMs":0,"follow":false},
-        "smoke":{"parts":[{"emitter":"still","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false}},
+        "smoke":{"parts":[{"emitter":"still","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "dashStart":{"parts":[{"sc":"fx","export":"dashStart","timeMs":0,"layer":"Ground","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "dashEnd":{"parts":[{"sc":"fx","export":"dashEnd","timeMs":0,"layer":"Ground","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
+        "charge":{"parts":[{"sc":"fx","export":"charge","timeMs":0,"layer":"Ground","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false}},
        "emitters":{
         "puff":{"clips":[["fx","p"]],"ParticleCount":4,"ParticleMinLife":200,"ParticleMaxLife":400,"ParticleMaxAngle":360,"ParticleRandomAngle":true,"ParticleMinSpeed":40,"ParticleMaxSpeed":70,"Inertia":100,"StartScale":100,"EndScale":200,"MinLife":1,"MaxLife":1},
         "ruin":{"clips":[["fx","ruin"]],"ParticleCount":1,"ParticleMinLife":800000,"ParticleMaxLife":800000},
@@ -89,6 +99,11 @@ class EffectsTest {
         @Override
         public int fps(String sc, String export) {
           return 20;
+        }
+
+        @Override
+        public boolean chargeClip(EntityFrame entity) {
+          return !entity.name().equals("Clipless");
         }
       };
 
@@ -660,5 +675,98 @@ class EffectsTest {
       assertThat(particle.step(50)).isFalse();
     }
     assertThat(particle.step(50)).isTrue();
+  }
+  private static TickFrame dashed(int tick, List<DashFrame> dashes, EntityFrame... entities) {
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0, List.of(), List.of(),
+        List.of(), dashes);
+  }
+
+  private static List<Part> parts(Effects effects, String clip) {
+    return effects.parts(0, 0).stream().filter(part -> part.clip().equals(clip)).toList();
+  }
+
+  @Test
+  void a_dash_wind_up_plays_its_start_effect_and_a_landing_its_landing_effect_at_the_unit_without_following_it() {
+    Effects effects = effects();
+    effects.tick(dashed(0, List.of(), entity(4, EntityKind.TROOP, 0, "Dasher", 1000, 1000, EntityState.MOVING)), 0);
+    effects.tick(
+        dashed(
+            1,
+            List.of(new DashFrame(4, DashMoment.WINDUP_STARTED)),
+            entity(4, EntityKind.TROOP, 0, "Dasher", 1000, 1000, EntityState.MOVING)),
+        0);
+    assertThat(clips(effects)).containsExactly("dashStart");
+    assertThat(parts(effects, "dashStart").get(0).x()).isEqualTo(1000f);
+    // The dash's start plays nothing; leaving DASHING is no landing.
+    effects.tick(
+        dashed(
+            2,
+            List.of(new DashFrame(4, DashMoment.STARTED)),
+            entity(4, EntityKind.TROOP, 0, "Dasher", 2000, 1000, EntityState.DASHING)),
+        0);
+    assertThat(clips(effects)).containsExactly("dashStart");
+    // A landing plays while the unit is still DASHING, as a row with a landing hold stays.
+    effects.tick(
+        dashed(
+            3,
+            List.of(new DashFrame(4, DashMoment.LANDED)),
+            entity(4, EntityKind.TROOP, 0, "Dasher", 3000, 1000, EntityState.DASHING)),
+        0);
+    assertThat(parts(effects, "dashEnd")).extracting(Part::x).containsExactly(3000f);
+    effects.tick(dashed(4, List.of(), entity(4, EntityKind.TROOP, 0, "Dasher", 4000, 1000, EntityState.MOVING)), 0);
+    assertThat(parts(effects, "dashEnd")).extracting(Part::x).containsExactly(3000f);
+    assertThat(parts(effects, "dashStart")).extracting(Part::x).containsExactly(1000f);
+  }
+
+  @Test
+  void a_dash_moment_on_the_first_tick_told_or_of_an_entity_never_told_plays_nothing() {
+    Effects effects = effects();
+    EntityFrame dasher = entity(4, EntityKind.TROOP, 0, "Dasher", 1000, 1000, EntityState.MOVING);
+    effects.tick(dashed(7, List.of(new DashFrame(4, DashMoment.WINDUP_STARTED)), dasher), 0);
+    effects.tick(dashed(8, List.of(new DashFrame(9, DashMoment.LANDED)), dasher), 0);
+    assertThat(clips(effects)).isEmpty();
+    // A landing of a unit gone this tick plays where it was last told.
+    effects.tick(dashed(9, List.of(new DashFrame(4, DashMoment.LANDED))), 0);
+    assertThat(parts(effects, "dashEnd")).extracting(Part::x).containsExactly(1000f);
+  }
+
+  private static EntityFrame charging(int id, String name, int x, EntityState state, int progress) {
+    return new EntityFrame(
+        id, EntityKind.TROOP, 0, name, x, 1000, 500, 100, 100, 0, 0, false, false, state, false, false, false, 0, 0,
+        0, 1, 0, 0, 0, List.of(), false, 1, AttackFrame.NONE, progress, progress >= EntityFrame.CHARGE_COMPLETE,
+        ForcedAnimationFrame.NONE);
+  }
+
+  @Test
+  void a_charge_plays_once_as_a_moving_unit_s_charge_completes_at_the_unit_and_again_after_it_stops() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    effects.tick(tick(1, charging(5, "Charger", 1000, EntityState.MOVING, 0)), 0);
+    effects.tick(tick(2, charging(5, "Charger", 1000, EntityState.MOVING, 9999)), 0);
+    assertThat(clips(effects)).isEmpty();
+    effects.tick(tick(3, charging(5, "Charger", 2000, EntityState.MOVING, 10000)), 0);
+    assertThat(parts(effects, "charge")).extracting(Part::x).containsExactly(2000f);
+    // It does not follow the unit, and plays no more while the unit stays in the charge's slot.
+    effects.tick(tick(4, charging(5, "Charger", 3000, EntityState.MOVING, 10000)), 0);
+    assertThat(parts(effects, "charge")).extracting(Part::x).containsExactly(2000f);
+    // Attacking takes another slot; walking on with the charge still complete takes the charge's again.
+    effects.tick(tick(5, charging(5, "Charger", 3000, EntityState.ATTACKING, 10000)), 0);
+    effects.tick(tick(6, charging(5, "Charger", 3000, EntityState.MOVING, 10000)), 0);
+    assertThat(parts(effects, "charge")).extracting(Part::x).containsExactly(2000f, 3000f);
+  }
+
+  @Test
+  void a_charge_plays_nothing_where_the_art_has_no_charge_clip_or_at_the_first_tick_told_but_a_new_unit_s_does() {
+    Effects effects = effects();
+    effects.tick(tick(0, charging(5, "Charger", 1000, EntityState.MOVING, 10000)), 0);
+    effects.tick(tick(1, charging(5, "Charger", 1000, EntityState.MOVING, 10000)), 0);
+    effects.tick(
+        tick(2, charging(5, "Charger", 1000, EntityState.MOVING, 10000), charging(6, "Clipless", 2000, EntityState.MOVING, 10000)),
+        0);
+    assertThat(clips(effects)).isEmpty();
+    // A unit made with its charge complete takes the charge's slot on its graphics' first update.
+    effects.tick(tick(3, charging(7, "Charger", 3000, EntityState.MOVING, 10000)), 0);
+    assertThat(parts(effects, "charge")).extracting(Part::x).containsExactly(3000f);
   }
 }

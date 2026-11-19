@@ -6,10 +6,12 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.util.List;
 import java.util.Map;
+import org.crforge.presentation.AnimationParameterFrame;
 import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
 import org.crforge.presentation.TickFrame;
 import org.junit.jupiter.api.Test;
 
@@ -166,6 +168,125 @@ class Actor3dTest {
   void aStateTheAsmLacksFallsBackToItsDefault() {
     // Slot 5, deploy, remaps to Deploy, which this ASM has not.
     assertThat(Actors3d.state(actor(), giantling(1, 0, EntityState.DEPLOYING, true, 0, 1), -1)).isEqualTo("Idle");
+  }
+
+  /**
+   * The Giantling with a charge's state and two custom states: {@code Custom1} on the 3-frame idle
+   * clip (100 ms at 30 frames a second), {@code Custom2} on the 5-frame walk clip, and no {@code
+   * Custom3}.
+   */
+  private static Actor3d customActor() {
+    return Actor3d.parse(
+        ACTOR
+            .replace(
+                "\"Idle\":{\"clip\"",
+                "\"Charge\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                    + "\"Custom1\":{\"clip\":\"c/idle\",\"loop\":false,\"markers\":{},\"hides\":[]},"
+                    + "\"Custom2\":{\"clip\":\"c/walk\",\"loop\":false,\"markers\":{},\"hides\":[]},"
+                    + "\"Idle\":{\"clip\"")
+            .replace(
+                "\"5\":\"Deploy\"}",
+                "\"5\":\"Deploy\",\"3\":\"Charge\",\"24\":\"Custom1\",\"26\":\"Custom2\",\"28\":\"Custom3\"}"));
+  }
+
+  private static EntityFrame giantling(int id, EntityState state, int chargeProgress, ForcedAnimationFrame forced) {
+    return new EntityFrame(
+        id, EntityKind.TROOP, 0, "Giantling", 3000, 9000, 750, 50, 100, 0, 0, false, false, state, false, false,
+        false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3, AttackFrame.NONE, chargeProgress, chargeProgress >= 10000,
+        forced);
+  }
+
+  private static EntityFrame giantling(int id, EntityState state, ForcedAnimationFrame forced) {
+    return giantling(id, state, EntityFrame.NO_CHARGE, forced);
+  }
+
+  @Test
+  void aMovingUnitWhoseChargeIsCompleteShowsTheChargeAndWithoutOneIdle() {
+    Actor3d actor = customActor();
+    ForcedAnimationFrame none = ForcedAnimationFrame.NONE;
+    assertThat(Actors3d.state(actor, giantling(1, EntityState.MOVING, 9999, none), -1)).isEqualTo("Walk");
+    assertThat(Actors3d.state(actor, giantling(1, EntityState.MOVING, 10000, none), -1)).isEqualTo("Charge");
+    // Only MOVING takes the charge's slot.
+    assertThat(Actors3d.state(actor, giantling(1, EntityState.ATTACKING, 10000, none), -1)).isEqualTo("Attack");
+    // An actor with no charge's state shows the client's slot 1, not the walk.
+    assertThat(Actors3d.state(actor(), giantling(1, EntityState.MOVING, 10000, none), -1)).isEqualTo("Idle");
+  }
+
+  @Test
+  void aForcedCustomStateTakesSlot24For1And26For2And28AboveAndNoneOtherwise() {
+    assertThat(Actors3d.customSlot(ForcedAnimationFrame.NONE)).isZero();
+    assertThat(Actors3d.customSlot(new ForcedAnimationFrame("a", 1, 5, 0, 0))).isEqualTo(24);
+    assertThat(Actors3d.customSlot(new ForcedAnimationFrame("a", 2, 5, 0, 0))).isEqualTo(26);
+    assertThat(Actors3d.customSlot(new ForcedAnimationFrame("a", 3, 5, 0, 0))).isEqualTo(28);
+    // The client's loader gives a row without the column 1; the battle tells it 0.
+    assertThat(Actors3d.customSlot(new ForcedAnimationFrame("a", 0, 5, 0, 0))).isEqualTo(24);
+    assertThat(Actors3d.customSlot(new ForcedAnimationFrame("a", -1, 5, 0, 0))).isZero();
+  }
+
+  @Test
+  void aForcedStatePlaysItsClipOverItsPlaybackDurationAndEndsAsTheClipEnds() {
+    Actor3d actor = customActor();
+    Actor3d.Clip clip = actor.clips.get("c/walk");
+    // No PlaybackDuration: the clip's own 166 ms for its 5 frames.
+    ForcedAnimationFrame own = new ForcedAnimationFrame("a", 2, 10, -1, 0);
+    assertThat(Actors3d.forcedFrame(clip, own, 10)).isZero();
+    assertThat(Actors3d.forcedFrame(clip, own, 11)).isEqualTo(1);
+    assertThat(Actors3d.forcedFrame(clip, own, 13)).isEqualTo(4);
+    assertThat(Actors3d.forcedEnds(clip, own, 13)).isFalse();
+    // 200 ms in, past the clip: its last frame, on the update that ends it.
+    assertThat(Actors3d.forcedFrame(clip, own, 14)).isEqualTo(4);
+    assertThat(Actors3d.forcedEnds(clip, own, 14)).isTrue();
+    // A PlaybackDuration of 500 ms stretches the 5 frames over it.
+    ForcedAnimationFrame slow = new ForcedAnimationFrame("a", 2, 10, 500, 0);
+    assertThat(Actors3d.forcedFrame(clip, slow, 12)).isEqualTo(1);
+    assertThat(Actors3d.forcedEnds(clip, slow, 19)).isFalse();
+    assertThat(Actors3d.forcedEnds(clip, slow, 20)).isTrue();
+  }
+
+  @Test
+  void aForcedDurationHoldsTheStateForItsTicksAndTheClipWraps() {
+    Actor3d.Clip clip = customActor().clips.get("c/walk");
+    ForcedAnimationFrame held = new ForcedAnimationFrame("a", 2, 10, 100, 450);
+    // 5 frames over 100 ms: a frame each 20 ms, so 150 ms in is frame 7, wrapped to 2.
+    assertThat(Actors3d.forcedFrame(clip, held, 13)).isEqualTo(2);
+    // 450 ms is 9 ticks.
+    assertThat(Actors3d.forcedEnds(clip, held, 18)).isFalse();
+    assertThat(Actors3d.forcedEnds(clip, held, 19)).isTrue();
+  }
+
+  @Test
+  void aForcedStateOverridesTheBattlesAndGivesWayOnTheUpdateAfterItEnds() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", customActor()));
+    ForcedAnimationFrame forced = new ForcedAnimationFrame("Giantling_play", 0, 10, -1, 0);
+    // Custom1's clip is 3 frames, 100 ms: two ticks.
+    EntityFrame attacking = giantling(7, EntityState.ATTACKING, forced);
+    actors.tick(tick(10, attacking));
+    assertThat(actors.scene(attacking, 10, 0, 0, 0).state()).isEqualTo("Custom1");
+    actors.tick(tick(11, attacking));
+    assertThat(actors.scene(attacking, 11, 0, 0, 0).frame()).isEqualTo(1);
+    actors.tick(tick(12, attacking));
+    Scene.Actor last = actors.scene(attacking, 12, 0, 0, 0);
+    assertThat(last.state()).isEqualTo("Custom1");
+    assertThat(last.frame()).isEqualTo(2);
+    // The battle still holds the run; the view has ended it.
+    actors.tick(tick(13, attacking));
+    assertThat(actors.scene(attacking, 13, 0, 0, 0).state()).isEqualTo("Attack");
+    // A later run starts it again.
+    EntityFrame again = giantling(7, EntityState.MOVING, new ForcedAnimationFrame("Giantling_play", 1, 14, -1, 0));
+    actors.tick(tick(14, again));
+    assertThat(actors.scene(again, 14, 0, 0, 0).state()).isEqualTo("Custom1");
+    // Its stop ends it at once.
+    EntityFrame stopped = giantling(7, EntityState.MOVING, ForcedAnimationFrame.NONE);
+    actors.tick(tick(15, stopped));
+    assertThat(actors.scene(stopped, 15, 0, 0, 0).state()).isEqualTo("Walk");
+  }
+
+  @Test
+  void aForcedCustomStateTheAsmLacksShowsItsDefault() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", customActor()));
+    EntityFrame forced = giantling(7, EntityState.MOVING, new ForcedAnimationFrame("a", 3, 10, -1, 0));
+    actors.tick(tick(10, forced));
+    assertThat(actors.scene(forced, 10, 0, 0, 0).state()).isEqualTo("Idle");
   }
 
   /** The attack time of a frame that tells none, derived from the ticks in state. */
@@ -631,8 +752,8 @@ class Actor3dTest {
     Actor3d actor = sequenceActor();
     // Attack2's lead is min(1700, 1066) * 7 / 32 = 233 ms, from 1467 within a cycle: its frame is
     // still 0 at a timer of 900 + 12 * 50 = 1500 and 2 at 1550, 12 ticks into the attack.
-    assertThat(Actors3d.switchesStep(actor, 1, "attack1", derived(actor, 11))).isFalse();
-    assertThat(Actors3d.switchesStep(actor, 1, "attack1", derived(actor, 12))).isTrue();
+    assertThat(Actors3d.switchesStep(actor, null, 1, "attack1", derived(actor, 11))).isFalse();
+    assertThat(Actors3d.switchesStep(actor, null, 1, "attack1", derived(actor, 12))).isTrue();
     Actors3d actors = new Actors3d(Map.of("Giantling", actor));
     // Step 0 is taken at its wind-up and hits at 1700, 15 ticks in; the battle then steps on to 1,
     // whose clip winds up in the next cycle from a timer of 1700 + 1467, 46 ticks in (3250).
@@ -683,6 +804,362 @@ class Actor3dTest {
       EntityFrame attacking = giantling(7, EntityState.ATTACKING, 1);
       actors.tick(tick(tick, attacking));
       assertThat(actors.scene(attacking, tick, 0, 0, 0).state()).isEqualTo("Attack");
+    }
+  }
+  /** ACTOR's eye hide as one held from frame 13, as an event with no end frame bakes. */
+  private static final String HELD = "{\"part\":\"eye\",\"from\":13,\"to\":32,\"held\":true}";
+
+  private static Actor3d heldActor() {
+    assertThat(ACTOR).contains(CLIP_ATTACK);
+    return Actor3d.parse(ACTOR.replace(CLIP_ATTACK, CLIP_ATTACK.replace("{\"part\":\"eye\",\"from\":13,\"to\":20}", HELD)));
+  }
+
+  @Test
+  void aHeldHideIsReadAndMustRunToItsClipsEnd() {
+    Actor3d actor = heldActor();
+    assertThat(actor.states.get("Attack").hides()).containsExactly(new Actor3d.Hide("eye", 13, 32, true));
+    assertThat(actor.holds()).isTrue();
+    assertThat(actor().holds()).isFalse();
+    assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace(CLIP_ATTACK, CLIP_ATTACK.replace("\"to\":20}", "\"to\":20,\"held\":true}"))))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("clip's end");
+    // Whether the client keeps a hide from one draw of a Random to the next is not read.
+    String swingHeld =
+        RANDOM_ATTACK.replace(
+            "\"action_frame\":13},\"hides\":[]", "\"action_frame\":13},\"hides\":[" + HELD + "]");
+    assertThat(swingHeld).isNotEqualTo(RANDOM_ATTACK);
+    assertThatThrownBy(() -> Actor3d.parse(ACTOR.replace(CLIP_ATTACK, swingHeld)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("holds a hide");
+  }
+
+  @Test
+  void aHeldHideKeepsItsPartHiddenThroughTheStatesNextEntriesUntilAnotherStateShows() {
+    Actor3d actor = heldActor();
+    Actor3d.Part eye = actor.parts.get(1);
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor));
+    boolean reached = false;
+    boolean heldIntoTheNextHit = false;
+    // Three hits of one attack (1700 ms each from a timer of 900): the clip's frame goes back to 0
+    // at each hit's next wind-up, and the state is entered again, which keeps the hide.
+    for (int tick = 100; tick <= 200; tick++) {
+      EntityFrame attacking = giantling(7, EntityState.ATTACKING, 0, timerFrom100(tick));
+      actors.tick(tick(tick, attacking));
+      Scene.Actor shown = actors.scene(attacking, tick, 0, 0, 0);
+      assertThat(shown.state()).isEqualTo("Attack");
+      reached |= shown.frame() >= 13;
+      assertThat(shown.shows(actor.states.get("Attack"), eye)).as("tick %d", tick).isEqualTo(!reached);
+      heldIntoTheNextHit |= reached && shown.frame() < 13;
+    }
+    assertThat(heldIntoTheNextHit).isTrue();
+    // Another state shows it again, and the next attack shows it until its frame 13 again.
+    EntityFrame walking = giantling(7, EntityState.MOVING, 0);
+    actors.tick(tick(201, walking));
+    assertThat(actors.scene(walking, 201, 0, 0, 0).held()).isEmpty();
+    EntityFrame attacking = giantling(7, EntityState.ATTACKING, 0, 900);
+    actors.tick(tick(202, attacking));
+    Scene.Actor shown = actors.scene(attacking, 202, 0, 0, 0);
+    assertThat(shown.frame()).isLessThan(13);
+    assertThat(shown.held()).isEmpty();
+    assertThat(shown.shows(actor.states.get("Attack"), eye)).isTrue();
+  }
+
+  @Test
+  void aHeldHideIsShownAgainWhenTheSequenceShowsItsOtherStep() {
+    assertThat(ACTOR).contains(CLIP_ATTACK);
+    Actor3d actor =
+        Actor3d.parse(
+            ACTOR.replace(ROW, ROW.replace("}", ",\"attackSequence\":[0,1]}"))
+                .replace(REMAP, REMAP.replace("}", ",\"6\":\"Attack2\"}"))
+                .replace(
+                    CLIP_ATTACK,
+                    CLIP_ATTACK.replace("{\"part\":\"eye\",\"from\":13,\"to\":20}", HELD)
+                        + ",\"Attack2\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":{\"action_frame\":7},\"hides\":["
+                        + HELD
+                        + "]}"));
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor));
+    // As theBattlesStepShowsOnceItsClipWindsUpAndTheStepBeforeGoesOnUntilThen: Attack until 46
+    // ticks in, then Attack2, which the client's player is set to, showing every hide again.
+    for (int tick = 100; tick <= 150; tick++) {
+      EntityFrame attacking = giantling(7, EntityState.ATTACKING, tick - 100 <= 15 ? 0 : 1, timerFrom100(tick));
+      actors.tick(tick(tick, attacking));
+      Scene.Actor shown = actors.scene(attacking, tick, 0, 0, 0);
+      if (tick == 145) {
+        assertThat(shown.state()).isEqualTo("Attack");
+        assertThat(shown.held()).containsExactly("eye");
+      }
+      if (tick == 146) {
+        assertThat(shown.state()).isEqualTo("Attack2");
+        assertThat(shown.frame()).isLessThan(13);
+        assertThat(shown.held()).isEmpty();
+      }
+    }
+  }
+
+  /** Scene.Actor's components, whose default text a scene with no held part must keep. */
+  private record Actor(
+      int id, int side, String name, String state, String clip, int frame, float yaw, float x, float y, int lift, float alpha) {}
+
+  @Test
+  void anActorsTextNamesItsHeldPartsOnlyWhereThereAreAny() {
+    Scene.Actor none = new Scene.Actor(7, 1, "Giantling", "Attack", "c/attack", 12, 33.5f, 1.25f, -2f, 0, 0.5f, List.of());
+    assertThat(none.toString())
+        .isEqualTo(new Actor(7, 1, "Giantling", "Attack", "c/attack", 12, 33.5f, 1.25f, -2f, 0, 0.5f).toString());
+    Scene.Actor held = new Scene.Actor(7, 1, "Giantling", "Attack", "c/attack", 12, 33.5f, 1.25f, -2f, 0, 0.5f, List.of("eye"));
+    assertThat(held.toString()).isEqualTo(none.toString().replace("]", ", held=[eye]]"));
+  }
+
+  /** ACTOR's idle state, as its text block reads once its indentation is stripped. */
+  private static final String CLIP_IDLE = "\"Idle\":{\"clip\":\"c/idle\",\"loop\":false,\"markers\":{},\"hides\":[]}";
+
+  /**
+   * ACTOR as the hero Knight's ASM has it: its idle and attack are {@code Selector}s on {@code
+   * EquipState}, the idle entering a clip state for 0 and another for 1, the attack a Random for 0
+   * and a clip state for 1; the row has a shield when {@code shield} is set.
+   */
+  private static String selectorActor(boolean shield) {
+    assertThat(ACTOR).contains(ROW).contains(CLIP_IDLE).contains(CLIP_ATTACK);
+    return ACTOR.replace(ROW, shield ? ROW.replace("}", ",\"equipShield\":true}") : ROW)
+        .replace(
+            CLIP_IDLE,
+            "\"Idle\":{\"selector\":[{\"value\":0,\"state\":\"IdleBasic\"},{\"value\":1,\"state\":\"Idle_shield\"}],"
+                + "\"loop\":true,\"markers\":{},\"hides\":[]},"
+                + "\"IdleBasic\":{\"clip\":\"c/idle\",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                + "\"Idle_shield\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]}")
+        .replace(
+            CLIP_ATTACK,
+            "\"Attack\":{\"selector\":[{\"value\":0,\"state\":\"AttackBasic\"},{\"value\":1,\"state\":\"Swing\"}],"
+                + "\"loop\":false,\"markers\":{},\"hides\":[]},"
+                + "\"AttackBasic\":{\"random\":[\"Swing\",\"Stab\"],\"loop\":false,\"markers\":{},\"hides\":[]},"
+                + "\"Swing\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":{\"action_frame\":13},\"hides\":[]},"
+                + "\"Stab\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":{\"action_frame\":12},\"hides\":[]}");
+  }
+
+  /** A Giantling standing or attacking, with a shield of {@code shield} hit points left. */
+  private static EntityFrame shielded(EntityState state, int shield) {
+    return new EntityFrame(
+        7, EntityKind.TROOP, 0, "Giantling", 3000, 9000, 750, 50, 100, shield, 200, true, false, state,
+        false, false, false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3);
+  }
+
+  @Test
+  void aSelectorKeepsEachSwitchValueAndTheStateItEnters() {
+    Actor3d actor = Actor3d.parse(selectorActor(true));
+    Actor3d.State idle = actor.states.get("Idle");
+    assertThat(actor.equipShield).isTrue();
+    assertThat(Actor3d.parse(selectorActor(false)).equipShield).isFalse();
+    assertThat(actor().equipShield).isFalse();
+    assertThat(idle.isSelector()).isTrue();
+    assertThat(idle.clip()).isNull();
+    assertThat(idle.selector())
+        .containsExactly(new Actor3d.Switch(0, "IdleBasic"), new Actor3d.Switch(1, "Idle_shield"));
+    assertThat(idle.entered(0)).isEqualTo("IdleBasic");
+    assertThat(idle.entered(1)).isEqualTo("Idle_shield");
+    // No entry for the value: the first.
+    assertThat(idle.entered(2)).isEqualTo("IdleBasic");
+    assertThat(actor.states.get("IdleBasic").entered(1)).isEqualTo("IdleBasic");
+  }
+
+  @Test
+  void aSelectorEnteringAMissingStateOrAnotherSelectorIsRefused() {
+    String json = selectorActor(true);
+    for (String wrong :
+        List.of(
+            json.replace("{\"value\":1,\"state\":\"Idle_shield\"}", "{\"value\":1,\"state\":\"Gone\"}"),
+            json.replace("{\"value\":1,\"state\":\"Idle_shield\"}", "{\"value\":1,\"state\":\"Attack\"}"),
+            json.replace("[\"Swing\",\"Stab\"]", "[\"Swing\",\"Attack\"]"),
+            json.replace("\"selector\":[{\"value\":0,\"state\":\"IdleBasic\"},{\"value\":1,\"state\":\"Idle_shield\"}]", "\"selector\":[]"))) {
+      assertThat(wrong).isNotEqualTo(json);
+      assertThatThrownBy(() -> Actor3d.parse(wrong)).isInstanceOf(IllegalArgumentException.class);
+    }
+  }
+
+  @Test
+  void aRowWithAShieldShowsTheShieldEntryWhileItsShieldIsUp() {
+    Actor3d actor = Actor3d.parse(selectorActor(true));
+    assertThat(Actors3d.equipState(actor, shielded(EntityState.STANDING, 200))).isEqualTo(1);
+    assertThat(Actors3d.equipState(actor, shielded(EntityState.STANDING, 0))).isZero();
+    assertThat(Actors3d.entered(actor, "Idle", shielded(EntityState.STANDING, 1))).isEqualTo("Idle_shield");
+    assertThat(Actors3d.entered(actor, "Idle", shielded(EntityState.STANDING, 0))).isEqualTo("IdleBasic");
+    assertThat(Actors3d.entered(actor, "Attack", shielded(EntityState.ATTACKING, 5))).isEqualTo("Swing");
+    assertThat(Actors3d.entered(actor, "Attack", shielded(EntityState.ATTACKING, 0))).isEqualTo("AttackBasic");
+    // A row with no shield has no second ASM: its EquipState stays 0, whatever the battle tells.
+    Actor3d unshielded = Actor3d.parse(selectorActor(false));
+    assertThat(Actors3d.equipState(unshielded, shielded(EntityState.STANDING, 200))).isZero();
+    assertThat(Actors3d.entered(unshielded, "Idle", shielded(EntityState.STANDING, 200))).isEqualTo("IdleBasic");
+  }
+
+  @Test
+  void theShieldBreakingEntersTheOtherEntryAfresh() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", Actor3d.parse(selectorActor(true))));
+    for (int tick = 10; tick < 20; tick++) {
+      actors.tick(tick(tick, shielded(EntityState.STANDING, 200)));
+    }
+    Scene.Actor before = actors.scene(shielded(EntityState.STANDING, 200), 19, 0, 0, 0);
+    assertThat(before.state()).isEqualTo("Idle_shield");
+    assertThat(before.frame()).isGreaterThan(0);
+    actors.tick(tick(20, shielded(EntityState.STANDING, 0)));
+    Scene.Actor after = actors.scene(shielded(EntityState.STANDING, 0), 20, 0, 0, 0);
+    assertThat(after.state()).isEqualTo("IdleBasic");
+    assertThat(after.frame()).isZero();
+  }
+
+  @Test
+  void anAttackWithoutItsShieldDrawsFromItsRandomAndWithItShowsTheShieldClip() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", Actor3d.parse(selectorActor(true))));
+    java.util.Set<String> bare = new java.util.TreeSet<>();
+    for (int tick = 10; tick < 400; tick++) {
+      EntityFrame attacking = shielded(EntityState.ATTACKING, tick < 200 ? 200 : 0);
+      actors.tick(tick(tick, attacking));
+      String state = actors.scene(attacking, tick, 0, 0, 0).state();
+      if (tick < 200) {
+        assertThat(state).isEqualTo("Swing");
+      } else {
+        bare.add(state);
+      }
+    }
+    assertThat(bare).containsExactly("Stab", "Swing");
+  }
+
+  /** The PropState parameter as the bake writes it on a Selector on PropState. */
+  private static final String PROP = "\"parameter\":{\"name\":\"PropState\",\"default\":%d}";
+
+  /**
+   * ACTOR as the hero Barbarian Barrel's and the evolved Angry Barbarians' ASMs have it: its idle is
+   * a looping {@code Selector} on {@code PropState} whose entries do not loop, 1 listed first, and
+   * its attack a {@code Selector} on {@code PropState} that is step 0 of an attack sequence, beside
+   * {@code Attack2}.
+   */
+  private static String propActor(int defaultValue, String attackProp) {
+    assertThat(ACTOR).contains(ROW).contains(REMAP).contains(CLIP_IDLE).contains(CLIP_ATTACK);
+    String prop = PROP.formatted(defaultValue);
+    return ACTOR.replace(ROW, ROW.replace("}", ",\"attackSequence\":[0,1]}"))
+        .replace(REMAP, REMAP.replace("}", ",\"6\":\"Attack2\"}"))
+        .replace(
+            CLIP_IDLE,
+            "\"Idle\":{\"selector\":[{\"value\":1,\"state\":\"Idle_Prop\"},{\"value\":0,\"state\":\"Idle_Origin\"}],"
+                + prop
+                + ",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                + "\"Idle_Origin\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":{},\"hides\":[]},"
+                + "\"Idle_Prop\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":{},\"hides\":[]}")
+        .replace(
+            CLIP_ATTACK,
+            "\"Attack\":{\"selector\":[{\"value\":0,\"state\":\"Attack_Origin\"},{\"value\":1,\"state\":\"Attack_Prop\"}],"
+                + prop
+                + ",\"loop\":true,\"markers\":{},\"hides\":[]},"
+                + "\"Attack_Origin\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":{\"action_frame\":13},\"hides\":[]},"
+                + "\"Attack_Prop\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":"
+                + attackProp
+                + ",\"hides\":[]},"
+                + "\"Attack2\":{\"clip\":\"c/attack\",\"loop\":false,\"markers\":{\"action_frame\":7},\"hides\":[]}");
+  }
+
+  private static Actor3d propActor() {
+    return Actor3d.parse(propActor(0, "{\"action_frame\":10}"));
+  }
+
+  /** A Giantling in a state, with the animation parameters the battle told. */
+  private static EntityFrame propped(EntityState state, AnimationParameterFrame... told) {
+    return propped(state, AttackFrame.NONE, told);
+  }
+
+  private static EntityFrame propped(EntityState state, AttackFrame attack, AnimationParameterFrame... told) {
+    return new EntityFrame(
+        7, EntityKind.TROOP, 0, "Giantling", 3000, 9000, 750, 50, 100, 0, 0, true, false, state, false, false,
+        false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3, attack, EntityFrame.NO_CHARGE, false,
+        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(told));
+  }
+
+  private static AnimationParameterFrame prop(int value) {
+    return new AnimationParameterFrame("PropState", value);
+  }
+
+  @Test
+  void aSelectorOnPropStateKeepsItsParameterAndOneWithoutIsOnEquipState() {
+    Actor3d actor = propActor();
+    assertThat(actor.states.get("Idle").parameter()).isEqualTo(new Actor3d.Parameter("PropState", 0));
+    assertThat(Actor3d.parse(selectorActor(true)).states.get("Idle").parameter())
+        .isEqualTo(Actor3d.Parameter.EQUIP_STATE);
+    assertThat(actor.states.get("Idle_Origin").parameter()).isNull();
+    // MountState, which the client's mount code sets, is not drawn.
+    String mount = propActor(0, "{\"action_frame\":10}").replace("\"PropState\"", "\"MountState\"");
+    assertThatThrownBy(() -> Actor3d.parse(mount)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void aSelectorOnPropStateEntersTheEntryForTheValueTheBattleSetElseTheDefault() {
+    Actor3d actor = propActor();
+    // Not set yet: the remapping's DefaultValue, 0, whose entry is listed second.
+    assertThat(Actors3d.parameterValue(actor, actor.states.get("Idle").parameter(), propped(EntityState.STANDING)))
+        .isZero();
+    assertThat(Actors3d.entered(actor, "Idle", propped(EntityState.STANDING))).isEqualTo("Idle_Origin");
+    assertThat(Actors3d.entered(actor, "Idle", propped(EntityState.STANDING, prop(1)))).isEqualTo("Idle_Prop");
+    assertThat(Actors3d.entered(actor, "Idle", propped(EntityState.STANDING, prop(0)))).isEqualTo("Idle_Origin");
+    // No entry for the value: the first.
+    assertThat(Actors3d.entered(actor, "Idle", propped(EntityState.STANDING, prop(3)))).isEqualTo("Idle_Prop");
+    // Another parameter's value is not PropState's.
+    assertThat(
+            Actors3d.entered(
+                actor, "Idle", propped(EntityState.STANDING, new AnimationParameterFrame("Other", 1))))
+        .isEqualTo("Idle_Origin");
+    Actor3d defaulted = Actor3d.parse(propActor(1, "{\"action_frame\":10}"));
+    assertThat(Actors3d.entered(defaulted, "Idle", propped(EntityState.STANDING))).isEqualTo("Idle_Prop");
+    // The shield does not move PropState.
+    assertThat(Actors3d.entered(actor, "Idle", shielded(EntityState.STANDING, 200))).isEqualTo("Idle_Origin");
+  }
+
+  @Test
+  void aChangeOfPropStateCarriesTheEntrysFrameIntoTheNext() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", propActor()));
+    for (int tick = 10; tick < 20; tick++) {
+      actors.tick(tick(tick, propped(EntityState.STANDING, prop(1))));
+    }
+    // 10 ticks in, 15 frames at 30 fps; the Selector's update sets the new entry's clip there.
+    actors.tick(tick(20, propped(EntityState.STANDING, prop(0))));
+    Scene.Actor changed = actors.scene(propped(EntityState.STANDING, prop(0)), 20, 0, 0, 0);
+    assertThat(changed.state()).isEqualTo("Idle_Origin");
+    assertThat(changed.frame()).isEqualTo(15);
+    actors.tick(tick(21, propped(EntityState.STANDING, prop(0))));
+    assertThat(actors.scene(propped(EntityState.STANDING, prop(0)), 21, 0, 0, 0).frame()).isEqualTo(16);
+    // Another state, then the Selector again: entered afresh.
+    actors.tick(tick(22, propped(EntityState.MOVING, prop(0))));
+    actors.tick(tick(23, propped(EntityState.STANDING, prop(1))));
+    Scene.Actor again = actors.scene(propped(EntityState.STANDING, prop(1)), 23, 0, 0, 0);
+    assertThat(again.state()).isEqualTo("Idle_Prop");
+    assertThat(again.frame()).isZero();
+  }
+
+  @Test
+  void anEntryThatDoesNotLoopLoopsUnderASelectorWithLoop() {
+    Actor3d actor = propActor();
+    Actor3d.State origin = actor.states.get("Idle_Origin");
+    assertThat(Actors3d.loops(actor, "Idle", origin)).isTrue();
+    assertThat(Actors3d.loops(actor, null, origin)).isFalse();
+    // Not an entry of that Selector.
+    assertThat(Actors3d.loops(actor, "Attack", origin)).isFalse();
+    // 25 ticks are 37 frames: past the 32 frame clip's end it is entered again, as a loop wraps.
+    assertThat(Actors3d.frame(actor, origin, new Actors3d.Entered("Idle", 0), "idle1", 25, derived(actor, 25)))
+        .isEqualTo(37 % 31);
+    assertThat(Actors3d.frame(actor, origin, "idle1", 25, derived(actor, 25))).isEqualTo(31);
+  }
+
+  @Test
+  void anAttackSequenceStepThatIsASelectorIsTimedByTheEntryItsValueEnters() {
+    Actor3d actor = propActor();
+    assertThat(actor.attackSequence).containsExactly(0, 1);
+    EntityFrame prop = propped(EntityState.ATTACKING, prop(1));
+    EntityFrame origin = propped(EntityState.ATTACKING, prop(0));
+    assertThat(Actors3d.shownState(actor, prop, "Attack", "attack1", 0)).isEqualTo("Attack_Prop");
+    assertThat(Actors3d.shownState(actor, origin, "Attack", "attack1", 0)).isEqualTo("Attack_Origin");
+    assertThat(Actors3d.shownState(actor, origin, "Attack", "attack1", 1)).isEqualTo("Attack2");
+    // Attack_Prop releases at 10, Attack_Origin at 13: Attack_Prop's wind-up starts later in the
+    // cycle, min(1700, 1066) * 10 / 32 = 333 ms before the hit, against 433 for Attack_Origin: at
+    // 1320 Attack_Origin shows frame 1 and Attack_Prop still 0.
+    AttackTime at = new AttackTime(1320, 1700);
+    assertThat(Actors3d.switchesStep(actor, origin, 0, "attack1", at)).isTrue();
+    assertThat(Actors3d.switchesStep(actor, prop, 0, "attack1", at)).isFalse();
+    for (String untimed : List.of("{}", "{\"action_frame2\":4}")) {
+      assertThatThrownBy(() -> Actor3d.parse(propActor(0, untimed))).isInstanceOf(IllegalArgumentException.class);
     }
   }
 }

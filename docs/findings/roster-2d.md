@@ -57,10 +57,10 @@ Adding to [the first slice's list](first-slice-render.md#what-the-api-needs-next
 | Need | Why | Today's workaround |
 |---|---|---|
 | Nothing more for a projectile's height: the fork exposes it (`EntityFrame.height`), and the renderer now reads it ([`projectile-pose.md`](projectile-pose.md)) | An arc rises off the ground: Fireball, Rocket, Goblin Barrel | None needed |
-| The attack sequence index and period | 14 rows have a second attack clip | `attack1` always, then. The index is since exposed (`EntityFrame.attack()`), and 12 of the 14 rows now pick their clip by the client's rule ([`attack-clips.md`](attack-clips.md), `attack-sequences`, #105) |
+| The attack sequence index and period | 14 rows have a second attack clip | `attack1` always, then. The index is since exposed (`EntityFrame.attack()`), and 13 of the 14 rows now show their clip by the client's rule, 12 of them picking a second clip and the evolved Baby Dragon keeping `attack1` (the Mighty Miner is the gap; [`attack-clips.md`](attack-clips.md), `attack-sequences`, #105) |
 | Effect moments: death, hit, projectile | Effects can't be fired without them (W-16 G2, W-05 G6) | Not played |
 | A character's height in a jump | `JUMPING` shows no rise | None |
-| A running speed value, or a charge flag | W-05 selects `charge1` by speed | `charge1` is never selected |
+| A running speed value, or a charge flag | W-05 selects `charge1` by speed | Told since fork PR #14 (`EntityFrame.chargeProgress`): a `MOVING` unit at 10000 or more shows `charge1` ([`state-clips.md`](state-clips.md), "The charge") |
 
 ## Limits
 

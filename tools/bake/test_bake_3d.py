@@ -29,6 +29,7 @@ from bake_3d import (
     normalized,
     prefab_parts,
     read_clip,
+    check_rates,
     read_glb,
     read_model,
     read_rmat,
@@ -278,6 +279,21 @@ class Clip(unittest.TestCase):
         trs = clip["nodes"][0]["trs"]
         self.assertEqual(trs[10:20], [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0])
 
+    def test_a_clip_keyed_at_24_fps_is_baked_at_its_rate(self):
+        # The hero Barbarian Barrel's roll is keyed on k / 24 s.
+        gltf, binary = tiny_model(times=[(0.0,), (1 / 24,)])
+        model, _, index = read_model(gltf, binary)
+        clip = read_clip(gltf, binary, index, model["nodes"], [n["name"] for n in gltf["nodes"]])
+        self.assertEqual((clip["fps"], clip["frames"]), (24, 2))
+
+    def test_events_on_a_clip_not_at_30_fps_are_refused(self):
+        clips = {"c/roll": {"fps": 24, "frames": 10}, "c/idle": {"fps": 30, "frames": 10}}
+        bare = {"clip": "c/roll", "markers": {}, "hides": []}
+        check_rates({"Custom1": bare, "Idle": dict(bare, clip="c/idle", markers={"action_frame": 3})}, clips)
+        for state in (dict(bare, markers={"action_frame": 3}), dict(bare, hides=[{"part": "p", "from": 0, "to": 5}])):
+            with self.assertRaises(Refused):
+                check_rates({"Custom1": state}, clips)
+
     def test_a_keyframe_between_frames_is_refused(self):
         gltf, binary = tiny_model(times=[(0.0,), (0.05,)])
         model, _, index = read_model(gltf, binary)
@@ -293,7 +309,21 @@ class Clip(unittest.TestCase):
 
     def test_the_face_is_up_times_the_right_from_the_rest_poses_left_and_right_joints(self):
         model, _, _ = read_model(*tiny_model())
-        self.assertEqual(face_direction(model), ([0.0, -1.0], 1))
+        self.assertEqual(face_direction(model), ([0.0, -1.0], 1, "rest-pose L_ and R_ joints"))
+
+    def test_a_rig_that_names_its_sides_by_suffix_gives_the_same_face(self):
+        model, _, _ = read_model(*tiny_model())
+        for node in model["nodes"]:
+            if node["name"][:2] in ("L_", "R_"):
+                node["name"] = node["name"][2:] + "_" + node["name"][0]
+        self.assertEqual(face_direction(model), ([0.0, -1.0], 1, "rest-pose _L and _R joints"))
+
+    def test_suffix_pairs_that_disagree_with_prefix_pairs_are_refused(self):
+        model, _, _ = read_model(*tiny_model())
+        model["nodes"].append({"name": "ear_L", "parent": -1, "t": [0, 0.2, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1]})
+        model["nodes"].append({"name": "ear_R", "parent": -1, "t": [0, -0.2, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1]})
+        with self.assertRaises(Refused):
+            face_direction(model)
 
     def test_a_rig_with_no_left_and_right_joints_is_refused(self):
         model, _, _ = read_model(*tiny_model())
@@ -609,17 +639,38 @@ class Scenes(unittest.TestCase):
         states = asm_states(asm, REMAPPING)
         self.assertEqual(states["Attack"]["hides"], [{"part": "Weapon2_LOD1", "from": 0, "to": None}])
 
-    def test_a_hide_mesh_event_with_no_end_frame_later_in_the_clip_is_refused(self):
+    def test_a_hide_mesh_event_with_no_end_frame_later_in_the_clip_is_held(self):
         # EliteArcherHero's Attack: from frame 17, no EndFrame. The client keeps the arrow hidden
-        # into the state's next entry, which a hide by the clip's frames cannot say.
+        # until the actor changes state, into the state's next entries, which the plugin carries.
+        event = {"Event": "HideMesh", "GeometryNames": ["WeaponArrow1_LOD1"], "HideMesh": True, "Frame": 17}
+        states = asm_states(self.hiding(event), REMAPPING)
+        self.assertEqual(states["Attack"]["hides"], [{"part": "WeaponArrow1_LOD1", "from": 17, "to": None, "held": True}])
+        check_hides(states, {"mesh": {"parts": [{"name": "WeaponArrow1_LOD1"}]}}, {"i": {"frames": 60}, "a": {"frames": 30}})
+        self.assertEqual(states["Attack"]["hides"], [{"part": "WeaponArrow1_LOD1", "from": 17, "to": 30, "held": True}])
+        # A held hide from past its clip's end would never fire.
+        states = asm_states(self.hiding(event), REMAPPING)
+        with self.assertRaises(Refused):
+            check_hides(states, {"mesh": {"parts": [{"name": "WeaponArrow1_LOD1"}]}}, {"i": {"frames": 60}, "a": {"frames": 17}})
+
+    def test_a_random_drawing_a_state_with_a_held_hide_is_refused(self):
+        # Whether the client keeps a hide from one draw of a Random to the next is not read.
+        held = {"Event": "HideMesh", "GeometryNames": ["WeaponArrow1_LOD1"], "HideMesh": True, "Frame": 17}
+        asm = {"DefaultState": "Idle", "States": [
+            {"Type": "AnimClip", "Name": "Idle", "Animation": "i"},
+            {"Type": "Random", "Name": "Attack", "SubStates": ["Shot"]},
+            {"Type": "AnimClip", "Name": "Shot", "Animation": "a", "Events": [held]}]}
+        with self.assertRaises(Refused):
+            asm_states(asm, REMAPPING)
+
+    def test_a_hide_mesh_event_with_no_end_frame_in_a_clip_with_another_start_frame_is_refused(self):
         for event, start_frame in (
-            ({"Event": "HideMesh", "GeometryNames": ["WeaponArrow1_LOD1"], "HideMesh": True, "Frame": 17}, None),
             # The Dark Prince's Skill_NoShield: no Frame in a clip that starts at frame 10.
             ({"Event": "HideMesh", "GeometryNames": ["Weapon2_LOD1"], "HideMesh": True}, 10),
+            # No held hide in a clip with a StartFrame is in the data; the plugin does not start there.
+            ({"Event": "HideMesh", "GeometryNames": ["Weapon2_LOD1"], "HideMesh": True, "Frame": 20}, 10),
         ):
             asm = self.hiding(event)
-            if start_frame is not None:
-                asm["States"][1]["StartFrame"] = start_frame
+            asm["States"][1]["StartFrame"] = start_frame
             with self.assertRaises(Refused):
                 asm_states(asm, REMAPPING)
 
@@ -651,11 +702,76 @@ class Scenes(unittest.TestCase):
             with self.assertRaises(Refused):
                 check_hides(states, {"mesh": {"parts": wrong_parts}}, wrong_clips)
 
-    def test_a_reachable_selector_or_sequence_is_refused(self):
-        for kind in ("Selector", "Sequence"):
-            asm = {"DefaultState": "Idle", "States": [{"Type": "AnimClip", "Name": "Idle", "Animation": "i"}, {"Type": kind, "Name": "Attack", "SubStates": ["Idle"]}]}
+    def test_a_reachable_sequence_is_refused(self):
+        asm = {"DefaultState": "Idle", "States": [{"Type": "AnimClip", "Name": "Idle", "Animation": "i"}, {"Type": "Sequence", "Name": "Attack", "SubStates": ["Idle"]}]}
+        with self.assertRaises(Refused):
+            asm_states(asm, REMAPPING)
+
+    # The hero Knight's ASM, cut down: each Selector on EquipState (parameter 0, left out as the data
+    # leaves out a default) enters a clip or a Random over clips.
+    KNIGHT = {
+        "DefaultState": "Idle",
+        "States": [
+            {"Type": "AnimClip", "Name": "IdleBasic", "Loop": True, "Animation": "idle_noshield"},
+            {"Type": "AnimClip", "Name": "Idle_shield", "Loop": True, "Animation": "idle"},
+            {"Type": "AnimClip", "Name": "Attack1", "Animation": "a1_noshield"},
+            {"Type": "AnimClip", "Name": "Attack2", "Animation": "a2_noshield"},
+            {"Type": "AnimClip", "Name": "Attack1_shield", "Animation": "a1"},
+            {"Type": "Random", "Name": "AttackBasic", "SubStates": ["Attack1", "Attack2"]},
+            {"Type": "Selector", "Name": "Attack", "SubStates": ["AttackBasic", "Attack1_shield"], "SwitchValues": [0, 1]},
+            {"Type": "Selector", "Name": "Idle", "Loop": True, "SubStates": ["IdleBasic", "Idle_shield"], "SwitchValues": [0, 1]},
+        ],
+    }
+    PARAMS = dict(REMAPPING, AnimationParams=[{"Name": "EquipState"}, {"Name": "MountState"}, {"Name": "PropState"}])
+
+    def test_a_selector_on_equip_state_keeps_each_switch_value_and_bakes_what_it_enters(self):
+        states = asm_states(self.KNIGHT, self.PARAMS)
+        self.assertEqual(states["Attack"]["selector"], [{"value": 0, "state": "AttackBasic"}, {"value": 1, "state": "Attack1_shield"}])
+        self.assertEqual(states["Idle"]["selector"], [{"value": 0, "state": "IdleBasic"}, {"value": 1, "state": "Idle_shield"}])
+        self.assertNotIn("clip", states["Attack"])
+        self.assertEqual(states["AttackBasic"]["random"], ["Attack1", "Attack2"])
+        self.assertEqual(states["Attack1"]["clip"], "a1_noshield")
+        self.assertEqual(states["Idle_shield"]["clip"], "idle")
+        self.assertTrue(states["IdleBasic"]["loop"])
+
+    def test_a_selector_on_prop_state_carries_its_parameter_and_default(self):
+        asm = json.loads(json.dumps(self.KNIGHT))
+        asm["States"][-1].update(Parameter=2, SubStates=["Idle_shield", "IdleBasic"], SwitchValues=[1, 0])
+        states = asm_states(asm, self.PARAMS)
+        self.assertEqual(states["Idle"]["parameter"], {"name": "PropState", "default": 0})
+        self.assertEqual(states["Idle"]["selector"], [{"value": 1, "state": "Idle_shield"}, {"value": 0, "state": "IdleBasic"}])
+        # A Selector on EquipState carries none, so the hero Knight's bytes stay.
+        self.assertNotIn("parameter", states["Attack"])
+        defaulted = dict(self.PARAMS, AnimationParams=[{"Name": "EquipState"}, {"Name": "MountState"}, {"Name": "PropState", "DefaultValue": 3}])
+        self.assertEqual(asm_states(asm, defaulted)["Idle"]["parameter"], {"name": "PropState", "default": 3})
+        for wrong in ("1", True, None):
+            params = dict(self.PARAMS, AnimationParams=[{"Name": "EquipState"}, {"Name": "MountState"}, {"Name": "PropState", "DefaultValue": wrong}])
             with self.assertRaises(Refused):
-                asm_states(asm, REMAPPING)
+                asm_states(asm, params)
+
+    def test_a_selector_on_another_parameter_or_with_unmatched_values_is_refused(self):
+        for change in (
+            {"Parameter": True},
+            {"Parameter": 1},
+            {"Parameter": 3},
+            {"SwitchValues": [0]},
+            {"SwitchValues": [0, True]},
+            {"SwitchValues": None},
+        ):
+            asm = json.loads(json.dumps(self.KNIGHT))
+            asm["States"][-1].update(change)
+            with self.assertRaises(Refused):
+                asm_states(asm, self.PARAMS)
+        with self.assertRaises(Refused):
+            asm_states(self.KNIGHT, REMAPPING)
+
+    def test_a_selector_over_a_selector_or_sequence_is_refused(self):
+        for kind in ("Selector", "Sequence"):
+            asm = json.loads(json.dumps(self.KNIGHT))
+            asm["States"].append({"Type": kind, "Name": "Inner", "SubStates": ["IdleBasic"], "SwitchValues": [0]})
+            asm["States"][-2]["SubStates"] = ["IdleBasic", "Inner"]
+            with self.assertRaises(Refused):
+                asm_states(asm, self.PARAMS)
 
     def test_a_random_state_keeps_its_sub_states_in_order_with_repeats_and_bakes_each(self):
         asm = {
@@ -737,6 +853,11 @@ class ActorRow(unittest.TestCase):
         self.assertNotIn("ingamePathfindVisible", actor_row({}, "p", {}, {}))
         self.assertNotIn("ingamePathfindVisible", actor_row({"IngamePathfindVisible": False}, "p", {}, {}))
 
+    def test_a_row_with_a_shield_is_marked_for_the_equip_state_asm(self):
+        self.assertIs(actor_row({"ShieldHitpoints": 200}, "p", {}, {})["equipShield"], True)
+        self.assertNotIn("equipShield", actor_row({"ShieldHitpoints": 0}, "p", {}, {}))
+        self.assertNotIn("equipShield", actor_row({}, "p", {}, {}))
+
     def test_the_timing_columns_are_carried(self):
         row = {"FlyingHeight": 2000, "HitSpeed": 1200, "LoadTime": 700, "DeployTime": 1000}
         self.assertEqual(
@@ -772,6 +893,18 @@ class AttackSequences(unittest.TestCase):
         random = dict(self.states("Attack", "Attack2"), Attack3={"random": ["Attack"], "markers": {}})
         untimed = dict(self.states("Attack", "Attack2"), **self.states("Attack3", frame=0))
         for states in (missing, random, untimed):
+            with self.assertRaises(Refused):
+                attack_sequence(row, states, self.REMAP)
+
+    def test_a_step_that_is_a_selector_is_drawn_when_each_entry_is_a_timed_clip(self):
+        # The evolved Angry Barbarians': Attack is a Selector on PropState over two timed clips.
+        row = {"AttackSequence": [0, 1]}
+        timed = self.states("Attack_Origin", "Attack_Prop", "Attack2")
+        selector = {"selector": [{"value": 0, "state": "Attack_Origin"}, {"value": 1, "state": "Attack_Prop"}], "markers": {}}
+        self.assertEqual(attack_sequence(row, dict(timed, Attack=selector), self.REMAP), [0, 1])
+        untimed = dict(timed, Attack=selector, **self.states("Attack_Prop", frame=0))
+        entering_random = dict(timed, Attack=selector, Attack_Prop={"random": ["Attack2"], "markers": {}})
+        for states in (untimed, entering_random):
             with self.assertRaises(Refused):
                 attack_sequence(row, states, self.REMAP)
 

@@ -227,6 +227,50 @@ class AttackClipsTest {
   }
 
   @Test
+  @DisplayName("on the committed roster, each row with attack2 takes its rule; the evolved Baby Dragon's is attack1")
+  void committedRosterRules() throws java.io.IOException {
+    // The committed bake, read from the project (the unit tests' classpath does not carry it); a
+    // clone that skipped the LFS download holds only its pointer.
+    java.nio.file.Path committed =
+        java.nio.file.Path.of("baked/roster" + ArtLibrary.Baked.ROOT + "roster.json");
+    org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.isRegularFile(committed));
+    String json = java.nio.file.Files.readString(committed);
+    org.junit.jupiter.api.Assumptions.assumeTrue(json.startsWith("{"));
+    Roster roster = Roster.parse(json);
+    Map<String, AttackClips.Rule> expected = new HashMap<>();
+    for (String row :
+        List.of(
+            "Archer_EV1",
+            "Berserker",
+            "MegaKnight_EV1",
+            "Monk",
+            "Musketeer_EV1",
+            "ThreeMusketeer_Rework_Character_1",
+            "ThreeMusketeer_Rework_Character_2",
+            "ThreeMusketeer_Rework_Character_3",
+            "MightyMiner")) {
+      expected.put(row, AttackClips.Rule.SEQUENCE);
+    }
+    for (String row : List.of("GoblinBrawler", "GoblinCage_EV1_GoblinBrawler", "GoblinMachine")) {
+      expected.put(row, AttackClips.Rule.CYCLE);
+    }
+    expected.put("LittlePrince", AttackClips.Rule.SEQUENCE_RESET);
+    // One step and no AttackStateCount: no path of the client's update reaches slot 6, and its
+    // row's actions start no forced animation (docs/findings/attack-clips.md).
+    expected.put("BabyDragon_EV1", AttackClips.Rule.ONE);
+    for (Map.Entry<String, AttackClips.Rule> entry : expected.entrySet()) {
+      Roster.Row row = roster.row(entry.getKey());
+      assertThat(row).as(entry.getKey()).isNotNull();
+      assertThat(row.blueClips().has("attack2")).as(entry.getKey()).isTrue();
+      assertThat(AttackClips.rule(row.attack(), AttackClips.count(row.blueClips())))
+          .as(entry.getKey())
+          .isEqualTo(entry.getValue());
+    }
+    // The Mighty Miner's first step has a VisualHitSpeed, so it is left on attack1.
+    assertThat(roster.row("MightyMiner").attack().visualHitSpeedMs()).isPositive();
+  }
+
+  @Test
   @DisplayName("a sequence whose first step has a VisualHitSpeed is not drawn by it: attack1")
   void visualHitSpeedIsNotDrawn() {
     Scene.Units units = units();

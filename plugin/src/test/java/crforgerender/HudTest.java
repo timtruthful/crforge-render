@@ -327,7 +327,7 @@ class HudTest {
                 + font("hud_font_magic.png", 30.5f)
                 + ",\"SC CCBackBeat\":"
                 + font("hud_font_backbeat.png", 22.5f)
-                + "},\"replayFraming\":{\"height\":1200,\"offset\":250}}");
+                + "},\"holdsOverlay\":[],\"dragObjectAlpha\":50,\"replayFraming\":{\"height\":1200,\"offset\":250}}");
     assertThat(data.font("Supercell-Magic").atlas().file()).isEqualTo("hud_font_magic.png");
     assertThat(data.font("Supercell-Magic").glyph('3').advance()).isEqualTo(30.5f);
     assertThat(data.font("SC CCBackBeat").atlas().file()).isEqualTo("hud_font_backbeat.png");
@@ -362,6 +362,24 @@ class HudTest {
   }
 
   @Test
+  void anEvolvedPlayOfACardWhoseListIsInTheTomlReadsItsEvolvedRow() {
+    // #146: Knight's, Giant's and Mirror's EvolvedSpells come from the TOML overrides alone, and
+    // Giant_EV1's and Mirror_EV1's CSV rows are placeholders naming Knight.
+    assumeTrue(CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "hud.json") != null);
+    HudData hud = ArtLibrary.Baked.hud();
+    assertThat(hud.deployTimer("Knight", true)).isEqualTo(hud.deployTimer("Knight_EV1", false));
+    // Giant_EV1 summons from its list alone: the own side reads it, the other side SummonCharacter, blank.
+    HudData.DeployTimer giant = hud.deployTimer("Giant", true);
+    assertThat(giant.player()).isEqualTo("Giant_EV1");
+    assertThat(giant.enemy()).isNull();
+    assertThat(hud.deployTimer("Giant", false).player()).isEqualTo("Giant");
+    // Mirror_EV1 summons nothing.
+    assertThat(hud.deployTimer("Mirror", true)).isNull();
+    // A card whose TOML list names only its hero row has no evolved row: it reads its own.
+    assertThat(hud.deployTimer("Goblins", true)).isEqualTo(hud.deployTimer("Goblins", false));
+  }
+
+  @Test
   void aTowersBarTakesItsSidesOffsetAndTheReplayFramingIsRead() {
     // KingTower and PrincessTower on 16.635.3; client_globals' REPLAY_BACKGROUND_Y_SIZE and _OFFSET.
     HudData data =
@@ -370,7 +388,7 @@ class HudTest {
                 + "\"KingTower\":{\"bar\":\"Summoner\",\"offsetY\":0,\"offsetYBlue\":170,\"offsetYRed\":-30},"
                 + "\"PrincessTower\":{\"bar\":\"Tower\",\"offsetY\":0,\"offsetYBlue\":62,\"offsetYRed\":-12},"
                 + "\"Tesla\":{\"bar\":\"\",\"offsetY\":-15,\"offsetYBlue\":0,\"offsetYRed\":0}},"
-                + "\"cards\":{},\"labels\":{},\"fonts\":{},\"replayFraming\":{\"height\":1200,\"offset\":250}}");
+                + "\"cards\":{},\"labels\":{},\"fonts\":{},\"holdsOverlay\":[],\"dragObjectAlpha\":50,\"replayFraming\":{\"height\":1200,\"offset\":250}}");
     assertThat(data.sideOffsetY("KingTower", true)).isEqualTo(170);
     assertThat(data.sideOffsetY("KingTower", false)).isEqualTo(-30);
     assertThat(data.sideOffsetY("PrincessTower", true)).isEqualTo(62);
@@ -392,20 +410,42 @@ class HudTest {
                 + "\"RoyalRecruits\":{\"sc\":\"hud_ui_spells\",\"export\":\"recruits\","
                 + "\"deploy\":{\"summons\":true,\"fullLane\":true}},"
                 + "\"Fireball\":{\"sc\":\"hud_ui_spells\",\"export\":\"fireball\"}},"
-                + "\"labels\":{},\"fonts\":{},\"replayFraming\":{\"height\":1200,\"offset\":250}}");
-    assertThat(data.deploy("RoyalRecruits"))
+                + "\"labels\":{},\"fonts\":{},\"holdsOverlay\":[],\"dragObjectAlpha\":50,\"replayFraming\":{\"height\":1200,\"offset\":250}}");
+    assertThat(data.deploy("RoyalRecruits", false))
         .isEqualTo(new HudData.CardDeploy(true, false, false, false, false, false, true));
-    assertThat(data.deploy("Fireball")).isEqualTo(HudData.CardDeploy.NONE);
-    assertThat(data.deploy("NoSuchCard")).isEqualTo(HudData.CardDeploy.NONE);
+    assertThat(data.deploy("Fireball", false)).isEqualTo(HudData.CardDeploy.NONE);
+    assertThat(data.deploy("NoSuchCard", false)).isEqualTo(HudData.CardDeploy.NONE);
     // Shown for a troop, kept by Rage, cleared by Fireball, kept cleared by Rage, cleared with none.
-    boolean shown = CrForgeRenderPlugin.overlayShown(false, data.deploy("Knight"));
+    boolean shown = OverlayFlag.shown(false, data.deploy("Knight", false));
     assertThat(shown).isTrue();
-    shown = CrForgeRenderPlugin.overlayShown(shown, data.deploy("Rage"));
+    shown = OverlayFlag.shown(shown, data.deploy("Rage", false));
     assertThat(shown).isTrue();
-    shown = CrForgeRenderPlugin.overlayShown(shown, data.deploy("Fireball"));
+    shown = OverlayFlag.shown(shown, data.deploy("Fireball", false));
     assertThat(shown).isFalse();
-    assertThat(CrForgeRenderPlugin.overlayShown(shown, data.deploy("Rage"))).isFalse();
-    assertThat(CrForgeRenderPlugin.overlayShown(true, null)).isFalse();
+    assertThat(OverlayFlag.shown(shown, data.deploy("Rage", false))).isFalse();
+    assertThat(OverlayFlag.shown(true, null)).isFalse();
+  }
+
+  @Test
+  void anEvolvedPlayReadsItsEvolvedRowAndTheHoldsAndTheDragAlphaAreRead() {
+    HudData data =
+        HudData.parse(
+            "{\"bars\":{},\"units\":{},\"cards\":{"
+                + "\"Giant\":{\"sc\":\"hud_ui_spells\",\"export\":\"giant\",\"evolved\":\"Giant_EV1\","
+                + "\"deploy\":{\"summons\":true,\"ownTroops\":true}},"
+                + "\"Giant_EV1\":{\"sc\":\"hud_ui_spells\",\"export\":\"giant_ev\",\"deploy\":{\"summons\":true}},"
+                + "\"Knight\":{\"sc\":\"hud_ui_spells\",\"export\":\"knight\",\"deploy\":{\"summons\":true}}},"
+                + "\"labels\":{},\"fonts\":{},\"holdsOverlay\":[\"KingTower\",\"PrincessTower\"],"
+                + "\"dragObjectAlpha\":50,\"replayFraming\":{\"height\":1200,\"offset\":250}}");
+    assertThat(data.deploy("Giant", false))
+        .isEqualTo(new HudData.CardDeploy(true, false, false, false, false, true, false));
+    assertThat(data.deploy("Giant", true))
+        .isEqualTo(new HudData.CardDeploy(true, false, false, false, false, false, false));
+    // A card without an evolved row reads its own, evolved or not.
+    assertThat(data.deploy("Knight", true)).isEqualTo(data.deploy("Knight", false));
+    assertThat(data.holdsOverlay("PrincessTower")).isTrue();
+    assertThat(data.holdsOverlay("Tesla")).isFalse();
+    assertThat(data.dragObjectAlpha()).isEqualTo(0.5f);
   }
 
   @Test
@@ -487,5 +527,80 @@ class HudTest {
     float[] fourThirds = SceneRenderer.perClipUnit(3840, 5120, 1536, 2048);
     assertThat(fourThirds[0]).isCloseTo(7680f / 768f, within(1e-4f));
     assertThat(fourThirds[1]).isCloseTo(10240f / 1024f, within(1e-4f));
+  }
+
+  private static final CardFrame ARCHERS = new CardFrame("Archers", 3, 11, false, true, 0, 0, false);
+
+  private static TickFrame hands(int tick, CardFrame bottomSlot1, CardFrame topSlot0) {
+    SideFrame bottom =
+        new SideFrame(0, 50_000, 5, 0, List.of(KNIGHT, bottomSlot1), KNIGHT, List.<AbilityFrame>of(), 0);
+    SideFrame top = new SideFrame(1, 50_000, 5, 0, List.of(topSlot0, KNIGHT), KNIGHT, List.<AbilityFrame>of(), 0);
+    return new TickFrame(tick, tick * 50, false, -1, List.of(), false, 1, List.of(bottom, top), 0, 100_000, 0, 0, 0);
+  }
+
+  @Test
+  void aCardComingIntoASlotArrivesAndSoundsAndTheFirstFrameIsSettled() {
+    Hud.Tracker tracker = tracker();
+    Hud first = tracker.of(hands(10, KNIGHT, KNIGHT), 0);
+    assertThat(first.panels().get(0).arrival(1, 0)).isEqualTo(-1f);
+    assertThat(tracker.arrivalSounds()).isEmpty();
+    Hud played = tracker.of(hands(11, ARCHERS, KNIGHT), 0);
+    assertThat(tracker.arrivalSounds()).containsExactly(new crforgerender.audio.UiSound(Hud.ARRIVAL_SOUND, 0));
+    assertThat(played.panels().get(0).arrival(1, 0)).isEqualTo(0f);
+    assertThat(played.panels().get(0).arrival(0, 0)).isEqualTo(-1f);
+    assertThat(played.text()).contains(" arrive 1 0");
+    // 0.375 s is 7.5 ticks: under way at 7, over by 8.
+    Hud later = tracker.of(hands(18, ARCHERS, KNIGHT), 0);
+    assertThat(tracker.arrivalSounds()).isEmpty();
+    assertThat(later.panels().get(0).arrival(1, 0)).isCloseTo(0.35f, within(1e-5f));
+    assertThat(later.panels().get(0).arrival(1, 0.5f)).isEqualTo(-1f);
+    assertThat(tracker.of(hands(19, ARCHERS, KNIGHT), 0).text()).doesNotContain("arrive");
+  }
+
+  @Test
+  void anEmptiedSlotArrivesNothingAndAStepBackSettles() {
+    Hud.Tracker tracker = tracker();
+    tracker.of(hands(10, KNIGHT, KNIGHT), 0);
+    // The top panel (side 1) is listed second when side 0 is at the bottom.
+    Hud emptied = tracker.of(hands(11, KNIGHT, CardFrame.NONE), 0);
+    assertThat(tracker.arrivalSounds()).isEmpty();
+    assertThat(emptied.panels().get(1).arrival(0, 0)).isEqualTo(-1f);
+    Hud refilled = tracker.of(hands(12, KNIGHT, ARCHERS), 0);
+    assertThat(tracker.arrivalSounds()).containsExactly(new crforgerender.audio.UiSound(Hud.ARRIVAL_SOUND, 1));
+    assertThat(refilled.panels().get(1).arrival(0, 0)).isEqualTo(0f);
+    assertThat(tracker.of(hands(5, KNIGHT, ARCHERS), 0).panels().get(1).arrival(0, 0)).isEqualTo(-1f);
+  }
+
+  @Test
+  void anArrivingCardMovesFromTheNextCardsPlaceToItsSlotByTheClientsMove() {
+    float[] from = {100, 500, 40, 50};
+    float[] to = {300, 400, 80, 100};
+    // At its start the card at its slot is drawn at the next card's centre and size.
+    float[] start = HudPainter.arrivalMatrix(from, to, 0);
+    assertThat(start[0] * to[0] + start[4]).isCloseTo(100f, within(1e-3f));
+    assertThat(start[3] * to[1] + start[5]).isCloseTo(500f, within(1e-3f));
+    assertThat(start[0]).isCloseTo(0.5f, within(1e-6f));
+    assertThat(start[3]).isCloseTo(0.5f, within(1e-6f));
+    // Its y and size arrive over the first quarter; its x reaches past by 20 units at a third of the way.
+    float third = Hud.ARRIVAL_SECONDS / 3;
+    float[] reached = HudPainter.arrivalMatrix(from, to, third);
+    assertThat(reached[0]).isCloseTo(1f, within(1e-6f));
+    assertThat(reached[0] * to[0] + reached[4]).isCloseTo(300f + HudPainter.ARRIVAL_OVERSHOOT, within(1e-2f));
+    assertThat(reached[3] * to[1] + reached[5]).isCloseTo(400f, within(1e-3f));
+    float[] quarter = HudPainter.arrivalMatrix(from, to, Hud.ARRIVAL_SECONDS / 8);
+    assertThat(quarter[3]).isCloseTo(0.75f, within(1e-6f));
+    assertThat(quarter[3] * to[1] + quarter[5]).isCloseTo(450f, within(1e-3f));
+    float[] done = HudPainter.arrivalMatrix(from, to, Hud.ARRIVAL_SECONDS);
+    assertThat(done).containsExactly(new float[] {1, 0, 0, 1, 0, 0}, within(1e-4f));
+  }
+
+  @Test
+  void theFloaterKeepsWithinTheStageLessAUnitAtEachSide() {
+    assertThat(HudPainter.floaterShift(100, 400, 578)).isZero();
+    assertThat(HudPainter.floaterShift(100, 700, 578)).isEqualTo(577f - 700f);
+    assertThat(HudPainter.floaterShift(-50, 300, 578)).isEqualTo(51f);
+    assertThat(HudPainter.floaterShift(Float.MAX_VALUE, -Float.MAX_VALUE, 578)).isZero();
+    HudPainter.Floater floater = new HudPainter.Floater(400, 1.5f);
+    assertThat(floater.frame(60)).isEqualTo(90);
   }
 }

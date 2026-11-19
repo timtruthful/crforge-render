@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.CardPlayFrame;
+import org.crforge.presentation.DashFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
@@ -87,6 +88,9 @@ public final class CueRules {
 
   private boolean told;
 
+  /** The units whose SpawnEffect the picture holds on the tick being taken. */
+  private HeldSpawns spawns = HeldSpawns.NONE;
+
   private boolean overtime;
 
   private boolean ended;
@@ -105,6 +109,7 @@ public final class CueRules {
     int runTicks = -1;
     boolean continuing;
     EntityState state;
+    boolean charged;
     boolean died;
     List<String> buffs = List.of();
     final Map<String, Integer> buffSince = new HashMap<>();
@@ -144,6 +149,15 @@ public final class CueRules {
    * manifest has no global for sounds nothing.
    */
   public List<Cue> tick(TickFrame frame, List<UiSound> interfaceSounds) {
+    return tick(frame, interfaceSounds, HeldSpawns.NONE);
+  }
+
+  /**
+   * As {@link #tick(TickFrame, List)}, with the units whose SpawnEffect the picture holds to their
+   * mark: a held unit sounds it on its release, not as it appears.
+   */
+  public List<Cue> tick(TickFrame frame, List<UiSound> interfaceSounds, HeldSpawns spawns) {
+    this.spawns = spawns;
     List<Cue> cues = new ArrayList<>();
     List<Due> due = pending.remove(frame.tick());
     while (!pending.isEmpty() && pending.firstKey() < frame.tick()) {
@@ -162,6 +176,9 @@ public final class CueRules {
     }
     match(frame, cues);
     plays(frame, cues);
+    if (told) {
+      dashes(frame, entities, cues);
+    }
     for (UiSound sound : interfaceSounds) {
       global(frame.tick(), sound.name(), sound.side(), Cue.Kind.SOUND, cues);
     }
@@ -222,6 +239,43 @@ public final class CueRules {
       }
       sounds(frame.tick(), row, "SPELL.CastSound", play.side(), -1, cues);
       sounds(frame.tick(), row, "SPELL.Effect", play.side(), -1, cues);
+    }
+  }
+
+  /**
+   * Each dash moment the API tells, in its order (audio-032): a wind-up's start sounds the row's
+   * `DashStartEffect`, as 16.402.20's targeting update plays it on loading the wind-up timer from a
+   * timer at or under 0; a landing sounds its `LandingEffect`, as the movement update's dashing
+   * branch plays it with the landing's damage. A dash's start sounds nothing. The row is the
+   * entity's as told this tick, or last tick if it is not told now.
+   */
+  private void dashes(TickFrame frame, List<EntityFrame> entities, List<Cue> cues) {
+    for (DashFrame dash : frame.dashes()) {
+      String moment =
+          switch (dash.moment()) {
+            case WINDUP_STARTED -> "DashStartEffect";
+            case LANDED -> "LandingEffect";
+            case STARTED -> null;
+          };
+      if (moment == null) {
+        continue;
+      }
+      String name = null;
+      int side = -1;
+      for (EntityFrame entity : entities) {
+        if (entity.id() == dash.id()) {
+          name = entity.name();
+          side = entity.side();
+          break;
+        }
+      }
+      if (name == null && tracks.containsKey(dash.id())) {
+        name = tracks.get(dash.id()).name;
+        side = tracks.get(dash.id()).side;
+      }
+      if (name != null) {
+        sounds(frame.tick(), name, moment, side, dash.id(), cues);
+      }
     }
   }
 
@@ -530,7 +584,13 @@ public final class CueRules {
     if (row == null) {
       return;
     }
-    if (first && told && (entity.kind() == EntityKind.TROOP || entity.kind() == EntityKind.BUILDING)) {
+    if (first && told && (entity.kind() == EntityKind.TROOP || entity.kind() == EntityKind.BUILDING)
+        && !spawns.held().contains(entity.id())) {
+      moment(tick, entity, "SpawnEffect", cues);
+    }
+    // A unit whose drop was held to its mark spawns its SpawnEffect with the drop (16.402.20's
+    // character graphics update; docs/findings/deploy.md).
+    if (!first && spawns.released().contains(entity.id())) {
       moment(tick, entity, "SpawnEffect", cues);
     }
     // `LandingEffect` as a unit leaves logic state 5, JUMPING: the 16.402.20 state setter plays it
@@ -539,6 +599,15 @@ public final class CueRules {
       moment(tick, entity, "LandingEffect", cues);
     }
     track.state = entity.state();
+    // `ChargeEffect` as the unit's charge shows: the 16.402.20 graphics update plays it once as it
+    // takes the charge's slot, a MOVING unit whose charge is complete, from another (audio-032): a new
+    // unit's graphics start in no slot, so one made charging sounds too. The bake keeps the moment
+    // only for a row with a charge clip, the slot's condition.
+    boolean charged = entity.state() == EntityState.MOVING && entity.chargeProgress() >= EntityFrame.CHARGE_COMPLETE;
+    if (charged && !track.charged && told) {
+      moment(tick, entity, "ChargeEffect", cues);
+    }
+    track.charged = charged;
     if (entity.state() == EntityState.ATTACKING) {
       track.attackTicks++;
       if (windUp(row, track, entity) && told) {
@@ -713,6 +782,22 @@ public final class CueRules {
       }
     }
     return false;
+  }
+
+  /**
+   * The cues of interface sounds the viewer's input asked for between ticks, such as a hand card's
+   * select sound: each a global of the manifest, cued on the tick shown, in the order given; a name
+   * the manifest has no global for sounds nothing. They leave the ticks' own cues as they were.
+   *
+   * @param tick the tick shown
+   * @param interfaceSounds the sounds
+   */
+  public List<Cue> input(int tick, List<UiSound> interfaceSounds) {
+    List<Cue> cues = new ArrayList<>();
+    for (UiSound sound : interfaceSounds) {
+      global(tick, sound.name(), sound.side(), Cue.Kind.SOUND, cues);
+    }
+    return cues;
   }
 
   private void global(int tick, String name, int side, Cue.Kind kind, List<Cue> cues) {

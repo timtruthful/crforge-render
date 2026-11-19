@@ -9,6 +9,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
 import crforgerender.effects.Look;
 import crforgerender.effects.Reach;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -130,10 +131,12 @@ final class SceneRenderer implements AutoCloseable {
    * @param ghosts the deploy ghost's units, in the arena
    * @param drag the drag from the hand, or null for none
    * @param fade the dragged card's fade, 0 when hidden
+   * @param floater the text shown at a tap on the arena with no card selected, or null for none
    */
-  record Playing(DeployOverlay overlay, List<Scene.Sprite> ghosts, HandInput.Drag drag, float fade) {
+  record Playing(
+      DeployOverlay overlay, List<Scene.Sprite> ghosts, HandInput.Drag drag, float fade, HudPainter.Floater floater) {
 
-    static final Playing NONE = new Playing(null, List.of(), null, 1);
+    static final Playing NONE = new Playing(null, List.of(), null, 1, null);
 
     Playing {
       ghosts = List.copyOf(ghosts);
@@ -169,7 +172,13 @@ final class SceneRenderer implements AutoCloseable {
     // Pixels a game unit across the arena covers, for the 3D actors' offscreen size.
     float pixelsPerGameUnit = viewWidth / (2 * camera.halfWidth());
     drawn.clear();
+    List<Scene.Sprite> timers = new ArrayList<>();
     for (Scene.Item item : scene.items()) {
+      if (isTimer(item)) {
+        // The client adds a deploy timer to the battle HUD after its other children: drawn after them.
+        timers.add(item.sprite());
+        continue;
+      }
       if (item.silhouette() != null) {
         // The silhouettes go through the shadow pass together, where the first falls in the order:
         // over the location's ground, under what stands on it.
@@ -230,7 +239,17 @@ final class SceneRenderer implements AutoCloseable {
     }
     drawnHud = hud != null;
     if (hud != null) {
-      hudPainter.paint(hud, viewWidth, viewHeight, selectedSide, selectedSlot, playing.drag(), playing.fade());
+      hudPainter.paint(
+          hud, viewWidth, viewHeight, selectedSide, selectedSlot, playing.drag(), playing.fade(), playing.floater());
+    }
+    if (!timers.isEmpty()) {
+      Gdx.gl.glEnable(GL20.GL_BLEND);
+      Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+      batch.begin(projection);
+      for (Scene.Sprite timer : timers) {
+        sprite(timer, scene, perClipUnit);
+      }
+      batch.flush();
     }
     Gdx.gl.glDisable(GL20.GL_BLEND);
     release();
@@ -274,6 +293,17 @@ final class SceneRenderer implements AutoCloseable {
       }
     }
     batch.flush();
+  }
+
+  /**
+   * Whether an item is a deploy timer: a child of the battle HUD in the client (16.402.20, {@code
+   * FUN_009d5d24}), added after the HUD's panels, so drawn over them (docs/findings/deploy.md).
+   */
+  static boolean isTimer(Scene.Item item) {
+    Scene.Sprite sprite = item.sprite();
+    return sprite != null
+        && HudPainter.UI.equals(sprite.sc())
+        && (DeployTimers.PLAYER.equals(sprite.clip()) || DeployTimers.ENEMY.equals(sprite.clip()));
   }
 
   /** Where the last paint drew each character's own art. */

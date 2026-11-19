@@ -160,6 +160,8 @@ final class Scene {
    *     the camera's space
    * @param lift how far above the ground it shows, in game units
    * @param alpha how opaque it is, 0 to 1
+   * @param held the parts a held hide keeps hidden from an earlier entry of the state, by name, in
+   *     order (docs/findings/3d-more-actors.md, "Hidden meshes")
    */
   record Actor(
       int id,
@@ -172,7 +174,29 @@ final class Scene {
       float x,
       float y,
       int lift,
-      float alpha) {}
+      float alpha,
+      List<String> held) {
+
+    Actor {
+      held = List.copyOf(held);
+    }
+
+    /** Whether a part is drawn: not hidden at the clip's frame, nor held hidden. */
+    boolean shows(Actor3d.State shown, Actor3d.Part part) {
+      return shown.shows(part, frame) && !held.contains(part.name());
+    }
+
+    /**
+     * The record's own text, with the held parts only where there are any, so a scene with none
+     * reads, and hashes, as before they were added.
+     */
+    @Override
+    public String toString() {
+      return "Actor[id=" + id + ", side=" + side + ", name=" + name + ", state=" + state + ", clip=" + clip
+          + ", frame=" + frame + ", yaw=" + yaw + ", x=" + x + ", y=" + y + ", lift=" + lift + ", alpha="
+          + alpha + (held.isEmpty() ? "" : ", held=" + held) + "]";
+    }
+  }
 
   /**
    * An entity's health bar, in game units.
@@ -235,6 +259,11 @@ final class Scene {
     /** How an entity's own art is recoloured and nudged at this tick, or null for not at all. */
     default Look look(int id, int bottomSide) {
       return null;
+    }
+
+    /** How opaque an entity's own body is at this tick, over what its state gives: 1 for as it is. */
+    default float alpha(int id) {
+      return 1f;
     }
   }
 
@@ -411,6 +440,9 @@ final class Scene {
 
     private static final String ATTACK = "attack1";
 
+    /** The charge's token: slot 3, W-05's {@code _charge1_} (Believed). */
+    static final String CHARGE = "charge1";
+
     /** Game units a clip's unit covers: docs/parity/README.md, placement-scale. */
     static final float GAME_UNITS_PER_CLIP_UNIT = 40f;
 
@@ -422,6 +454,9 @@ final class Scene {
 
     /** The projectiles the last tick told, by id. */
     private final Set<Integer> projectiles = new TreeSet<>();
+
+    /** The entities the last tick told, by id: the carriers {@link #buffFactor} walks up. */
+    private final Map<Integer, EntityFrame> told = new TreeMap<>();
 
     /** Whether no tick has been told yet: then nothing has just been fired. */
     private boolean first = true;
@@ -446,9 +481,29 @@ final class Scene {
      * graphics multiplies Scale / 100 of each buff it holds whose row scales the body
      * (docs/findings/unit-art-scale.md, "The buff factor"). Each instance told counts, so stacked
      * instances multiply (Believed: one list entry per instance). Projectiles and area effects hold no
-     * such list.
+     * such list. A character attached to a carrier then takes the carrier's factor, and so on up the
+     * chain ("The owner chain"): each holder's own buffs, not its row's Scale. The client goes on only
+     * through a holder with the character graphics, so a carrier that is a projectile or an area
+     * effect ends the chain, as does one the last tick did not tell or one already counted.
      */
     float buffFactor(EntityFrame entity) {
+      float factor = 1f;
+      Set<Integer> counted = new TreeSet<>();
+      EntityFrame holder = entity;
+      while (holder != null && counted.add(holder.id())) {
+        factor = factor * ownBuffFactor(holder);
+        holder =
+            holder.carrierId() == EntityFrame.NO_CARRIER ? null : told.get(holder.carrierId());
+        if (holder != null
+            && (holder.kind() == EntityKind.PROJECTILE || holder.kind() == EntityKind.AREA_EFFECT)) {
+          holder = null;
+        }
+      }
+      return factor;
+    }
+
+    /** The product of Scale / 100 over the body-scaling buffs told on the entity itself. */
+    private float ownBuffFactor(EntityFrame entity) {
       if (entity.kind() == EntityKind.PROJECTILE || entity.kind() == EntityKind.AREA_EFFECT) {
         return 1f;
       }
@@ -465,6 +520,10 @@ final class Scene {
     /** Takes a tick: the states and facings of the entities in it. */
     void tick(TickFrame frame, int viewBottomSide) {
       bottomSide = viewBottomSide;
+      told.clear();
+      for (EntityFrame entity : frame.entities()) {
+        told.put(entity.id(), entity);
+      }
       Map<Integer, Unit> kept = new TreeMap<>();
       for (EntityFrame entity : frame.entities()) {
         Roster.Row row = row(entity);
@@ -801,6 +860,15 @@ final class Scene {
     }
 
     /**
+     * Whether the art an entity shows has a clip of a token: its side's, or its shield's while one
+     * holds, as its body draws.
+     */
+    boolean hasClip(EntityFrame entity, String token) {
+      Roster.Row row = row(entity);
+      return row != null && row.hasOwnArt() && bodyArt(row, entity).clips().has(token);
+    }
+
+    /**
      * How far up the screen an entity's art shows, in game units: a flyer's height is its row's
      * {@code FlyingHeight}, as the battle sets it, and the projection shows half of it. A homing shot
      * lands at its target's height, so it meets the flyer where the flyer is drawn.
@@ -818,12 +886,32 @@ final class Scene {
     /** As the other, with how its own art is recoloured and nudged: its body and what it draws over it. */
     void sprites(
         EntityFrame entity, int tick, float x, float y, EntityFrame previous, float alpha, Paint paint, Look look) {
+      sprites(entity, tick, x, y, previous, alpha, paint, look, 1f);
+    }
+
+    /**
+     * As the other, with the body's alpha over what its state gives: a unit whose drop is held to its
+     * mark shows at the client's drag alpha (docs/findings/deploy.md).
+     */
+    void sprites(
+        EntityFrame entity,
+        int tick,
+        float x,
+        float y,
+        EntityFrame previous,
+        float alpha,
+        Paint paint,
+        Look look,
+        float bodyAlpha) {
       Roster.Row row = row(entity);
       Unit unit = units.get(entity.id());
       if (row.hasOwnArt()) {
         Sprite body = body(row, unit, entity, tick, x, y, previous, alpha);
         if (body != null && look != null) {
           body = body.withLook(look);
+        }
+        if (body != null && bodyAlpha != 1f) {
+          body = body.withAlpha(body.alpha() * bodyAlpha);
         }
         if (body != null) {
           int group = row.kind().equals("AEO") ? GROUND : OBJECT;
@@ -1040,7 +1128,8 @@ final class Scene {
       int inState = tick - unit.stateTick;
       int label = clip.label("action_frame");
       label = label >= 0 ? label : clip.label("action_frame1");
-      int clock = token.startsWith("run") ? inState + unit.runPhaseTicks : inState;
+      // The charge's slot is timed in the client's branch for the run's (slots 0, 3, 10, 27).
+      int clock = token.startsWith("run") || token.equals(CHARGE) ? inState + unit.runPhaseTicks : inState;
       int frame;
       boolean scheduled = true;
       AttackTime attack = AttackTime.of(entity, row.loadTimeMs(), row.hitSpeedMs(), inState);
@@ -1134,6 +1223,10 @@ final class Scene {
       if (clips.has(wanted)) {
         return wanted;
       }
+      if (wanted.equals(CHARGE)) {
+        // A charge whose slot has no clip takes slot 1 in the client, not the run.
+        return clips.has(IDLE) ? IDLE : null;
+      }
       String moving = wanted.equals("dash1") || wanted.equals("jump1") ? "run1" : null;
       if (moving != null && clips.has(moving)) {
         return moving;
@@ -1142,9 +1235,21 @@ final class Scene {
     }
 
     /**
+     * Whether a unit shows its charge: client 16.402.20's character graphics update takes slot 3
+     * for logic state 1 (MOVING) when its movement component's charge value ({@code +0x1e0}) is
+     * 10000 or more, and the slot has a clip; with none, slot 1 (docs/findings/state-clips.md,
+     * "The charge"). That value is the charge progress the battle tells: the client's charge
+     * bookkeeping ({@code FUN_010cf8d4}) is the fork's {@code ChargeBookkeeping} line for line.
+     */
+    static boolean charged(EntityFrame entity) {
+      return entity.state() == EntityState.MOVING && entity.chargeProgress() >= EntityFrame.CHARGE_COMPLETE;
+    }
+
+    /**
      * The token a state asks for, by the clip slot client 16.402.20's character graphics update
      * takes for the logic state (docs/findings/state-clips.md; approximated): crforge's state n is
-     * the client's n less one. Run 0, idle 1, attack 2, deploy 5, ability 12, ability idle 17.
+     * the client's n less one. Run 0, idle 1, attack 2, deploy 5, ability 12, ability idle 17, and
+     * charge 3 for a MOVING unit whose charge is complete ({@link #charged}).
      *
      * @param ingamePathfindVisible the row's IngamePathfindVisible: in INGAME_PATHFIND, the run with
      *     it and idle without
@@ -1154,7 +1259,7 @@ final class Scene {
         return "deploy1";
       }
       return switch (entity.state()) {
-        case MOVING -> "run1";
+        case MOVING -> charged(entity) ? CHARGE : "run1";
         case INGAME_PATHFIND -> ingamePathfindVisible ? "run1" : IDLE;
         case ATTACKING -> ATTACK;
         // The client takes slot 5 for MORPHING (9) as for deploying (4).
@@ -1323,7 +1428,8 @@ final class Scene {
         }
       } else if (units.hasArt(entity)) {
         Look look = overlay == null ? null : overlay.look(entity.id(), bottomSide);
-        units.sprites(entity, latest.tick(), x, y, from, alpha, paint, look);
+        float bodyAlpha = overlay == null ? 1f : overlay.alpha(entity.id());
+        units.sprites(entity, latest.tick(), x, y, from, alpha, paint, look, bodyAlpha);
         Stage.KingPose turret = units.turretPose(entity, latest.tick());
         if (turret != null) {
           poses.put(entity.id(), turret);

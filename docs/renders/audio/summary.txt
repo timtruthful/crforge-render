@@ -2,12 +2,13 @@ archer-duel.wav is traces/archer-duel.json's offline mix, averaged to mono 24 kH
 tools/audio/make_sample.py, for listening. It is not the FMOD mix: see docs/parity/audio.md.
 
 What to hear: match music from the start; two deploy sounds at tick 191 (9.55 s), with the card play's
-Effect sound and the deploy timer's ticks and ding (#132, #145), footsteps while the
+Effect sound, the deploy timer's ticks and ding (#132, #145) and the next card's fly-in into the
+hand (#153), footsteps while the
 pair walk, the princess towers' shots and arrow impacts from tick 312 (15.6 s), two more deploys at
-tick 321 (16.05 s), again with the enemy deploy timer's ticks and ding, attack wind-ups, the Archers' own arrows (first at tick 330, 16.5 s), and four Archer deaths, the last
+tick 321 (16.05 s), again with the enemy deploy timer's ticks and ding and the card fly-in, attack wind-ups, the Archers' own arrows (first at tick 330, 16.5 s), and four Archer deaths, the last
 at tick 502 (25.1 s). A spell's cast and looping sounds are silent: see docs/parity/audio.md.
 
 Full mix, before the listening copy (stereo 48 kHz): ticks 0..640 plus 2 s.
-PCM sha256 af62d591b171d7848e7b0c9713b68bdadd35ece2c247e28447ddd0cea8931342
+PCM sha256 40d0c9ebf2cdd95c451664c6e7b275bc4d312b9d4ac9831a20d4acba576941a1
 Reported, not held: the cue log is the gate.
 Cue log traces/archer-duel.cues.txt.

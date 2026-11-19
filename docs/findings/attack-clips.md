@@ -1,10 +1,10 @@
 # Attack clips: which of a 2D row's attack clips shows
 
-Issue [#105](https://github.com/timtruthful/crforge-render/issues/105). The client's code is 16.402.20, read in the analysed Ghidra project (`~/tools/cr-ghidra-proj`, read-only), so every rule from it is **approximated** for 16.635. Data 16.635.3, crforge fork `a8877a5f` (the sequence index since `02f70e6e`). Sources: [`../provenance/attack-clips.md`](../provenance/attack-clips.md), cited as `attack-clips-0nn`. Parity: `attack-sequences` in [`../parity/README.md`](../parity/README.md).
+Issue [#105](https://github.com/timtruthful/crforge-render/issues/105). The client's code is 16.402.20, read in the analysed Ghidra project (`~/tools/cr-ghidra-proj`, read-only), so every rule from it is **approximated** for 16.635. Data 16.635.3, crforge fork `a8877a5f` (the sequence index since `02f70e6e`; the forced animation since `e2d3f512`). Sources: [`../provenance/attack-clips.md`](../provenance/attack-clips.md), cited as `attack-clips-0nn`. Parity: `attack-sequences` in [`../parity/README.md`](../parity/README.md).
 
 ## Answer
 
-Before this, every hit of the 2D roster showed `attack1`. The client picks the attack clip in the attacking branch of its character graphics update, the one W-05 read for the attack schedule ([`event-emission.md`](event-emission.md), "Clip selection") and #63 read for the 3D actors ([`3d-more-actors.md`](3d-more-actors.md#attack-sequences)). That branch is now read in full for the 2D rows (`attack-clips-001`). It has three ways of picking a clip. 12 of the 14 rows with an `attack2` clip take one of them, and the renderer now draws those 12. Mighty Miner and the evolved Baby Dragon still show `attack1`; both are tracked gaps.
+Before this, every hit of the 2D roster showed `attack1`. The client picks the attack clip in the attacking branch of its character graphics update, the one W-05 read for the attack schedule ([`event-emission.md`](event-emission.md), "Clip selection") and #63 read for the 3D actors ([`3d-more-actors.md`](3d-more-actors.md#attack-sequences)). That branch is now read in full for the 2D rows (`attack-clips-001`). It has three ways of picking a clip. 12 of the 14 rows with an `attack2` clip take one of them, and the renderer now draws those 12. The evolved Baby Dragon takes none of them, and no other path of the update shows its `attack2`: it shows `attack1`, as the renderer draws it (`attack-clips-007`). The Mighty Miner still shows `attack1`; it is a tracked gap.
 
 | Row | Clips past `attack1` | Columns | Rule | Now |
 |---|---|---|---|---|
@@ -17,7 +17,7 @@ Before this, every hit of the 2D roster showed `attack1`. The client picks the a
 | `GoblinBrawler`, `GoblinCage_EV1_GoblinBrawler`, `GoblinMachine` | `attack2` | `AttackStateCount` 2, `AttackFinishTime` 500 | By hits | Drawn |
 | `LittlePrince` | `attack2`, `attack3` | 0, 1, 2; `None`; `ResetHitTimerWhenNoTarget` | Sequence, with its own switch | Drawn |
 | `MightyMiner` | `attack2`, `attack3` | No `AttackSequence`. `VariableDamageTime1` and `2` make 0, 1, 2 in mode `Hittime`. `VisualHitSpeed` 450 | Sequence, with a `VisualHitSpeed` | **Not drawn**: `attack1` |
-| `BabyDragon_EV1` | `attack2` | None of these | `attack1`, by this branch | **Gap**: what shows `attack2` is not read |
+| `BabyDragon_EV1` | `attack2` | None of these | `attack1`: no path of the update reaches slot 6 for it | Drawn (`attack1`); its `attack2` is not shown by this client |
 
 The 4 rows with `attack3` are the Berserker, the Monk and the Little Prince, which are drawn, and the Mighty Miner, which is not.
 
@@ -43,6 +43,16 @@ For the Little Prince this takes the next step when the follow-through ends, not
 
 crforge's loader builds the same order (`UnitRecords.attackSequence`). The index the API tells is crforge's, moved by the battle's own rules: by actions such as `ActionSetAttackSequenceIndex` and `ActionBerserk`, after each hit in `StaticLoop`, and by the time on target in `Hittime`. The `None` rows each name attack actions (for example `Archer_EV1_AttackSelect`, `ThreeMusketeer_Rework_Select_Attack`, `LP_OnStartingAttack`), and the Berserker runs `ActionBerserk`. Which action moves which row's index was not checked here. The renderer shows the index it is told; a wrong index would be a simulation finding.
 
+## The evolved Baby Dragon (Known from code, approximated)
+
+Its row has an `attack2` clip but no `AttackSequence`, no variable damage time and no `AttackStateCount`, so its order has one step and the attacking branch shows slot 2 (`attack1`), or slot 9 on its targeting test, as for any one-clip row. The rest of the update was read for another way to slot 6 (`attack-clips-007`):
+
+- Slot 6 is set only in the attacking branch, by its two rules above. Every other slot the update picks is fixed by the logic state, a status, or the forced custom state.
+- The frame routine (`FUN_00945244`) times the slot it is given and does not change it.
+- The forced custom state, which the fork now reports (`ForcedAnimationFrame`, crforge fork `e2d3f512`), shows slots 24, 26 and 28, never 6. Nothing the evolved Baby Dragon runs starts one: its `OnAttackAction` spawns its wind area effect, whose actions play effects and give buffs to others. None of the actions its rows, area effect and buffs name is an `ActionRunForcedAnimationOnce`.
+
+So by client 16.402.20's rules the evolved Baby Dragon shows `attack1` for every hit, and its `attack2` is never shown. This is approximated: its art changed after 16.426.25 (`sc/chr_baby_dragon_evolution.sc` differs between the 16.426.25 and 16.635.3 fingerprints), and a later client may pick it by a rule 16.402.20 does not have.
+
 ## What the renderer does
 
 - The roster bake writes each character row's `attack` columns: the order and its mode, `AttackStateCount` and `AttackFinishTime`, `ResetHitTimerWhenNoTarget`, and the first step's `VisualHitSpeed`. It writes them only where they differ from a one-step row. 16 rows gain them. The Inferno Dragon, its evolution and the evolved Princess have no second attack clip, so they still show `attack1`, as the client does.
@@ -52,8 +62,10 @@ crforge's loader builds the same order (`UnitRecords.attackSequence`). The index
 
 ## What is left out, each tracked (`attack-sequences`)
 
-- **The Mighty Miner is not drawn.** Every one of its attack clips marks `action_frame` on frame 0. So the battle's step never tests as winding up (the frame stays 0), and its first step's `VisualHitSpeed` lets go of the held step on every update. Its clip then comes from the out-of-bounds read, which is not established. It shows `attack1`. Its stages may have been picked another way by 16.635.
-- **The evolved Baby Dragon's `attack2`** is not reached by this branch: its order has one step and no `AttackStateCount`. What shows it (its evolution's wind action, a status, or another slot path) is not read.
+- **The Mighty Miner is not drawn.** Every one of its attack clips marks `action_frame` on frame 0, and its first step's `VisualHitSpeed` lets go of the held step on every update. So on most updates its clip comes from the out-of-bounds read, which is not established. It shows `attack1`. Two things are known and two are not (`attack-clips-008`):
+  - The read is of the four bytes before a heap array: the loader allocates the order with `operator new[]` of 4-byte entries, which keeps no count before them. So the value is the allocator's, and depends on the device's allocator. Code alone cannot establish it. A value of 1 to 3 would show slot 5 + it, any other slot 2.
+  - A label on frame 0 gives the wind-up test a lead of 1 ms, so the test's frame is 0 in a first cycle. It is not 0 everywhere: where the start-delay term the update adds carries the timer past a whole cycle, the schedule gives the clip's last frame if a flag of the clip's slot entry (`+0x34`) is set. Then the battle's step is taken and shown. What that flag is, and when the term is that large, is not read.
+  - Its stages may also have been picked another way by 16.635.
 - **While no step is held**, the renderer draws the battle's step, because the client's out-of-bounds read is not established. In a first cycle this is the clip's rest frame, frame 0, until the wind-up takes the step. So only which clip's frame 0 shows is at issue.
 - **The frame rule of a mode other than `None`, and of `VisualHitSpeed`, is not drawn.** These were read (`attack-clips-006`) but not drawn:
   - In a mode other than `None` (`StaticLoop`, `Hittime`), the client does not wrap the clip per cycle. Its follow-through runs to the clip's last frame, even past the next cycle. Then the held step is let go, and the timer is rebased by the whole cycles passed.

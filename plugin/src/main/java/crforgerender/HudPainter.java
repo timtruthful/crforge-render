@@ -78,6 +78,18 @@ final class HudPainter {
 
   private static final float CARD_FILL = 0.94f;
 
+  /** The share of an arriving card's way spent reaching past its slot (16.402.20: 1/3). */
+  private static final float ARRIVAL_REACH = 1 / 3f;
+
+  /**
+   * How far past its slot an arriving card reaches, in its panel's units, which the renderer draws at
+   * the stage's (16.402.20: 20).
+   */
+  static final float ARRIVAL_OVERSHOOT = 20;
+
+  /** The share of an arriving card's way spent swinging back (16.402.20: 2/3). */
+  private static final float ARRIVAL_SWING = 2 / 3f;
+
   /** A card's cost badge in the card area's units, and its clip's middle: not read, chosen by eye. */
   private static final float BADGE_SCALE = 0.6f;
 
@@ -137,6 +149,11 @@ final class HudPainter {
     /** Moves a child of a clip, in the clip's units. {@code clipName} is the clip's own name. */
     default void place(ScArt art, int clipId, String clipName, String name, float[] local) {}
 
+    /** A text field's fill colour, 0xAARRGGBB, from its authored one. */
+    default int textColor(int authored) {
+      return authored;
+    }
+
     /** Takes a text field that marks where something goes rather than showing text. */
     default boolean marker(String name, ScArt.TextField field, float[] matrix) {
       return false;
@@ -161,8 +178,34 @@ final class HudPainter {
    * @param selectedSlot that card's hand slot, or {@link PresentContext#NO_SELECTION}
    */
   void paint(Hud hud, int viewportWidth, int viewportHeight, int selectedSide, int selectedSlot) {
-    paint(hud, viewportWidth, viewportHeight, selectedSide, selectedSlot, null, 1);
+    paint(hud, viewportWidth, viewportHeight, selectedSide, selectedSlot, null, 1, null);
   }
+
+  /**
+   * The text the client's battle screen shows at a tap on the arena with no card selected (16.402.20,
+   * {@code FUN_00ce1120} through {@code FUN_0098cb54}): {@code floater_text} with {@link #NO_CARD_TEXT}
+   * in {@link #NO_CARD_COLOR}, across the stage's middle at the tap's y, played once from its first
+   * frame.
+   *
+   * @param y the tap's y on the stage, down from its top, in the stage's units
+   * @param seconds how long ago the tap came up
+   */
+  record Floater(float y, float seconds) {
+
+    /** The floater's frame now, at its clip's rate, or past its last once it has played out. */
+    int frame(int fps) {
+      return (int) (seconds * fps);
+    }
+  }
+
+  /** The floater's clip (16.402.20: {@code FUN_0098cb54} makes it from sc/ui.sc). */
+  static final String FLOATER = "floater_text";
+
+  /** The floater's text at a tap with no card selected. */
+  static final String NO_CARD_TEXT = "TID_NO_SPELL_SELECTED_TAP";
+
+  /** Its text's fill colour, 0xAARRGGBB (16.402.20: {@code 0xffff3366}). */
+  static final int NO_CARD_COLOR = 0xffff3366;
 
   /**
    * As the other, with a card dragged from the hand: drawn where the drag has it, at its fade, in
@@ -178,7 +221,8 @@ final class HudPainter {
       int selectedSide,
       int selectedSlot,
       HandInput.Drag drag,
-      float fade) {
+      float fade,
+      Floater floater) {
     this.drag = drag;
     this.dragFade = fade;
     hand.clear();
@@ -206,7 +250,60 @@ final class HudPainter {
     clock(art, hud, centre, time);
     export(art, "HUD_rightMiddle", 0, stageWidth, stageHeight / 2, time, new CrownValues(bottom, top));
     banner(art, hud, centre, stageHeight / 2, time);
+    if (floater != null) {
+      floater(art, floater, stageWidth, time);
+    }
     batch.flush();
+  }
+
+  /**
+   * The floater, by the client's placement (16.402.20, {@code FUN_0098cc2c}): its origin across the
+   * stage's middle at the tap's y, then moved along x so what its middle frame draws lies within the
+   * stage less a unit at each side, as the client keeps its text field's bounds; played from its first
+   * frame to its last, then gone.
+   */
+  private void floater(ScArt art, Floater floater, float stageWidth, int time) {
+    ScArt.Clip clip = art.export(FLOATER);
+    if (clip == null || floater.frame(clip.fps()) >= clip.frameCount()) {
+      return;
+    }
+    Values values =
+        new Values() {
+          @Override
+          public String text(String parent, String name) {
+            return data.label(NO_CARD_TEXT);
+          }
+
+          @Override
+          public int textColor(int authored) {
+            return NO_CARD_COLOR;
+          }
+        };
+    measure = new float[] {Float.MAX_VALUE, -Float.MAX_VALUE};
+    export(art, FLOATER, (clip.frameCount() - 1) / 2, stageWidth / 2, floater.y(), time, values);
+    float[] reach = measure;
+    measure = null;
+    float x = stageWidth / 2 + floaterShift(reach[0], reach[1], stageWidth);
+    export(art, FLOATER, floater.frame(clip.fps()), x, floater.y(), time, values);
+  }
+
+  /**
+   * How far the client moves a floater along x to keep what it measured within the stage less a unit
+   * at each side: right edge onto {@code width - 1} when it starts at 1 or more and runs past it, left
+   * edge onto 1 when it starts before 1 (16.402.20, {@code FUN_0098cc2c}).
+   *
+   * @param left the measured left edge, in the stage's units
+   * @param right the measured right edge
+   * @param width the stage's width
+   */
+  static float floaterShift(float left, float right, float width) {
+    if (left > right) {
+      return 0;
+    }
+    if (left >= 1) {
+      return right <= width - 1 ? 0 : width - 1 - right;
+    }
+    return 1 - left;
   }
 
   /** The hand cards the last paint drew, in pixels of its rectangle. */
@@ -402,7 +499,7 @@ final class HudPainter {
         if (!values.marker(name, field, m)) {
           String text = values.text(clipName, name);
           if (text != null && !text.isEmpty()) {
-            text(text, field, m, color);
+            text(text, field, values.textColor(field.color()), m, color);
           }
         }
       } else {
@@ -454,7 +551,7 @@ final class HudPainter {
    * Draws text in a field's box in the font the field names, the outline's layer under the fill's, in
    * the field's colours. A field naming a font the bake did not draw stays empty, not drawn in another.
    */
-  private void text(String text, ScArt.TextField field, float[] m, int[] color) {
+  private void text(String text, ScArt.TextField field, int fill, float[] m, int[] color) {
     HudData.Font font = data.font(field.font());
     if (font == null) {
       return;
@@ -475,7 +572,7 @@ final class HudPainter {
     if ((field.flags() & FLAG_OUTLINE) != 0 && field.outline() != 0) {
       glyphs(font, text, x, y, scale, m, field.outline(), color, true);
     }
-    glyphs(font, text, x, y, scale, m, field.color(), color, false);
+    glyphs(font, text, x, y, scale, m, fill, color, false);
   }
 
   private void glyphs(
@@ -548,27 +645,85 @@ final class HudPainter {
     };
   }
 
-  private void card(
-      CardFrame card, float[] m, float left, float top, float right, float bottom, boolean inHand, float alpha) {
+  /**
+   * Where a card's icon is drawn fitted to a cell of a marker's box: its centre on the stage, then its
+   * width and height there; or null when the card has no icon to draw.
+   */
+  private float[] iconOnStage(CardFrame card, float[] m, float left, float top, float right, float bottom) {
+    float[] fitted = iconFit(card, left, top, right, bottom);
+    if (fitted == null) {
+      return null;
+    }
+    float[] placed = SceneRenderer.compose(m, fitted, 0);
+    float centreX = (fitted[6] + fitted[8]) / 2;
+    float centreY = (fitted[7] + fitted[9]) / 2;
+    return new float[] {
+      placed[0] * centreX + placed[2] * centreY + placed[4],
+      placed[1] * centreX + placed[3] * centreY + placed[5],
+      (float) Math.hypot(placed[0], placed[1]) * (fitted[8] - fitted[6]),
+      (float) Math.hypot(placed[2], placed[3]) * (fitted[9] - fitted[7])
+    };
+  }
+
+  /**
+   * A card's icon's placement in a cell of a marker's box, fitted to it, then the icon's bounds; or
+   * null when the card has no icon to draw.
+   */
+  private float[] iconFit(CardFrame card, float left, float top, float right, float bottom) {
     if (card.name().isEmpty()) {
-      return;
+      return null;
     }
     HudData.Icon icon = data.icon(card.name());
     if (icon == null) {
-      return;
+      return null;
     }
     ScArt art = library.art(icon.sc());
     Integer id = art.exports.get(icon.export());
     float[] bounds = id == null ? null : art.bounds.get(id);
     if (bounds == null) {
-      return;
+      return null;
     }
     float width = bounds[2] - bounds[0];
     float height = bounds[3] - bounds[1];
     float fit = CARD_FILL * Math.min((right - left) / width, (bottom - top) / height);
     float x = (left + right) / 2 - fit * (bounds[0] + bounds[2]) / 2;
     float y = (top + bottom) / 2 - fit * (bounds[1] + bounds[3]) / 2;
-    float[] placed = SceneRenderer.compose(m, new float[] {fit, 0, 0, fit, x, y}, 0);
+    return new float[] {fit, 0, 0, fit, x, y, bounds[0], bounds[1], bounds[2], bounds[3]};
+  }
+
+  /**
+   * Where a card arriving in its hand slot is drawn, as a move of the stage applied to its drawing at
+   * its slot (16.402.20, the card item's update {@code FUN_009e1408}): over {@link
+   * Hud#ARRIVAL_SECONDS} its centre's x runs from the next card's to the slot's by the client's move
+   * with reach 1/3, overshoot {@link #ARRIVAL_OVERSHOOT} and swing 2/3, while its centre's y and its
+   * size run linearly from the next card's to the slot's over the first quarter of that time.
+   *
+   * @param from the card drawn at the next card's place: its centre on the stage, then its width and
+   *     height
+   * @param to the card drawn at its slot, the same
+   * @param seconds how long since it arrived
+   * @return the move, a placement on the stage
+   */
+  static float[] arrivalMatrix(float[] from, float[] to, float seconds) {
+    float way = Math.clamp(seconds / Hud.ARRIVAL_SECONDS, 0f, 1f);
+    float quarter = Math.clamp(4 * seconds / Hud.ARRIVAL_SECONDS, 0f, 1f);
+    float x = Hud.move(from[0], to[0], way, ARRIVAL_REACH, ARRIVAL_OVERSHOOT, ARRIVAL_SWING);
+    float y = from[1] + (to[1] - from[1]) * quarter;
+    float scaleX = to[2] == 0 ? 1 : from[2] / to[2] + (1 - from[2] / to[2]) * quarter;
+    float scaleY = to[3] == 0 ? 1 : from[3] / to[3] + (1 - from[3] / to[3]) * quarter;
+    return new float[] {scaleX, 0, 0, scaleY, x - scaleX * to[0], y - scaleY * to[1]};
+  }
+
+  private void card(
+      CardFrame card, float[] m, float left, float top, float right, float bottom, boolean inHand, float alpha) {
+    float[] fitted = iconFit(card, left, top, right, bottom);
+    if (fitted == null) {
+      return;
+    }
+    HudData.Icon icon = data.icon(card.name());
+    ScArt art = library.art(icon.sc());
+    Integer id = art.exports.get(icon.export());
+    float[] placed = SceneRenderer.compose(m, fitted, 0);
     clip(art, id, 0, placed, faded(cardTint(card, inHand), alpha), 0, 0, "", new Values() {}, 0);
     if (inHand) {
       float[] at =
@@ -767,6 +922,12 @@ final class HudPainter {
     /** The slot selected in this panel's hand, or {@link PresentContext#NO_SELECTION}. */
     private final int selectedSlot;
 
+    /** Whether the next card's marker has been reached. */
+    private boolean nextReached;
+
+    /** The hand's cards arriving in their slots, drawn once the next card's place is known. */
+    private final List<Runnable> arriving = new ArrayList<>();
+
     PanelValues(Hud.Panel panel, float subTick, int towardArena, int selectedSlot) {
       this.panel = panel;
       this.subTick = subTick;
@@ -858,9 +1019,19 @@ final class HudPainter {
           float[] pixels = cellPixels(matrix, left, field.top(), left + cell, field.bottom(), viewWidth, viewHeight);
           HudPainter.this.hand.add(new HandInput.Cell(panel.side(), i, pixels[0], pixels[1], pixels[2], pixels[3]));
           float raise = raise(matrix, towardArena * raised.raise(panel.side(), i, hand.get(i).name(), i == selectedSlot));
-          if (i != dragged) {
+          float arrival = panel.arrival(i, subTick);
+          if (i != dragged && arrival >= 0) {
+            // A card moving into its slot: drawn from the next card's place, which comes after it.
+            CardFrame card = hand.get(i);
+            float cardLeft = left;
+            float[] cardMatrix = matrix.clone();
+            arriving.add(() -> arrive(card, cardMatrix, cardLeft, field.top(), cardLeft + cell, field.bottom(), arrival));
+          } else if (i != dragged) {
             card(hand.get(i), matrix, left, field.top() + raise, left + cell, field.bottom() + raise, true, 1);
           }
+        }
+        if (nextReached) {
+          drawArriving();
         }
         if (dragged >= 0 && dragged < hand.size() && dragFade > 0) {
           // The client puts the dragged card above its siblings, at the pointer plus its offset times
@@ -874,9 +1045,36 @@ final class HudPainter {
       }
       if ("nextCard1".equals(name)) {
         card(panel.next(), matrix, field.left(), field.top(), field.right(), field.bottom(), false, 1);
+        nextReached = true;
+        nextBox = new float[] {field.left(), field.top(), field.right(), field.bottom()};
+        nextMatrix = matrix.clone();
+        drawArriving();
         return true;
       }
       return false;
+    }
+
+    /** Where the next card's box is, in its marker's units, and that marker's placement. */
+    private float[] nextBox;
+
+    private float[] nextMatrix;
+
+    private void drawArriving() {
+      for (Runnable card : arriving) {
+        card.run();
+      }
+      arriving.clear();
+    }
+
+    /**
+     * A card arriving in its slot, drawn by {@link #arrivalMatrix} from where it would stand in the
+     * next card's box; at its slot when the panel has no such box.
+     */
+    private void arrive(CardFrame card, float[] m, float left, float top, float right, float bottom, float seconds) {
+      float[] to = iconOnStage(card, m, left, top, right, bottom);
+      float[] from = nextBox == null ? null : iconOnStage(card, nextMatrix, nextBox[0], nextBox[1], nextBox[2], nextBox[3]);
+      float[] placed = to == null || from == null ? m : SceneRenderer.compose(arrivalMatrix(from, to, seconds), m, 0);
+      card(card, placed, left, top, right, bottom, true, 1);
     }
 
     /**
