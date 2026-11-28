@@ -27,14 +27,22 @@ final class Looks {
 
     final boolean loop;
 
+    /** Whether its matrix is composed into the unit's too: the filter object's transform flag. */
+    final boolean transform;
+
     /** The clock this tick's frame is read at. */
     int elapsed;
 
     boolean done;
 
     Running(Filter filter, boolean loop) {
+      this(filter, loop, false);
+    }
+
+    Running(Filter filter, boolean loop, boolean transform) {
       this.filter = filter;
       this.loop = loop;
+      this.transform = transform;
     }
 
     /**
@@ -136,10 +144,20 @@ final class Looks {
    * @return its handle, or null for no such filter
    */
   Running start(int id, Filter filter, boolean loop) {
+    return start(id, filter, loop, false);
+  }
+
+  /**
+   * Starts a filter on a unit, its clock at 0, with its matrix composed into the unit's where {@code
+   * transform} is set, as 16.402.20's filter object does with its transform flag.
+   *
+   * @return its handle, or null for no such filter
+   */
+  Running start(int id, Filter filter, boolean loop, boolean transform) {
     if (filter == null) {
       return null;
     }
-    Running running = new Running(filter, loop);
+    Running running = new Running(filter, loop, transform);
     filters.computeIfAbsent(id, key -> new ArrayList<>()).add(running);
     return running;
   }
@@ -185,6 +203,9 @@ final class Looks {
       for (Running running : list) {
         if (!running.done) {
           look = look.withColor(running.filter.colors(), running.frame() * 7);
+          if (running.transform) {
+            look = look.withMatrix(running.filter.matrices(), running.frame() * 6);
+          }
         }
       }
     }

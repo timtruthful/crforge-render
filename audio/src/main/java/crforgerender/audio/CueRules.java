@@ -113,6 +113,8 @@ public final class CueRules {
     boolean continuing;
     EntityState state;
     boolean charged;
+    boolean dashing;
+    int windUpTick = -1;
     boolean died;
     List<String> buffs = List.of();
     final Map<String, Integer> buffSince = new HashMap<>();
@@ -182,6 +184,7 @@ public final class CueRules {
     plays(frame, cues);
     if (told) {
       dashes(frame, entities, cues);
+      windUps(frame);
     }
     for (UiSound sound : interfaceSounds) {
       global(frame.tick(), sound.name(), sound.side(), Cue.Kind.SOUND, cues);
@@ -294,6 +297,34 @@ public final class CueRules {
         sounds(frame.tick(), name, moment, side, dash.id(), cues);
       }
     }
+  }
+
+  /**
+   * Keeps each unit's told dash wind-up start until its dash starts: while the wind-up runs the client
+   * shows no run, so no footsteps sound (docs/findings/dash-leap.md).
+   */
+  private void windUps(TickFrame frame) {
+    for (DashFrame dash : frame.dashes()) {
+      Track track = tracks.get(dash.id());
+      if (track == null) {
+        continue;
+      }
+      switch (dash.moment()) {
+        case WINDUP_STARTED -> track.windUpTick = frame.tick();
+        case STARTED -> track.windUpTick = -1;
+        case LANDED -> {
+          // Nothing of the wind-up's.
+        }
+      }
+    }
+  }
+
+  /**
+   * Whether a unit's told wind-up runs at a tick: its timer, loaded with DashCooldown and stepped by 50
+   * on its start's tick, is above 0, at an unscaled step.
+   */
+  static boolean windingUp(int windUpTick, int cooldownMs, int tick) {
+    return windUpTick >= 0 && cooldownMs > 0 && cooldownMs - TICK_MS * (tick - windUpTick + 1) > 0;
   }
 
   /**
@@ -625,9 +656,24 @@ public final class CueRules {
       moment(tick, entity, "ChargeEffect", cues);
     }
     track.charged = charged;
+    // `DashEffect` as the unit is first shown dashing: 16.402.20's character graphics update spawns it
+    // while the logic state is 3 (DASHING) and stops it as the state is not, for a row that is not a
+    // building (docs/findings/dash-leap.md). Held by the unit: a sound due after it has gone does not
+    // play. Whether stopping the effect cuts a sound still playing was not read.
+    boolean dashing = entity.state() == EntityState.DASHING && entity.kind() == EntityKind.TROOP;
+    if (dashing && !track.dashing && told) {
+      held(tick, entity.name(), "DashEffect", entity.side(), entity.id(), null, cues);
+    }
+    track.dashing = dashing;
     if (entity.state() == EntityState.ATTACKING) {
       track.attackTicks++;
-      if (windUp(row, track, entity) && told) {
+      if (windUp(
+              row,
+              track,
+              entity,
+              manifest.visualHitSpeedMs(entity.name()),
+              manifest.attackModeSet(entity.name()))
+          && told) {
         moment(tick, entity, "AttackStartEffect", cues);
       }
     } else {
@@ -636,7 +682,10 @@ public final class CueRules {
       // no new attack; a derived one starts again.
       track.attackTimerMs = entity.attack().hitSpeedMs() > 0 ? entity.attack().timerMs() : -1;
     }
-    if (isRunning(entity.state(), manifest.ingamePathfindVisible(entity.name()))) {
+    boolean windingUp =
+        entity.state() == EntityState.MOVING
+            && windingUp(track.windUpTick, manifest.dashCooldownMs(entity.name()), tick);
+    if (!windingUp && isRunning(entity.state(), manifest.ingamePathfindVisible(entity.name()))) {
       track.runTicks++;
       if (!row.loopMove()) {
         int steps = footsteps(row, track.runTicks);
@@ -667,7 +716,7 @@ public final class CueRules {
    * state's start with the load time credited and the tick's step taken, as the battle does for an
    * attack that starts afresh, and winds up on an attack's first tick if it is in the stretch.
    */
-  static boolean windUp(Row row, Track track, EntityFrame entity) {
+  static boolean windUp(Row row, Track track, EntityFrame entity, int visualHitSpeedMs, boolean modeSet) {
     int previous = track.attackTimerMs;
     track.attackTimerMs = -1;
     AttackFrame attack = entity.attack();
@@ -678,12 +727,27 @@ public final class CueRules {
     }
     int timer = toldTimer ? attack.timerMs() : row.loadTimeMs() + (track.attackTicks + 1) * TICK_MS;
     track.attackTimerMs = timer;
+    // A first-step VisualHitSpeed times the clip, and so its wind-up flag, on it: in a mode other than
+    // None the clip runs linearly and never raises the flag, except for the row named
+    // InfernoDragon_EV1, whose schedule raises it in its first cycle only (16.402.20's frame
+    // routine; docs/findings/attack-clips.md, attack-clips-009).
+    if (visualHitSpeedMs > 0) {
+      period = visualHitSpeedMs;
+      if (modeSet) {
+        if (!row.name().equals(SCHEDULED_BY_NAME) || timer >= period) {
+          return false;
+        }
+      }
+    }
     int start = period - lead(row, period);
     if (timer % period < start) {
       return false;
     }
     return previous < 0 || previous % period < start || previous / period != timer / period;
   }
+
+  /** The row the client's frame routine names: it keeps the schedule with a VisualHitSpeed. */
+  static final String SCHEDULED_BY_NAME = "InfernoDragon_EV1";
 
   /** W-05's `u` at the row's hit speed. */
   static int lead(Row row) {

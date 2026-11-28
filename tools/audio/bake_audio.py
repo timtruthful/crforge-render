@@ -70,6 +70,7 @@ MOMENTS = (
     "DestroyAtLimitEffect",
     "DashStartEffect",
     "ChargeEffect",
+    "DashEffect",
 )
 # A row whose kamikaze attack ends it: its death told with cause KAMIKAZE sounds its
 # `KamikazeEffect`, if any, and no death effect (docs/provenance/audio.md, audio-024).
@@ -77,6 +78,13 @@ KAMIKAZE = "Kamikaze"
 # A row whose run shows while it pathfinds in game: client 16.402.20 takes the run's slot in logic
 # state 7 only for it, else idle, so its footsteps follow (docs/findings/state-clips.md).
 PATHFIND_VISIBLE = "IngamePathfindVisible"
+# A row's attack clip timing columns (docs/findings/attack-clips.md, attack-clips-009): the first
+# step's `VisualHitSpeed` and whether its attack sequence's mode is not `None`, as client 16.402.20's
+# loader builds them. The wind-up sound follows the clip's schedule, which these change.
+ATTACK_SEQUENCE_MODES = {"None": 0, "StaticLoop": 1, "Hittime": 3, "Manual": 4}
+# A dashing row's wind-up length, `DashCooldown`: the client shows no run while the wind-up runs, so
+# no footsteps sound then (docs/findings/dash-leap.md).
+DASH_COOLDOWN = "DashCooldown"
 # `DestroyAtLimitEffect` fires only on a row with `DestroyAtLimit`, as it leaves at its spawn limit
 # (audio-025); a row without the flag keeps no such moment.
 LIMIT = ("DestroyAtLimitEffect", "DestroyAtLimit")
@@ -1027,7 +1035,12 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
             event_lines.append("mix\t%s\t%d\t%s\t%s" % (key, index, fmt(part["bus"]), part["group"]))
     shutil.rmtree(bank_dir, ignore_errors=True)
 
-    moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t", "pathfindvisible\t", "hit\t", "play\t", "mirror\t")) or m.split("\t")[5] in plans]
+    moment_lines = [
+        m
+        for m in moments
+        if m.startswith(("override\t", "kamikaze\t", "pathfindvisible\t", "attacktiming\t", "dash\t", "hit\t", "play\t", "mirror\t"))
+        or m.split("\t")[5] in plans
+    ]
     for m in moments:
         fields = m.split("\t")
         if fields[0] == "moment" and fields[5] not in plans:
@@ -1168,9 +1181,45 @@ def walk_rows(rows, effects, read_asset):
         if row_value(rows, kind, name, PATHFIND_VISIBLE):
             # The run, and so its footsteps, shows in INGAME_PATHFIND only for such a row.
             moments.append("pathfindvisible\t%s" % name)
+        visual, moded = attack_timing(rows, kind, name)
+        if visual > 0:
+            moments.append("attacktiming\t%s\t%d\t%d" % (name, visual, moded))
+        cooldown = row_value(rows, kind, name, DASH_COOLDOWN)
+        if isinstance(cooldown, int) and cooldown > 0:
+            moments.append("dash\t%s\t%d" % (name, cooldown))
         add_moments(effects, name, found, keys, moments, gaps)
         add_moments(effects, name, held, keys, moments, gaps, lasting=True)
     return keys, moments, row_lines, gaps
+
+
+def attack_timing(rows, kind, name):
+    """A row's first attack step's `VisualHitSpeed`, and 1 where its sequence's mode is not `None`.
+
+    As client 16.402.20's loader builds the sequence (the roster bake's `attack_order`): the order is
+    `AttackSequence`, its mode `AttackSequenceMode`'s, `StaticLoop` for none named; without it, a row
+    with no `AttackSequenceList` whose `VariableDamageTime1` is set takes the steps of its variable
+    damage in mode `Hittime`. The first step's `VisualHitSpeed` is its list entry's, or the row's own.
+    Only a sequence of two or more steps is timed by it.
+    """
+    order = row_value(rows, kind, name, "AttackSequence")
+    order = [order] if isinstance(order, int) else list(order or [])
+    listed = row_value(rows, kind, name, "AttackSequenceList") or []
+    if order:
+        mode = ATTACK_SEQUENCE_MODES.get(row_value(rows, kind, name, "AttackSequenceMode") or "StaticLoop", 0)
+    else:
+        order, mode = [0], 0
+        variable = row_value(rows, kind, name, "VariableDamageTime1")
+        if not listed and isinstance(variable, int) and variable >= 1:
+            order, mode = [0, 1], 3
+    if len(order) < 2:
+        return 0, 0
+    first = int(order[0])
+    if listed:
+        entry = listed[first] if 0 <= first < len(listed) and isinstance(listed[first], dict) else {}
+        visual = entry.get("VisualHitSpeed")
+    else:
+        visual = row_value(rows, kind, name, "VisualHitSpeed" if first == 0 else "VisualHitSpeed%d" % (first + 1))
+    return (visual if isinstance(visual, int) else 0), (1 if mode != 0 else 0)
 
 
 def walk_buff(rows, effects, name, keys, moments, gaps):

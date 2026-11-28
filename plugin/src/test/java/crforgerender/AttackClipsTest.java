@@ -278,4 +278,24 @@ class AttackClipsTest {
       assertThat(shows(units, tick, unit("Miner", EntityState.ATTACKING, 1))).isEqualTo("u_attack1_1");
     }
   }
+
+  private static Roster.Row timed(String name, int visualHitSpeedMs, int mode) {
+    String roster =
+        "{\"rows\":{\"" + name + "\":{\"kind\":\"CHARACTER\",\"hitSpeedMs\":400,"
+            + "\"attack\":{\"sequence\":[0,1,2],\"sequenceMode\":" + mode
+            + (visualHitSpeedMs > 0 ? ",\"visualHitSpeedMs\":" + visualHitSpeedMs : "") + "}}}}";
+    return Roster.parse(roster).row(name);
+  }
+
+  @Test
+  @DisplayName("a first-step VisualHitSpeed times the clip on it: linearly in a mode, except the evolved Inferno Dragon")
+  void visualHitSpeedTiming() {
+    assertThat(AttackClips.timing(timed("InfernoDragon", 1200, 3))).isEqualTo(AttackClips.Timing.LINEAR);
+    assertThat(AttackClips.timing(timed("InfernoDragon_EV1", 1200, 4)))
+        .isEqualTo(AttackClips.Timing.SCHEDULE_UNWRAPPED);
+    assertThat(AttackClips.timing(timed("Other", 1200, 0))).isEqualTo(AttackClips.Timing.SCHEDULE);
+    assertThat(AttackClips.timing(timed("Monk", 0, 1))).isEqualTo(AttackClips.Timing.SCHEDULE);
+    assertThat(AttackClips.periodMs(timed("InfernoDragon", 1200, 3), 400)).isEqualTo(1200);
+    assertThat(AttackClips.periodMs(timed("Monk", 0, 1), 800)).isEqualTo(800);
+  }
 }
