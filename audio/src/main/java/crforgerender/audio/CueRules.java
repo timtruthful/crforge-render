@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import org.crforge.presentation.AreaHitPassFrame;
 import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.CardPlayFrame;
 import org.crforge.presentation.DashFrame;
@@ -214,6 +215,7 @@ public final class CueRules {
         launch(frame.tick(), entity, entities, cues);
       }
     }
+    areaHits(frame, alive, cues);
     if (told) {
       impacts(frame.tick(), alive, cues);
     }
@@ -226,6 +228,22 @@ public final class CueRules {
     tracks.putAll(alive);
     told = true;
     return cues;
+  }
+
+  /**
+   * Each area effect's hit pass the API tells (fork API 1.5, `TickFrame.areaHitPasses`), in its order:
+   * the area row's `HitEffect`, which 16.402.20's area update plays on the area's own graphics once per
+   * pass, hit or not (audio-037). The pass carries the row's name; its side is the area's as told this
+   * tick, else as told the tick before, as an area whose life ends with its pass may be gone. A pass of
+   * an area never told sounds nothing.
+   */
+  private void areaHits(TickFrame frame, Map<Integer, Track> alive, List<Cue> cues) {
+    for (AreaHitPassFrame pass : frame.areaHitPasses()) {
+      Track track = alive.containsKey(pass.id()) ? alive.get(pass.id()) : tracks.get(pass.id());
+      if (track != null) {
+        sounds(frame.tick(), pass.name(), "AEO.HitEffect", track.side, pass.id(), cues);
+      }
+    }
   }
 
   /**

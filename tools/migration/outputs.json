@@ -1,10 +1,10 @@
 {
  "bakes": {
   "audio": {
-   "code": "57edbcd7f05ce4c550bdc2f5350f824f272b142fbf2e359d8c0d49a47ddd1a00",
+   "code": "ecddeaaa4174e16d574b73990bda13bbd17ba5a2f0be74e803b8f2d01380913b",
    "files": {
     "audio-gaps.tsv": "b70152b76277534193af7cd171b27ac585b0fc399625d827162d9f33d8dbdf93",
-    "audio-manifest.tsv": "6e96a7cf277e37a076d989314612ce815f202b5c0df4d684144cd5038db2e1aa",
+    "audio-manifest.tsv": "cf44a06e6e35fccccd89872a45de422572ff43c91d9f40522aaef37245aeb45f",
     "samples/card_champion_archer_queen/0.wav": "af425a62212ce72ec674754817c55f787c241aae10b6b898244615e316e7ffc8",
     "samples/card_champion_archer_queen/1.wav": "717962df21b27cbb309f3f65c922de1a7d871b56efa8c98eb7dce5b00bab28f5",
     "samples/card_champion_archer_queen/2.wav": "17c573702a925492a6b466a958829abe81df4f662a4806bde368f7ebde3df845",
@@ -569,6 +569,7 @@
     "samples/card_evolution_wizard/1.wav": "418fab06012abff81ff4699f21717f91f4958159fcb58dcdcdc4f4eb0f19d758",
     "samples/card_evolution_wizard/2.wav": "32c3e30983ff6e7cc6d2d12e9973d483c3e5cffc26ccd9b04723c4ae3bfcdfac",
     "samples/card_evolution_wizard/3.wav": "a31ab9b8f4a79b4c47c9574668681288f29cd09e2386f5ce4864b6633b05b506",
+    "samples/card_evolution_wizard/4.wav": "72404d5b2fdf352b52e3d78c2de1f684c11733420cd0a52a41bf274b5eb8087c",
     "samples/card_evolution_wizard/5.wav": "2133f2cb6253ca86412442581df248a1fd0fec7e3e83fcbfebc367447e9a475f",
     "samples/card_evolution_wizard/6.wav": "03fa850e8927a4623a4f78680681461157200024092dee54745bc976c7c69e85",
     "samples/card_evolution_wizard/7.wav": "8c162f77baddb704755a070559b9a26c083df7c80b073695f274fb5d17e0288f",
@@ -1067,13 +1068,13 @@
     "samples/uncategorized/2.wav": "b41ab14b40c1e49b4069986d01560b92278a4944205d94cd25f48f6d5b0a253e",
     "samples/uncategorized/3.wav": "58b1fa16b265a6e57e6a3cbc393ba2dffc491a0f1094371eb9b17334315db29a"
    },
-   "tree": "2d8e0d3a440f55c5af22dbe20032e6158a945a02ba322e7819b818493b713cd6"
+   "tree": "e1369977b789a326666e565f563c0b353f5e73aa3f8a3cff1bf6039ef9fe4fcd"
   },
   "effects": {
-   "code": "10cd9f3e62253e12cd6ba8b058def282c0d58f0b77a60d534cc30ff5e7fed861",
+   "code": "a7224d0d15e0225a9fb5449e5c727bbf1b0796848d064c3f5616598436e09f60",
    "files": {
-    "effects-manifest.json": "c46a6a1bfe5ce1089f9f8ed29f70a60a58068b26e4b9d15bc3c0041725b1ee42",
-    "effects.json": "d0b69853a4b23de9aa94daa50fad662456c6b5d7fd316d3c4a626765ca6b9bcb",
+    "effects-manifest.json": "e6dddcd85ced91875acafad64fd41afd2a2019c40d8009bb61b03cd6bd33a10c",
+    "effects.json": "21b512dee6b3dc4ad0ebdfcdd9bf5ebed8076829ef97c8698b6733ed6a05fc46",
     "sc/fx_building_clanwars_towers.json": "14f0bfca1ad534bdeb2598d00220306f99585f23b58a22beb52c188992e0e34c",
     "sc/fx_building_clanwars_towers_0.png": "6f3333b216f74e4a1028e085ed9000f5d4becebb67381a192ead269931046cd2",
     "sc/fx_building_mega_bomb.json": "6d39d1469d47f255a1c51e4e12d9cd12472c36c8790b5084d098ace76fa221ab",
@@ -1142,7 +1143,7 @@
     "sc/fx_chr_royal_hog_evolution_0.png": "8912a7b028796b8273e800e721a239f4fb000f2e8eb265805690ff73cf9104aa",
     "sc/fx_chr_skeleton_army_evolution.json": "35227a4170fb5860b669bf2494382fdbe202c7fd22d630c22891b68d31289f8e",
     "sc/fx_chr_skeleton_army_evolution_0.png": "4e82c932cc881f793c6dd24aa92bbfe5c3d3d6f38be2e5070f7f9b433803d183",
-    "sc/fx_chr_skeleton_balloon_evolution.json": "3a924a1ca30b26e376872e62fc92f68b0894302b7906ecee061b0db88b206564",
+    "sc/fx_chr_skeleton_balloon_evolution.json": "8e2319ef2ff3ac63a77003aac3f30e5f2d157acb3f5e8fde1f5e36b657a534f0",
     "sc/fx_chr_skeleton_balloon_evolution_0.png": "96c2d472924ac572229322e1b67821451c0f2724065cbce097f5923f8caa20fb",
     "sc/fx_chr_skeleton_dragon_dl.json": "2352ec79290c09be287e30bb8dacf696c6c9bc55823edcdad4a4fa992f091d13",
     "sc/fx_chr_skeleton_dragon_dl_0.png": "731ba21e145c008f8d30bd1fe7e6fb1e5eb8f8c41cdd538086eac752f8d3b2c7",
@@ -1158,7 +1159,7 @@
     "sc/fx_chr_zap_machine_0.png": "c146fc7b5d13f67a09c4e7fbd033505c7539ab500732f68c6ffd7f7a98e80c51",
     "sc/fx_effects.json": "d66114a537ec03aa2e2728285882ef5b7cf174ddcf58e996d952860139071e9d",
     "sc/fx_effects_0.png": "6700d4efcb74130cb7211063435157de3cbad1bd39347b2e4e59d6322ee1fd9f",
-    "sc/fx_effects_evolution.json": "f5d5b02f6d06145dd7e821976e695acf1397b9b30d6cf4a94d51285ba3a1ccf9",
+    "sc/fx_effects_evolution.json": "cc34602581f5b1ba098f77a124494929c8f81754c04ef91dd59ff6d91c4832ff",
     "sc/fx_effects_evolution_0.png": "6638aeeb5ce46ec05172c44ca6348c04153ac2d133dfb62e931001829b65fb05",
     "sc/fx_spell_royale_delivery_dl.json": "3ce02e028225c1e5e2342fb5748de9e3ab1e2801e579403f9dc1d1d689d85ce9",
     "sc/fx_spell_royale_delivery_dl_0.png": "05213be801f522f3d9628b956bfbe2c63ca87a0a03c55727b05bdb532abd899f",
@@ -1169,7 +1170,7 @@
     "sc/fx_vfx_autochess.json": "b7570d36faf177b9b7073f6a596a08d3f36b676f708959d3d593e7da8362c7cc",
     "sc/fx_vfx_autochess_0.png": "cdbbb4b070348a21dda4dd14e0f5b8d745cd54d05b3f2ee601ddab8a412aa5a1"
    },
-   "tree": "1f23a1ebda08d24ffc2f672740ce6c2437060c2aadb0ff6691e5719595807aa7"
+   "tree": "5bd1d7ea021cdb06f656613467ac366fc141e75ae767a22b10efc33f11e57451"
   },
   "hud": {
    "code": "d2b5c7639ddf23638e24fa1faa1f250176c7df2127b677b80f3f767d3bc6b2a3",

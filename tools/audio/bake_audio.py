@@ -92,6 +92,8 @@ CONTINUOUS = "ContinuousEffect"
 # baked as `AEO.<column>`, so that no name a unit row also has can collide.
 AREA_KIND = "AEO"
 AREA_MOMENTS = ("ScaledEffect", "LoopingEffect", "OneShotEffect")
+# An area's `HitEffect`, once on each of its hit passes (audio-037; the fork's `TickFrame.areaHitPasses`).
+AREA_HIT = "HitEffect"
 # A buff's columns as the 16.402.20 buff graphics object plays them (audio-019): `Effect` once as it
 # appears, and the rest held until it goes. Baked as `BUFF.<column>`.
 BUFF_KIND = "BUFF"
@@ -1110,6 +1112,10 @@ def walk_rows(rows, effects, read_asset):
                 if isinstance(effect, str) and effect:
                     found = moment_effects(effects, name, kind + "." + column, effect, gaps)
                     add_moments(effects, name, found, keys, moments, gaps, lasting=True)
+            effect = row_value(rows, kind, name, AREA_HIT)
+            if isinstance(effect, str) and effect:
+                found = moment_effects(effects, name, kind + "." + AREA_HIT, effect, gaps)
+                add_moments(effects, name, found, keys, moments, gaps)
             continue
         if kind == BUFF_KIND:
             walk_buff(rows, effects, name, keys, moments, gaps)

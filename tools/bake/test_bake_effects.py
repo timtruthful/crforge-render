@@ -273,6 +273,25 @@ class RowTest(unittest.TestCase):
         self.assertIsNone(bake_effects.row_value(table, state, "Hut"))
         self.assertIn({"where": "Hut", "filter": "missing", "file": "sc/effects.sc", "why": "no such filter clip"}, state.gaps)
 
+    def test_a_row_keeps_the_clips_its_makers_name_and_its_animator_without_a_drop_clip(self):
+        rows = {
+            ("CHARACTER", "Ram"): {
+                "DeployBaseAnimExportName": "custom",
+                "SpawnDeployBaseAnim": "custom",
+                "DeathSpawnDeployBaseAnim": "missing",
+            },
+            ("CHARACTER", "Rider"): {"UseAnimator": True},
+            ("AEO", "Yard"): {"SpawnDeployBaseAnim": "custom"},
+        }
+        table, state = self.state(rows)
+        self.assertEqual(
+            bake_effects.row_value(table, state, "Ram"),
+            {"CHARACTER": {"deployFilter": "custom", "spawnDeployFilter": "custom"}},
+        )
+        self.assertEqual(bake_effects.row_value(table, state, "Rider"), {"CHARACTER": {"useAnimator": True}})
+        self.assertEqual(bake_effects.row_value(table, state, "Yard"), {"AEO": {"spawnDeployFilter": "custom"}})
+        self.assertIn({"where": "Ram", "filter": "missing", "file": "sc/effects.sc", "why": "no such filter clip"}, state.gaps)
+
     def test_a_buff_with_only_a_filter_is_kept(self):
         table, state = self.state({("BUFF", "Freeze"): {"FilterFile": "sc/effects.sc", "FilterExportName": "f"}})
         self.assertEqual(bake_effects.row_value(table, state, "Freeze"), {"BUFF": {"filter": "effects:f"}})

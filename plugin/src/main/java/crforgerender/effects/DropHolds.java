@@ -24,7 +24,12 @@ public final class DropHolds {
 
   private static final int TICK_MS = 50;
 
-  /** A unit whose drop the client's graphics release once it has run its mark's deploy time. */
+  /**
+   * A unit whose drop the client's graphics release once it has run its mark's deploy time.
+   *
+   * @param id the unit
+   * @param filter its drop clip, or "" for a row with none
+   */
   public record Release(int id, String filter) {}
 
   private record Held(int startTick, int markMs, String filter) {}
@@ -87,9 +92,10 @@ public final class DropHolds {
   }
 
   /**
-   * Which units hold their drop to a mark, by the effects bake's rows and the art: a unit's drop clip
-   * when its row has directional clips, whose graphics take a mark only with UseAnimator, and a drop
-   * clip; null otherwise.
+   * Which units hold their drop to a mark, by the effects bake's rows and the art: a unit whose row has
+   * directional clips and UseAnimator, whose graphics take a mark and hold its SpawnEffect and alpha to
+   * it, drop clip or none. Its drop clip, or "" for a row with none (its release starts no clip); null
+   * for a unit that holds nothing.
    */
   public static Function<EntityFrame, String> holder(EffectTable table, ClipFacts clips) {
     return entity -> {
@@ -97,10 +103,10 @@ public final class DropHolds {
       if (row == null) {
         row = table.row(entity.name(), "BUILDING");
       }
-      if (row == null || row.deployFilter() == null || !row.useAnimator() || !clips.directional(entity)) {
+      if (row == null || !row.useAnimator() || !clips.directional(entity)) {
         return null;
       }
-      return row.deployFilter();
+      return row.deployFilter() == null ? "" : row.deployFilter();
     };
   }
 
