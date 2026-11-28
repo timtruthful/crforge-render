@@ -53,7 +53,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import texture2ddecoder
 from PIL import Image
 
-from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sha, truthy, unpack, write_json
+from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, attack_order, number, short_sha, truthy, unpack, write_json
 
 # The actors this bake draws: the first (docs/findings/3d-first-actor.md), then the forms that need
 # nothing more than several meshes on one skin and the rest-pose face rule, then the forms whose attack
@@ -63,7 +63,8 @@ from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, number, short_sh
 # then the hero Knight, whose states are Selectors on EquipState, then the heroes whose material
 # overrides lay a normal map over the embedded material, three of them with suffix-named sides, then
 # the evolved Angry Barbarians and the hero Barbarian Barrel, whose states are Selectors on PropState,
-# the value the battle sets
+# the value the battle sets, then the hero Electro Wizard, whose ability attacks have no release
+# marker, so the client never switches to them
 # (docs/findings/3d-more-actors.md).
 # Every other 3D form is refused by a gate here or is left out for a reason that page lists.
 ACTORS = (
@@ -93,6 +94,7 @@ ACTORS = (
     "AngryBarbarian_EV1_2",
     "BarbLogBarbarianHero",
     "BarbLogBarbarianHeroNaked",
+    "ElectroWizardHero",
 )
 
 GLOBALS = "assets/csv_client/client_globals.csv"
@@ -731,10 +733,16 @@ def attack_sequence(row, states, remap):
     animation at slot 6 or 7 (docs/findings/3d-more-actors.md, "Attack sequences"). A row the client
     times by `AttackStateCount`, or that sets `ResetHitTimerWhenNoTarget` (another branch of the
     switch, not read in full), is refused rather than drawn by the wrong rule; so is a step whose
-    state is not baked, is a `Random`, or has no release marker to time its switch by (release_frame).
-    A step whose state is a `Selector` (the evolved Angry Barbarians' `Attack`, on `PropState`) is
-    timed by the entry its parameter enters, so each of its entries must be a clip state with a
-    release marker."""
+    state is not baked or is a `Random`. A step whose state is a `Selector` (the evolved Angry
+    Barbarians' `Attack`, on `PropState`) is timed by the entry its parameter enters, so each of its
+    entries must be a clip state with a release marker.
+
+    A later step whose clip state has no release marker at all (marked; the hero Electro Wizard's
+    ability attacks) is kept: the client's switch times the step's clip with no label, which gives
+    frame 0 within the cycle, so it never takes the step (docs/findings/3d-more-actors.md, "Attack
+    sequences", read in client 16.402.20). The first step must have one, as it is shown in such a
+    step's place. A row whose first step sets a `VisualHitSpeed` other than its `HitSpeed` is refused:
+    that period, and its letting go of the step on every update, are not drawn."""
     order = row.get("AttackSequence") or []
     if not isinstance(order, list) or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in order):
         raise Refused("AttackSequence is not a list of entries: %r" % (order,))
@@ -744,7 +752,11 @@ def attack_sequence(row, states, remap):
         raise Refused("the attack states follow AttackStateCount, which is not drawn")
     if row.get("ResetHitTimerWhenNoTarget"):
         raise Refused("ResetHitTimerWhenNoTarget changes the attack sequence's switch, which is not drawn")
-    for entry in order:
+    _, _, entries = attack_order(row)
+    visual = number(entries[order[0]], "VisualHitSpeed") if order[0] < len(entries) else 0
+    if visual > 0 and visual != number(row, "HitSpeed"):
+        raise Refused("the first attack step's VisualHitSpeed %d is not the row's HitSpeed, which is not drawn" % visual)
+    for step, entry in enumerate(order):
         name = remap.get(str(SEQUENCE_SLOTS.get(entry, ATTACK_SLOT)))
         state = states.get(name)
         if state is None:
@@ -753,9 +765,15 @@ def attack_sequence(row, states, remap):
         for shown in entered:
             if "random" in shown:
                 raise Refused("attack sequence entry %d's ASM state %s is or enters a Random" % (entry, name))
-            if release_frame(shown["markers"]) <= 0:
+            if release_frame(shown["markers"]) <= 0 and (step == 0 or "selector" in state or marked(shown["markers"])):
                 raise Refused("attack sequence entry %d's ASM state %s has no release marker" % (entry, name))
     return list(order)
+
+
+def marked(markers):
+    """Whether a state names a release marker at all: the client's label lookup finds `action_frame`
+    or `action_frame1`, even at frame 0, where an unmarked clip gives -1."""
+    return "action_frame" in markers or "action_frame1" in markers
 
 
 def release_frame(markers):

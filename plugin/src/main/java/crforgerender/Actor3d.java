@@ -222,6 +222,15 @@ final class Actor3d {
     }
 
     /**
+     * Whether the state names a release marker at all, {@code action_frame} or {@code action_frame1},
+     * even at frame 0: the client's label lookup finds it, where a clip with neither gives -1 and is
+     * not scheduled (docs/findings/3d-more-actors.md, "Attack sequences").
+     */
+    boolean marked() {
+      return markers.containsKey("action_frame") || markers.containsKey("action_frame1");
+    }
+
+    /**
      * The frame the client times an attack by: its {@code action_frame}, else its {@code
      * action_frame1}, or 0 for neither. Read in client 16.402.20's attack frame routine, so
      * approximated (docs/findings/3d-more-actors.md, "The Mega Minion's attack marker"): it falls
@@ -591,7 +600,9 @@ final class Actor3d {
           throw new IllegalArgumentException(
               name + "'s attack sequence step " + step + " names no baked clip state: " + named);
         }
-        if (state.release() <= 0) {
+        // A later step's clip state may have none: the client never switches to it, and the first
+        // step is shown in its place (Actors3d.switchesStep, Actors3d.drawnStep).
+        if (state.release() <= 0 && (step == 0 || asked.isSelector() || state.marked())) {
           throw new IllegalArgumentException(name + "'s attack sequence state " + state.name() + " has no release marker");
         }
       }

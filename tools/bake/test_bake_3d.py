@@ -896,6 +896,20 @@ class AttackSequences(unittest.TestCase):
             with self.assertRaises(Refused):
                 attack_sequence(row, states, self.REMAP)
 
+    def test_a_later_step_with_no_marker_at_all_is_kept_and_a_first_one_refused(self):
+        # The hero Electro Wizard's ability attacks: the client never switches to such a step.
+        unmarked = dict(self.states("Attack"), Attack2={"clip": "c/Attack2", "markers": {}}, Attack3={"clip": "c/Attack2", "markers": {}})
+        self.assertEqual(attack_sequence({"AttackSequence": [0, 1, 2]}, unmarked, self.REMAP), [0, 1, 2])
+        with self.assertRaises(Refused):
+            attack_sequence({"AttackSequence": [1, 0]}, unmarked, self.REMAP)
+
+    def test_a_first_step_visual_hit_speed_other_than_the_hit_speed_is_refused(self):
+        states = dict(self.states("Attack"), Attack2={"clip": "c/Attack2", "markers": {}})
+        row = {"AttackSequence": [0, 1], "HitSpeed": 1800, "AttackSequenceList": [{"VisualHitSpeed": 1800}, {}]}
+        self.assertEqual(attack_sequence(row, states, self.REMAP), [0, 1])
+        with self.assertRaises(Refused):
+            attack_sequence(dict(row, AttackSequenceList=[{"VisualHitSpeed": 1200}, {}]), states, self.REMAP)
+
     def test_a_step_that_is_a_selector_is_drawn_when_each_entry_is_a_timed_clip(self):
         # The evolved Angry Barbarians': Attack is a Selector on PropState over two timed clips.
         row = {"AttackSequence": [0, 1]}

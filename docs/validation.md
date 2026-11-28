@@ -31,7 +31,7 @@ tools/validate/validate.sh [--update] [--out DIR] ITEM...
 
 | Item | What it runs |
 |---|---|
-| `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d` | That scene gate: the battle gate on every tick, the scenes held to `traces/<trace>.scenes.sha256`, the frames written to `DIR/<task>/frames/` |
+| `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`, `renderHeroes3d` | That scene gate: the battle gate on every tick, the scenes held to `traces/<trace>.scenes.sha256`, the frames written to `DIR/<task>/frames/` |
 | `cues:<name>[,...]` | `:harness:audioReplay -Pcrforge.only=<names>`: those traces' cue logs (`traces/<name>.cues.txt`), or a sweep folder's hash (`sweep` for `traces/sweep.cues.sha256`); no other trace is played |
 | `sim` | `:harness:simTraces` twice, in fresh JVMs; the two files must be equal |
 | `bake:<bake>[,...]` | `rehearse.py --only`: those bakes must reproduce their committed baseline entry. Needs the raw package (below) |

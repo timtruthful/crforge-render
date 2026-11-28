@@ -50,6 +50,11 @@ import org.crforge.desktop.battle.BattleSession;
  *       on without it and takes up another after its cooldown. Their states are ASM {@code Selector}s on {@code
  *       PropState}, the value the battle sets. Side 1 plays a Knight and a Musketeer to meet them.
  *       It ends before they take side 1's king tower.
+ *   <li>{@code 3d-heroes.json} (docs/findings/3d-more-actors.md): side 0 plays its hero Electro
+ *       Wizard in the left lane and its hero Elite Archer in the right, and taps the Electro
+ *       Wizard's ability once it fights; side 1 plays its hero Mega Minion, a flyer, and a Knight
+ *       in the left lane. The Mega Minion's ability is not tapped: the battle core refuses it with
+ *       no champion found for its hand-over (docs/findings/3d-more-actors.md).
  * </ul>
  *
  * <p>A side's plays are given in order, each as soon as its tick has come, its card is in the hand
@@ -282,7 +287,38 @@ public final class WriteActorTrace {
           // Before the evolved Angry Barbarians take side 1's king tower, which ends the match.
           1040);
 
-  static final List<Script> SCRIPTS = List.of(MINION_GIANT, FORMS, RANDOM, SEQUENCES, WINGS, SHIELD, PROPS);
+  /** Side 0: the Electro Wizard and the Elite Archer in the hero slots. */
+  private static final List<String> HEROES_DECK_0 =
+      List.of("ElectroWizard", "EliteArcher", "Skeletons", "IceSpirits", "Bats", "Knight", "Arrows", "Fireball");
+
+  private static final int[] HEROES_SLOTS_0 = {
+    MatchSide.HERO_SLOT, MatchSide.HERO_SLOT, 0, 0, 0, 0, 0, 0
+  };
+
+  /** Side 1: the Mega Minion in a hero slot. */
+  private static final List<String> HEROES_DECK_1 =
+      List.of("MegaMinion", "Knight", "Archer", "Skeletons", "IceSpirits", "Musketeer", "Arrows", "Zap");
+
+  private static final int[] HEROES_SLOTS_1 = {MatchSide.HERO_SLOT, 0, 0, 0, 0, 0, 0, 0};
+
+  static final Script HEROES =
+      new Script(
+          "3d-heroes.json",
+          HEROES_DECK_0,
+          HEROES_SLOTS_0,
+          HEROES_DECK_1,
+          HEROES_SLOTS_1,
+          List.of(
+              new Play(0, "ElectroWizard", 0, LEFT_LANE_X, 6000),
+              new Play(0, "EliteArcher", 0, RIGHT_LANE_X, 6000),
+              new Play(1, "MegaMinion", 0, LEFT_LANE_X, 24000),
+              new Play(1, "Knight", 300, LEFT_LANE_X, 22000),
+              // Once the Electro Wizard fights: its ability, whose attacks are its sequence's steps
+              // 1 and 2, which the client never switches to (docs/findings/3d-more-actors.md).
+              Play.ability(0, "ElectroWizard", 400)),
+          1000);
+
+  static final List<Script> SCRIPTS = List.of(MINION_GIANT, FORMS, RANDOM, SEQUENCES, WINGS, SHIELD, PROPS, HEROES);
 
   private static final String ARENA = "Arena1";
 

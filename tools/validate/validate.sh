@@ -5,7 +5,7 @@
 #
 # ITEM is one of:
 #   renderSlice renderBattle rosterSweep renderActor renderForms3d renderRandom3d
-#   renderSequences3d renderWings3d renderShield3d renderProps3d
+#   renderSequences3d renderWings3d renderShield3d renderProps3d renderHeroes3d
 #                       a scene gate: the battle gate on every tick, and the scenes held to the
 #                       committed traces/<trace>.scenes.sha256, in a fresh JVM
 #   cues:<name>[,...]   the sound cue gate (audioReplay) for those traces (traces/<name>.json) or
@@ -42,6 +42,7 @@ SCENE_GATES=(
   renderWings3d:traces/3d-wings.json
   renderShield3d:traces/3d-shield.json
   renderProps3d:traces/3d-props.json
+  renderHeroes3d:traces/3d-heroes.json
 )
 
 usage() { sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }

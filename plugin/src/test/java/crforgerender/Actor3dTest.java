@@ -736,15 +736,44 @@ class Actor3dTest {
   }
 
   @Test
-  void aSequenceWithOneEntryOrAStepWithNoTimedClipStateIsRefused() {
+  void aSequenceWithOneEntryOrAStepWithNoClipStateOrAFirstStepWithNoMarkerIsRefused() {
     for (Runnable parse :
         List.<Runnable>of(
             () -> sequenceActor("[1]", "{\"action_frame\":7}"),
             () -> sequenceActor("[0,2]", "{\"action_frame\":7}"),
             () -> sequenceActor("[0,-1]", "{\"action_frame\":7}"),
-            () -> sequenceActor("[0,1]", "{}"))) {
+            () -> sequenceActor("[1,0]", "{}"))) {
       assertThatThrownBy(parse::run).isInstanceOf(IllegalArgumentException.class);
     }
+  }
+
+  @Test
+  void aLaterStepWithNoReleaseMarkerIsNeverTakenAndTheFirstStepShowsInItsPlace() {
+    // The hero Electro Wizard's ability attacks: the client times such a clip with no label, which
+    // gives frame 0 within the cycle, so it never switches to the step (docs/findings/3d-more-actors.md).
+    Actor3d actor = sequenceActor("[0,1]", "{}");
+    assertThat(actor.states.get("Attack2").release()).isZero();
+    for (int ticks = 0; ticks <= 40; ticks++) {
+      assertThat(Actors3d.switchesStep(actor, null, 1, "attack1", derived(actor, ticks))).isFalse();
+    }
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor));
+    // Step 0 is held from its wind-up; the battle then steps on to 1, which is never taken.
+    for (int tick = 100; tick <= 160; tick++) {
+      EntityFrame attacking = giantling(7, EntityState.ATTACKING, tick - 100 <= 15 ? 0 : 1, timerFrom100(tick));
+      actors.tick(tick(tick, attacking));
+      Scene.Actor shown = actors.scene(attacking, tick, 0, 0, 0);
+      assertThat(shown.state()).as("tick %d", tick).isEqualTo("Attack");
+      assertThat(shown.frame())
+          .isEqualTo(Actors3d.frame(actor, actor.states.get("Attack"), "attack1", tick - 100, derived(actor, tick - 100)));
+    }
+    // An attack begun at that step, none held, draws the first step in its place.
+    EntityFrame fresh = giantling(8, EntityState.ATTACKING, 1, timerFrom100(100));
+    actors.tick(tick(161, fresh));
+    assertThat(actors.scene(fresh, 161, 0, 0, 0).state()).isEqualTo("Attack");
+    assertThat(Actors3d.drawnStep(actor, fresh, AttackClips.NO_STEP, 1)).isZero();
+    assertThat(Actors3d.drawnStep(actor, fresh, 0, 1)).isZero();
+    // A step with its marker is drawn while none is held, as before.
+    assertThat(Actors3d.drawnStep(sequenceActor(), fresh, AttackClips.NO_STEP, 1)).isEqualTo(1);
   }
 
   @Test

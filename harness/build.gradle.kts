@@ -312,9 +312,17 @@ tasks.register<JavaExec>("renderProps3d") {
     renders("traces/3d-props.json", "traces/3d-props.scenes.sha256", "render-props-3d")
 }
 
+// Renders the battle of the hero Electro Wizard, the hero Elite Archer and the hero Mega Minion to
+// PNG frames, with the same gates.
+tasks.register<JavaExec>("renderHeroes3d") {
+    group = "application"
+    description = "Renders traces/3d-heroes.json to PNG frames (needs a GL context)."
+    renders("traces/3d-heroes.json", "traces/3d-heroes.scenes.sha256", "render-heroes-3d")
+}
+
 // Writes traces/minion-giant.json, traces/3d-forms.json, traces/3d-random.json,
-// traces/3d-sequences.json, traces/3d-wings.json, traces/3d-shield.json and traces/3d-props.json
-// anew: the 3D actors' fixed replays.
+// traces/3d-sequences.json, traces/3d-wings.json, traces/3d-shield.json, traces/3d-props.json and
+// traces/3d-heroes.json anew: the 3D actors' fixed replays.
 tasks.register<JavaExec>("writeActorTrace") {
     group = "application"
     description = "Plays the scripted 3D actor battles on the battle core and writes them as replays."

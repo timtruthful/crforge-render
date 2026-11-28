@@ -407,6 +407,11 @@ final class Actors3d {
    * would show a frame past 0, which is once its wind-up has begun. Until then the step before goes
    * on, through its follow-through. The timer is the battle's, told ({@link
    * AttackTime}).
+   *
+   * <p>A step whose clip state has no release marker (the hero Electro Wizard's ability attacks) is
+   * never taken: the client times its clip with no label, which gives frame 0 within the cycle
+   * (read in client 16.402.20's attack frame rule, so approximated; docs/findings/3d-more-actors.md,
+   * "Attack sequences").
    */
   static boolean switchesStep(Actor3d actor, EntityFrame entity, int step, String token, AttackTime attack) {
     if (actor.attackSequence.isEmpty()
@@ -417,6 +422,9 @@ final class Actors3d {
       return false;
     }
     Actor3d.State state = actor.states.get(entered(actor, actor.sequenceState(step), entity));
+    if (!state.marked()) {
+      return false;
+    }
     Actor3d.Clip clip = actor.clips.get(state.clip());
     return ClipClock.attackFrame(
             attack.timerMs() % attack.periodMs(),
@@ -611,7 +619,26 @@ final class Actors3d {
         entity,
         track.state,
         Scene.Units.action(entity, actor.ingamePathfindVisible),
-        AttackClips.drawnStep(actor.attackSequence, track.shownStep, entity.attack().sequenceIndex()));
+        drawnStep(actor, entity, track.shownStep, entity.attack().sequenceIndex()));
+  }
+
+  /**
+   * The step an attack draws: the step held, or while none is held the battle's ({@link
+   * AttackClips#drawnStep}), as the 2D roster draws it where the client's slot is not established.
+   * A battle's step whose clip state has no release marker is never taken ({@link #switchesStep}),
+   * so while none is held the first step is drawn in its place: the client's slot there comes from
+   * its read outside the step list (docs/findings/attack-clips.md), not established, as the 2D
+   * roster draws the first step's clip where the Mighty Miner's comes from it.
+   */
+  static int drawnStep(Actor3d actor, EntityFrame entity, int held, int battle) {
+    int step = AttackClips.drawnStep(actor.attackSequence, held, battle);
+    if (held == AttackClips.NO_STEP && step != 0 && !actor.attackSequence.isEmpty()) {
+      Actor3d.State state = actor.states.get(entered(actor, actor.sequenceState(step), entity));
+      if (!state.marked()) {
+        return 0;
+      }
+    }
+    return step;
   }
 
   private static Shown shown(Actor3d actor, Track track, EntityFrame entity, String shownState, int tick) {
