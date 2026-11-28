@@ -81,7 +81,7 @@ PATHFIND_VISIBLE = "IngamePathfindVisible"
 # A row's attack clip timing columns (docs/findings/attack-clips.md, attack-clips-009): the first
 # step's `VisualHitSpeed` and whether its attack sequence's mode is not `None`, as client 16.402.20's
 # loader builds them. The wind-up sound follows the clip's schedule, which these change.
-ATTACK_SEQUENCE_MODES = {"None": 0, "StaticLoop": 1, "Hittime": 3, "Manual": 4}
+ATTACK_SEQUENCE_MODES = {"None": 0, "StaticLoop": 1, "HittimeLoop": 2, "Hittime": 3, "Manual": 4}
 # A dashing row's wind-up length, `DashCooldown`: the client shows no run while the wind-up runs, so
 # no footsteps sound then (docs/findings/dash-leap.md).
 DASH_COOLDOWN = "DashCooldown"
@@ -1199,7 +1199,8 @@ def attack_timing(rows, kind, name):
     `AttackSequence`, its mode `AttackSequenceMode`'s, `StaticLoop` for none named; without it, a row
     with no `AttackSequenceList` whose `VariableDamageTime1` is set takes the steps of its variable
     damage in mode `Hittime`. The first step's `VisualHitSpeed` is its list entry's, or the row's own.
-    Only a sequence of two or more steps is timed by it.
+    Only a sequence of two or more steps is timed by it, and none with a step that disables attack
+    animation frame matching (the roster bake leaves that row's sequence out).
     """
     order = row_value(rows, kind, name, "AttackSequence")
     order = [order] if isinstance(order, int) else list(order or [])
@@ -1215,6 +1216,9 @@ def attack_timing(rows, kind, name):
         return 0, 0
     first = int(order[0])
     if listed:
+        steps = [listed[step] if 0 <= step < len(listed) and isinstance(listed[step], dict) else {} for step in map(int, order)]
+        if any(step.get("DisableAttackAnimationFrameMatching") not in (None, "", False, "false", "FALSE", 0, "0") for step in steps):
+            return 0, 0
         entry = listed[first] if 0 <= first < len(listed) and isinstance(listed[first], dict) else {}
         visual = entry.get("VisualHitSpeed")
     else:

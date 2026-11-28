@@ -419,6 +419,25 @@ class Tables(unittest.TestCase):
         # A one-step row is not timed by its VisualHitSpeed; the variable damage makes two steps, Hittime.
         self.assertEqual([m for m in moments if m.startswith("attacktiming")], ["attacktiming\tInferno\t1200\t1"])
 
+    def test_a_step_that_disables_frame_matching_leaves_the_row_untimed(self):
+        rows = {
+            ("CHARACTER", "Timed"): {
+                "AttackSequence": [0, 1],
+                "AttackSequenceMode": "HittimeLoop",
+                "AttackSequenceList": [{"VisualHitSpeed": 700}, {"VisualHitSpeed": 900}],
+            },
+            ("CHARACTER", "Off"): {
+                "AttackSequence": [0, 1],
+                "AttackSequenceMode": "None",
+                "AttackSequenceList": [
+                    {"VisualHitSpeed": 1800, "DisableAttackAnimationFrameMatching": True},
+                    {"VisualHitSpeed": 900},
+                ],
+            },
+        }
+        self.assertEqual(bake.attack_timing(rows, "CHARACTER", "Timed"), (700, 1))
+        self.assertEqual(bake.attack_timing(rows, "CHARACTER", "Off"), (0, 0))
+
     def test_a_limit_effect_needs_destroy_at_limit_and_landing_is_kept(self):
         rows = {}
         bake.read_rows(
