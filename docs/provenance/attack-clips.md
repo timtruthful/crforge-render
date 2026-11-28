@@ -97,4 +97,3 @@ Findings: [`../findings/attack-clips.md`](../findings/attack-clips.md) (issue #1
 - version: 16.402.20; data and art 16.635.3
 - method: decompile reads; `AttackClipsTest`, `ClipClockTest`, `CueRulesTest`.
 - confidence: Known (code). **Believed**: that the out-of-bounds index lands on a step with 1200; that the clip holds its last frame past it.
-
