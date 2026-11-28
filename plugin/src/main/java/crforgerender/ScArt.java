@@ -133,8 +133,6 @@ final class ScArt {
 
   final int[] colors;
 
-  private final Map<Integer, Float> reaches = new HashMap<>();
-
   /** Each clip's children's names, in the HUD's bake only. */
   private final Map<Integer, String[]> names = new HashMap<>();
 
@@ -319,49 +317,5 @@ final class ScArt {
   Clip export(String name) {
     Integer id = exports.get(name);
     return id == null ? null : clips.get(id);
-  }
-
-  /**
-   * The furthest any point of an export reaches from its origin along x, over every frame of it and
-   * of the clips nested in it, in clip units: what a radius can be fitted to.
-   */
-  float halfWidth(String export) {
-    Integer id = exports.get(export);
-    return id == null ? 0 : reach(id);
-  }
-
-  private float reach(int id) {
-    Float known = reaches.get(id);
-    if (known != null) {
-      return known;
-    }
-    Clip clip = clips.get(id);
-    float furthest = 0;
-    if (clip == null) {
-      return furthest;
-    }
-    for (int[] frame : clip.frames()) {
-      for (int i = 0; i < frame.length; i += 3) {
-        int object = clip.children()[frame[i]];
-        int m = frame[i + 1] * 6;
-        float a = matrices[m];
-        float c = matrices[m + 2];
-        float tx = matrices[m + 4];
-        List<Strip> strips = shapes.get(object);
-        if (strips != null) {
-          for (Strip strip : strips) {
-            float[] p = strip.points();
-            for (int k = 0; k < p.length; k += 4) {
-              furthest = Math.max(furthest, Math.abs(a * p[k] + c * p[k + 1] + tx));
-            }
-          }
-        } else if (object != id) {
-          // A nested clip: its reach scaled by the placement. Bounded, since clips do not recurse.
-          furthest = Math.max(furthest, Math.abs(tx) + Math.abs(a) * reach(object));
-        }
-      }
-    }
-    reaches.put(id, furthest);
-    return furthest;
   }
 }

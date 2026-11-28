@@ -74,6 +74,10 @@ class SceneTest {
           "shadowDisableRotate":true},
         "Frost":{"kind":"AEO","components":{"OneShotEffect":{"loop":false,
           "blue":[{"sc":"s","export":"f","timeMs":100,"layer":"Above","scalePercent":100}],
+          "red":[]}}},
+        "Ground":{"kind":"AEO","components":{"ScaledEffect":{"loop":true,
+          "blue":[{"sc":"s","export":"f","timeMs":0,"layer":"Base","scalePercent":87},
+            {"sc":"s","export":"n","timeMs":0,"layer":"Base","scalePercent":100}],
           "red":[]}}}}}
       """;
 
@@ -852,6 +856,29 @@ class SceneTest {
           Scene.of(null, frame, 1f, units, 0).items().stream().filter(i -> i.sprite() != null).count();
       // Starts at 100 ms, and the clip of 2 frames at 20 fps runs 100 ms.
       assertThat(sprites).isEqualTo(tick >= 2 && tick < 4 ? 1 : 0);
+    }
+  }
+
+  @Test
+  @DisplayName("an area's ScaledEffect parts keep the art's scale and their own, whatever its radius")
+  void scaledEffectKeepsItsScale() {
+    for (int radius : List.of(1000, 4000)) {
+      Scene.Units units = units();
+      TickFrame frame =
+          tick(
+              0,
+              new EntityFrame(
+                  9, EntityKind.AREA_EFFECT, 0, "Ground", 0, 0, radius, 50, 100, 0, 0, false, false,
+                  EntityState.NONE, false, false, false, 0, 0, 0, 100, 0, 0, 0));
+      units.tick(frame, 0);
+      List<Float> scales =
+          Scene.of(null, frame, 1f, units, 0).items().stream()
+              .map(Scene.Item::sprite)
+              .filter(sprite -> sprite != null)
+              .map(Scene.Sprite::scale)
+              .toList();
+      // Client 16.402.20 gives the run no radius: 40 game units a clip unit, times the part's own.
+      assertThat(scales).containsExactlyInAnyOrder(40f * 87 / 100, 40f);
     }
   }
 

@@ -1181,13 +1181,10 @@ final class Scene {
         }
         int clock = run / ClipClock.TICK_MS;
         int frame = ClipClock.loopFrame(clock, clip.fps(), frames);
+        // Every column's parts, the ScaledEffect's too, at the art's own scale and the part's: client
+        // 16.402.20's area graphics give the ScaledEffect's run no radius, and each part of one effect
+        // shares the scale (docs/findings/area-scale.md).
         float scale = GAME_UNITS_PER_CLIP_UNIT * part.scalePercent() / 100f;
-        if (parts.column().equals("ScaledEffect") && entity.radius() > 0) {
-          float half = art.halfWidth(part.export());
-          if (half > 0) {
-            scale = entity.radius() / half;
-          }
-        }
         Sprite sprite =
             new Sprite(
                 entity.id(), entity.side(), row.name(), part.sc(), part.export(), frame, false, x, y, 0, scale, 0,

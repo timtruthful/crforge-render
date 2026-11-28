@@ -83,7 +83,7 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - confidence: not applicable.
 
 ### roster-area-effects: what an area effect shows
-- decision: the `SWF` parts of its `ScaledEffect`, `LoopingEffect` and `OneShotEffect`, nesting flattened, by side through `EnemyVersion`. Each part starts at its `Time` from the entity's first tick. A scaled part is fitted to the radius by its reach. Particle emitters, filters and sounds are not played. A row with no `SWF` part is a stand-in circle.
+- decision: the `SWF` parts of its `ScaledEffect`, `LoopingEffect` and `OneShotEffect`, nesting flattened, by side through `EnemyVersion`. Each part starts at its `Time` from the entity's first tick. A scaled part is fitted to the radius by its reach. The fit is superseded by [`area-scaled-effect`](area-scale.md#area-scaled-effect-a-scaledeffects-parts-keep-the-arts-scale) (issue #173): every part is drawn at the art's scale. Particle emitters, filters and sounds are not played. A row with no `SWF` part is a stand-in circle.
 - source:
     - table: `area_effect_objects*.toml`, `legacy_vfx/effects.json`
     - findings: W-16's composition and layer table
