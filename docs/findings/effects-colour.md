@@ -79,6 +79,30 @@ The plugin does the same on its camera's screen (`camera`; with no location, its
 | `AttackStartEffect` (the Tesla's is `Tesla_beam`) | As it fires, turned to the unit the attacker targets: the entity of the other side told at the attacker's target, or the place | The client's wind-up spawn was not read for a target |
 | `TargettedDamageEffect1` to `3` (Inferno Tower, Inferno Dragon and its evolution, Mighty Miner) | From the first strike on a victim until the attacker stops attacking, either leaves, or it strikes another. The stage is the battle's window walk on the battle's attack timer, told on the frame: stage 2 once the timer passes `VariableDamageTime1`, 3 once it passes that plus `VariableDamageTime2` | crforge's `AttackSequence.windowAt`; the timer is the one the frame tells (`attack-timer`) |
 
+## How the client blends 2D art (issue #179)
+
+Code: client 16.402.20; shaders: the package's, 16.635.3. Sources: `colour-2d-blend` in [`../provenance/effects.md`](../provenance/effects.md); row `blend-modes` in [`../parity/README.md`](../parity/README.md).
+
+**The colour is premultiplied by alpha, from the atlas to the screen (Known).** The 2D stage draws every `.sc` shape with the package's `builtin_stage` programs (`sc3d/shaders/builtin_stage.vert.shader` and `.frag.shader`, GLSL inside the file), loaded by the stage's constructor. Its plain variant (`BASIC`) computes, per vertex, `v_color = (mul.rgb, 1) × mul.a` and `v_color_2 = add × mul.a`, and per pixel `texel × v_color + v_color_2 × texel.a`: a clip's multiply scaled by its alpha, its add laid only where the texel covers. Its `GRADIENT_MAP` variant divides the texel's colour by its alpha before it looks the colour up and multiplies the result by that alpha again, which is undoing and redoing a premultiplication: the texels are premultiplied. The atlases agree: in the baked atlases the colour channels are at or below alpha on more than 98% of the semi-transparent texels (for example 99.97% of 435,535 in `fx_building_tower_0.png`), and every one of the package's 2,484 `.sctx` headers carries the same flags, 5.
+
+**A `.sc` blend value becomes one of five stage modes (Known).** The movie clip loader keeps one byte per child (`+0x18` of the clip). As a clip is made, each child's byte is read through a 16-entry table: its low six bits pick the mode, and bit `0x40` instead clears a flag on the child (its use was not read). Through the table:
+
+| `.sc` value | Stage mode | GL blend, colour (alpha) |
+|---|---|---|
+| 0, 1, 2, 5 to 7, 9 to 11, 13, 14 | 0, normal | `ONE, ONE_MINUS_SRC_ALPHA` (the same) |
+| 8 | 1, additive | `ONE, ONE` (`ZERO, ONE`: alpha kept) |
+| 3 | 2, multiply | `DST_COLOR, ONE_MINUS_SRC_ALPHA` (the same) |
+| 4 | 3, screen | `ONE, ONE_MINUS_SRC_COLOR` (the same) |
+| 12, 15 | 4, opaque | blending off |
+
+Each equation adds. The factors are the stage's pipeline builder's: it switches on the mode the child holds, writes the equations and a source and destination pair, and leaves mode 4's equations at 0, which the GL layer turns into `glDisable(GL_BLEND)`. They are the same five as the glTF material modes' tables (`premultiplied`, `additive`, `multiply`, `screen`, `opaque`; `actor3d-125` in [`../provenance/3d-more-actors.md`](../provenance/3d-more-actors.md)), and the UI schema's `StageBlendMode` names them in that order (`Normal`, `Additive`, `Multiply`, `Screen`, `Opacity`, then `Alpha` and `AdditiveAlpha`, which no `.sc` value reaches).
+
+**What the renderer did before, and does now.** It took the atlases as straight colour: `SRC_ALPHA, ONE_MINUS_SRC_ALPHA` for normal art and `SRC_ALPHA, ONE` for 8, the names prior tools gave the values. On premultiplied texels that multiplies the colour by alpha twice, darkening every soft edge and weakening additive art by its own alpha. `ArtBatch` now draws the client's sums and table: the shader gives `texel × (mul.rgb × mul.a, mul.a) + (add.rgb × mul.a × texel.a, 0)`, and each value takes its mode's factors. A 3D actor's offscreen image, already premultiplied, is laid as normal art. The HUD bake's own glyph atlases, white on clear, are the one straight image: the shader premultiplies them first. The client draws text with its own text shaders, which are not followed (`hud`).
+
+**Not established.** The copy of the builder's pair into the GL layer's fields was not traced: the two layouts (equations, then source colour and alpha, then destination colour and alpha) match, so the order is **Believed**. That a clip's add carries 0 in its fourth component (the vertex writer was not read) is **Believed**: otherwise the add would raise alpha. That the atlases are stored premultiplied, rather than premultiplied as they load, is **Believed** from the measurement and the shader: the `.sctx` loader's flags were not read. Values 12 and 64 are in no clip the bakes keep, so the bakes still refuse them; a value of 16 or more would read past the table. No still was compared with the real game.
+
+**Seen.** `tools/validate/validate.sh renderSlice`, run once without `--update` on this change: its scene hash held (`d7911acc…`), as the colour and blend change no scene, and its stills (ticks 0 to 640, each fortieth and 100, 200, 300) were looked at: the art's soft edges show no dark fringe, the HUD's glyphs draw clean, and the additive hit sparks of the archers' fight (tick 360) read bright. Every pixel of every scene gate moves, so the committed renders and clips under `docs/renders/` are outdated (issue #175).
+
 ## What was run
 
 | Check | Result |

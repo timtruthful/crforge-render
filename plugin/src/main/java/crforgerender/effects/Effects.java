@@ -32,6 +32,20 @@ public final class Effects {
 
   private static final int TICK_MS = 50;
 
+  /** The owner and place of an effect at no entity: a card play's spell effect. */
+  public static final int NO_OWNER = Integer.MAX_VALUE;
+
+  /**
+   * A card play as the client's play routine spawns its effects: the spell rows whose {@code Effect} it
+   * plays at the placed point, in order, and the side that played.
+   *
+   * @param rows the rows, in the order their effects spawn
+   * @param side the side that played
+   * @param x the placed point along the arena's width
+   * @param y along its length
+   */
+  public record Play(List<String> rows, int side, float x, float y) {}
+
   private final EffectTable table;
 
   private final ClipFacts clips;
@@ -56,6 +70,9 @@ public final class Effects {
 
   /** The marks the plays of the tick about to be taken hand their units, by unit id (deployLook). */
   private final Map<Integer, Integer> marks = new HashMap<>();
+
+  /** The plays of the tick about to be taken, in the order the API tells them. */
+  private final List<Play> plays = new ArrayList<>();
 
   /** The drops held until their unit's deploy time run reaches its mark. */
   private final DropHolds drops = new DropHolds();
@@ -173,7 +190,9 @@ public final class Effects {
         }
         run.step(TICK_MS);
       }
+      plays.forEach(this::played);
     }
+    plays.clear();
     drops.tick(frame, marks, holder);
     for (EntityFrame entity : frame.entities()) {
       attacking(entity);
@@ -683,6 +702,36 @@ public final class Effects {
   }
 
   /**
+   * The card plays the next tick taken tells, in the API's order. Each spawns its rows' {@code SPELL}
+   * {@code Effect} as that tick is taken, before what appears in it: 16.402.20's play routine spawns the
+   * played row's at the placed point with no owner as the play runs, and its caller then a Mirror's own
+   * (docs/findings/effects.md, "A card play"). At a battle's first tick taken nothing fires.
+   */
+  public void plays(List<Play> tickPlays) {
+    plays.clear();
+    plays.addAll(tickPlays);
+  }
+
+  /**
+   * A play's effects at its placed point, at no angle and following nothing, each in its side's
+   * version (Believed: the spawn's side argument was not traced to the version chosen).
+   */
+  private void played(Play play) {
+    for (String name : play.rows()) {
+      Row row = name == null ? null : table.row(name, "SPELL");
+      String effect = row == null ? null : row.columns().get("Effect");
+      Effect value = effect == null ? null : table.effect(effect);
+      if (value != null) {
+        runs.add(
+            new EffectRun(
+                table, clips, looks, seed(effect, NO_OWNER, play.x(), play.y()), value, play.side() == bottomSide,
+                1f, 0, 0, bottomSide, Options.NONE, NO_OWNER, play.side(), null, play.x(), play.y(), 0));
+        firedThisTick++;
+      }
+    }
+  }
+
+  /**
    * What recolours and nudges a unit at this tick, or null for nothing.
    *
    * @param id the entity's id
@@ -969,7 +1018,7 @@ public final class Effects {
     boolean blue = owner.side() == bottomSide;
     EffectRun run =
         new EffectRun(
-            table, clips, looks, seed(name, owner, x, y), row, blue, scale, dx, dy, bottomSide, options, owner.id(),
+            table, clips, looks, seed(name, owner.id(), x, y), row, blue, scale, dx, dy, bottomSide, options, owner.id(),
             owner.side(), at, x, y, lifts.applyAsInt(at));
     runs.add(run);
     firedThisTick++;
@@ -977,10 +1026,10 @@ public final class Effects {
   }
 
   /** Apart from the battle's source, from which nothing here ever draws: W-13's trace-seeded stream. */
-  private SplittableRandom seed(String name, EntityFrame owner, float x, float y) {
+  private SplittableRandom seed(String name, int ownerId, float x, float y) {
     long seed = 17L;
     seed = 31 * seed + name.hashCode();
-    seed = 31 * seed + owner.id();
+    seed = 31 * seed + ownerId;
     seed = 31 * seed + tick;
     seed = 31 * seed + firedThisTick;
     seed = 31 * seed + (long) x;

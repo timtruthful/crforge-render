@@ -106,6 +106,7 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
       timers.tick(frame, viewBottomSide, this::timerClip);
       timerTick = frame.tick();
       effects.marks(CardPlays.marks(timers.plays(), frame, hud));
+      effects.plays(spellPlays(timers.plays(), hud));
     }
     effects.tick(frame, viewBottomSide);
     Map<Integer, Scene.Sprite> nowPoses = new HashMap<>();
@@ -135,6 +136,23 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
     attackTimers.clear();
     attackTimers.putAll(nowAttackTimers);
     nowAttackTimers.clear();
+  }
+
+  /**
+   * The spell effects a tick's plays spawn, as 16.402.20's play and its caller do (docs/findings/effects.md,
+   * "A card play"): the row the play put down, then, for a Mirror's hand card, the Mirror's own row.
+   */
+  static List<Effects.Play> spellPlays(List<CardPlays.Play> plays, HudData hud) {
+    List<Effects.Play> out = new ArrayList<>();
+    for (CardPlays.Play play : plays) {
+      List<String> rows = new ArrayList<>();
+      rows.add(play.row());
+      if (hud.mirror(play.frame().card())) {
+        rows.add(play.frame().card());
+      }
+      out.add(new Effects.Play(rows, play.frame().side(), play.frame().x(), play.frame().y()));
+    }
+    return out;
   }
 
   /** Takes a change of view with no tick told, after the units have. */

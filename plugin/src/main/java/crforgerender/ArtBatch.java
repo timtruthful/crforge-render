@@ -13,6 +13,11 @@ import com.badlogic.gdx.math.Matrix4;
  * Draws triangle strips with the art's colour transform: a multiply and an add per vertex, which
  * libGDX's own batches do not carry. It flushes when the atlas or the blend changes, so paint order
  * holds.
+ *
+ * <p>Colour is premultiplied by alpha throughout, as client 16.402.20's stage draws 2D art
+ * (docs/findings/effects-colour.md, "How the client blends 2D art"): an atlas's texels are premultiplied,
+ * the stage's shader ({@code builtin_stage}, its {@code BASIC} variant) gives {@code texel × (mul.rgb ×
+ * mul.a, mul.a) + (add.rgb × mul.a, 0) × texel.a}, and each blend mode's factors take that colour.
  */
 final class ArtBatch implements AutoCloseable {
 
@@ -43,9 +48,11 @@ final class ArtBatch implements AutoCloseable {
       varying vec4 v_add;
       varying vec2 v_uv;
       uniform sampler2D u_texture;
+      uniform float u_straight;
       void main() {
-        vec4 c = texture2D(u_texture, v_uv) * v_mul;
-        gl_FragColor = vec4(c.rgb + v_add.rgb * c.a, c.a);
+        vec4 t = texture2D(u_texture, v_uv);
+        t.rgb *= mix(1.0, t.a, u_straight);
+        gl_FragColor = vec4(t.rgb * v_mul.rgb * v_mul.a + v_add.rgb * (v_mul.a * t.a), t.a * v_mul.a);
       }
       """;
 
@@ -96,10 +103,23 @@ final class ArtBatch implements AutoCloseable {
   private int blend = -1;
 
   /**
-   * Not a clip's blend value: an image whose colour is already premultiplied by its alpha, laid with
-   * {@code ONE, ONE_MINUS_SRC_ALPHA} (a 3D actor's offscreen image, {@link ActorPainter}).
+   * Not a clip's blend value: an image whose colour is already premultiplied by its alpha, laid as a
+   * clip's normal blend is (a 3D actor's offscreen image, {@link ActorPainter}).
    */
   static final int PREMULTIPLIED = -2;
+
+  /**
+   * Not a clip's blend value: an image whose colour is not premultiplied, which the shader premultiplies
+   * before laying it as a clip's normal blend is (the HUD bake's glyph atlases, white on clear).
+   */
+  static final int STRAIGHT = -3;
+
+  /**
+   * The stage blend mode each {@code .sc} blend value's low six bits take, 16.402.20's table at {@code
+   * 0x4404e8} read by the movie clip's child setup ({@code FUN_0133ee08} into {@code FUN_0133cbf0}): 0
+   * normal, 1 additive, 2 multiply, 3 screen, 4 opaque. It has 16 entries.
+   */
+  private static final int[] STAGE_MODES = {0, 0, 0, 2, 3, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 4};
 
   ArtBatch() {
     if (!artShader.isCompiled()) {
@@ -124,6 +144,9 @@ final class ArtBatch implements AutoCloseable {
     shader.bind();
     shader.setUniformMatrix("u_projTrans", projection);
     shader.setUniformi("u_texture", 0);
+    if (shader == artShader) {
+      shader.setUniformf("u_straight", 0f);
+    }
     Gdx.gl.glEnable(GL20.GL_BLEND);
     blend = -1;
     texture = null;
@@ -152,23 +175,54 @@ final class ArtBatch implements AutoCloseable {
     vertexCount += count;
   }
 
+  /** The stage blend mode of a clip's blend value, or of one of this batch's own values (normal). */
+  static int stageMode(int value) {
+    return value >= 0 && value < STAGE_MODES.length ? STAGE_MODES[value] : 0;
+  }
+
   /**
-   * The blend values prior tools named from SupercellFlash, and which W-15 did not check against
-   * the client (docs/parity/README.md, blend-modes): 3 multiply, 4 screen, 8 add, the rest normal.
-   * The bake leaves out any clip holding another value.
+   * The GL blend of a stage mode, as 16.402.20's stage pipeline builder ({@code FUN_0135ba4c}) sets it,
+   * colour then alpha: normal {@code ONE, ONE_MINUS_SRC_ALPHA}; additive {@code ONE, ONE} and alpha
+   * {@code ZERO, ONE}; multiply {@code DST_COLOR, ONE_MINUS_SRC_ALPHA}; screen {@code ONE,
+   * ONE_MINUS_SRC_COLOR}; opaque with blending off. Each adds.
+   *
+   * @return source and destination colour, then alpha, factors; null for blending off
+   */
+  static int[] blendFactors(int mode) {
+    return switch (mode) {
+      case 1 -> new int[] {GL20.GL_ONE, GL20.GL_ONE, GL20.GL_ZERO, GL20.GL_ONE};
+      case 2 -> new int[] {
+        GL20.GL_DST_COLOR, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_DST_COLOR, GL20.GL_ONE_MINUS_SRC_ALPHA
+      };
+      case 3 -> new int[] {
+        GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_COLOR, GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_COLOR
+      };
+      case 4 -> null;
+      default -> new int[] {
+        GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA
+      };
+    };
+  }
+
+  /**
+   * Sets the blend for a clip's blend value by the client's stage (docs/findings/effects-colour.md, "How
+   * the client blends 2D art"). The bake leaves out any clip holding a value it has not checked.
    */
   private void applyBlend(int value) {
     if (shader == maskShader) {
+      Gdx.gl.glEnable(GL20.GL_BLEND);
       Gdx.gl.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
       return;
     }
-    switch (value) {
-      case PREMULTIPLIED -> Gdx.gl.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
-      case 3 -> Gdx.gl.glBlendFunc(GL20.GL_DST_COLOR, GL20.GL_ONE_MINUS_SRC_ALPHA);
-      case 4 -> Gdx.gl.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_COLOR);
-      case 8 -> Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
-      default -> Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    shader.setUniformf("u_straight", value == STRAIGHT ? 1f : 0f);
+    int[] factors = blendFactors(stageMode(value));
+    if (factors == null) {
+      Gdx.gl.glDisable(GL20.GL_BLEND);
+      return;
     }
+    Gdx.gl.glEnable(GL20.GL_BLEND);
+    Gdx.gl.glBlendEquation(GL20.GL_FUNC_ADD);
+    Gdx.gl.glBlendFuncSeparate(factors[0], factors[1], factors[2], factors[3]);
   }
 
   void flush() {

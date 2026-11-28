@@ -154,6 +154,26 @@ class ReachedRowsTest(unittest.TestCase):
         self.assertEqual(reached, ["Cannoneer", "CannoneerProjectile", "KingProjectile", "KingTower", "Pancake"])
 
 
+    def test_a_played_spell_row_keeps_its_effect_only_where_it_draws(self):
+        rows = bake_effects.Rows.__new__(bake_effects.Rows)
+        rows.effects = {
+            "flash": {"RenderableComponents": [{"Type": "SWF", "FileName": "sc/effects.sc", "ExportName": "a"}]},
+            "sound": {"RenderableComponents": [{"Type": "SWF", "Sound": "x"}]},
+        }
+        rows.spells = {"Zap": {"Effect": "flash"}, "Knight": {"Effect": "sound"}, "Zap_EV1": {"Effect": "flash"}, "Rage": {}}
+        rows.forms = lambda: [
+            {"card": "Zap", "form": "base", "row": "Zap"},
+            {"card": "Zap", "form": "evo", "row": "Zap_EV1"},
+            {"card": "Knight", "form": "base", "row": "Knight"},
+            {"card": "Rage", "form": "base", "row": "Rage"},
+        ]
+        state = Bake(rows, {}, lambda name: FakeSc(()))
+        self.assertEqual(
+            bake_effects.spell_rows(rows, state),
+            {"Zap": {"columns": {"Effect": "flash"}}, "Zap_EV1": {"columns": {"Effect": "flash"}}},
+        )
+
+
 class FakeRowTable:
     def __init__(self, rows):
         self.effects = {"boom": {"RenderableComponents": [{"Type": "SWF", "FileName": "sc/effects.sc", "ExportName": "a"}]}}

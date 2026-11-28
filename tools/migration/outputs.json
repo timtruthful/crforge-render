@@ -1069,10 +1069,10 @@
    "tree": "6faeab71e655160eaea08963ddfd178bfea3d65f5a95270e9e331febe79e8606"
   },
   "effects": {
-   "code": "f28ca3f4838a6fc176189224f8680f96baf589af9bbe43515c0e0d357e1bd38f",
+   "code": "e1068a655109e4617c6ebf4ef468c3c0961b93377f7dd01c75422ccf84a985fb",
    "files": {
-    "effects-manifest.json": "469c60f332b4e83c6e80c860f0c5ca85b9e008e084d2c3e7bafa6c652869b0c6",
-    "effects.json": "1440d45f583098b15af32bf671f37a24858af9b4a178fbc09ee306653304afa5",
+    "effects-manifest.json": "c46a6a1bfe5ce1089f9f8ed29f70a60a58068b26e4b9d15bc3c0041725b1ee42",
+    "effects.json": "d0b69853a4b23de9aa94daa50fad662456c6b5d7fd316d3c4a626765ca6b9bcb",
     "sc/fx_building_clanwars_towers.json": "14f0bfca1ad534bdeb2598d00220306f99585f23b58a22beb52c188992e0e34c",
     "sc/fx_building_clanwars_towers_0.png": "6f3333b216f74e4a1028e085ed9000f5d4becebb67381a192ead269931046cd2",
     "sc/fx_building_mega_bomb.json": "6d39d1469d47f255a1c51e4e12d9cd12472c36c8790b5084d098ace76fa221ab",
@@ -1155,7 +1155,7 @@
     "sc/fx_chr_witch_evolution_0.png": "a6392eb9a0144324c331b1cc4fa845090b250afccd7ff7f3b1e189bd9bd857ac",
     "sc/fx_chr_zap_machine.json": "b875e44140dc5e8e759253b149abe7ac353230ee15f7b84214607ea87ecd7083",
     "sc/fx_chr_zap_machine_0.png": "c146fc7b5d13f67a09c4e7fbd033505c7539ab500732f68c6ffd7f7a98e80c51",
-    "sc/fx_effects.json": "e9d4965d9e7bab6e6709ffdd716192e580fdbe1cf440cc4f47cd57f6e71e9745",
+    "sc/fx_effects.json": "d66114a537ec03aa2e2728285882ef5b7cf174ddcf58e996d952860139071e9d",
     "sc/fx_effects_0.png": "6700d4efcb74130cb7211063435157de3cbad1bd39347b2e4e59d6322ee1fd9f",
     "sc/fx_effects_evolution.json": "f5d5b02f6d06145dd7e821976e695acf1397b9b30d6cf4a94d51285ba3a1ccf9",
     "sc/fx_effects_evolution_0.png": "6638aeeb5ce46ec05172c44ca6348c04153ac2d133dfb62e931001829b65fb05",
@@ -1168,7 +1168,7 @@
     "sc/fx_vfx_autochess.json": "b7570d36faf177b9b7073f6a596a08d3f36b676f708959d3d593e7da8362c7cc",
     "sc/fx_vfx_autochess_0.png": "cdbbb4b070348a21dda4dd14e0f5b8d745cd54d05b3f2ee601ddab8a412aa5a1"
    },
-   "tree": "ee922a825c78faf332f8364d8631a54b9c47533077bea679aaa50ac0e96744c2"
+   "tree": "1f23a1ebda08d24ffc2f672740ce6c2437060c2aadb0ff6691e5719595807aa7"
   },
   "hud": {
    "code": "5cd0b6bda19d61bc47ed52b816fcc8bb86a520ed1f4a28389d299f5e8314141d",

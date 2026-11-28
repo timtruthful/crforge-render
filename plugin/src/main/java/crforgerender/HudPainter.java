@@ -615,7 +615,7 @@ final class HudPainter {
       vertex(2, m, right, top, mul, add, u1, v0);
       vertex(3, m, right, bottom, mul, add, u1, v1);
       if (measure == null) {
-        batch.strip(atlas, 0, points, 4);
+        batch.strip(atlas, ArtBatch.STRAIGHT, points, 4);
       }
       x += glyph.advance() * scale;
     }

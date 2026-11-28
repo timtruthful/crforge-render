@@ -62,6 +62,24 @@ class CardPlaysTest {
   }
 
   @Test
+  void a_play_spawns_its_rows_effect_and_a_mirror_its_own_after_the_card_it_repeats() {
+    CardPlays plays = new CardPlays(DATA);
+    List<CardPlays.Play> told =
+        plays.tick(
+            frame(
+                1, List.of(), play(0, "Knight", CardForm.EVOLVED, 100, 200), play(0, "Mirror", CardForm.EVOLVED, 300, 400),
+                play(1, "Mirror", CardForm.BASIC, 500, 600)));
+    assertThat(EffectsHook.spellPlays(told, DATA))
+        .extracting(
+            crforgerender.effects.Effects.Play::rows, crforgerender.effects.Effects.Play::side,
+            crforgerender.effects.Effects.Play::x, crforgerender.effects.Effects.Play::y)
+        .containsExactly(
+            org.assertj.core.api.Assertions.tuple(List.of("Knight_EV1"), 0, 100f, 200f),
+            org.assertj.core.api.Assertions.tuple(List.of("Knight_EV1", "Mirror"), 0, 300f, 400f),
+            org.assertj.core.api.Assertions.tuple(java.util.Arrays.asList(null, "Mirror"), 1, 500f, 600f));
+  }
+
+  @Test
   void aPlayPutsDownItsFormsRowOrTheCardsOwn() {
     CardPlays plays = new CardPlays(DATA);
     assertThat(

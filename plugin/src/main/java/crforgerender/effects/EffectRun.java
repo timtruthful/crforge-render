@@ -76,7 +76,10 @@ final class EffectRun {
 
   private final int side;
 
-  /** The entity it is placed at, as last told: it keeps to it if it follows. A hit's victim, not its attacker. */
+  /**
+   * The entity it is placed at, as last told: it keeps to it if it follows. A hit's victim, not its
+   * attacker. Null for one placed at a point with no entity: a card play's spell effect.
+   */
   private EntityFrame at;
 
   private final List<Clip> playing = new ArrayList<>();
@@ -226,9 +229,9 @@ final class EffectRun {
     return elapsed;
   }
 
-  /** The id of the entity it is placed at. */
+  /** The id of the entity it is placed at, or {@link Effects#NO_OWNER} for a point. */
   int followId() {
-    return at.id();
+    return at == null ? Effects.NO_OWNER : at.id();
   }
 
   /** A direction on the field as an angle on a view's screen, in degrees clockwise from +x: 0 for none. */
@@ -346,9 +349,11 @@ final class EffectRun {
    */
   private void emit(EmitterRun run, int ms) {
     boolean relative = run.emitter.is("ParticleAngleRelativeToParent");
-    boolean flies = at.kind() == EntityKind.PROJECTILE;
-    float facingX = !relative ? 0 : flies ? at.aimX() - at.x() : at.headingX();
-    float facingY = !relative ? 0 : flies ? at.aimY() - at.y() : at.headingY();
+    // At a point with no entity there is no facing to add.
+    boolean faces = relative && at != null;
+    boolean flies = at != null && at.kind() == EntityKind.PROJECTILE;
+    float facingX = !faces ? 0 : flies ? at.aimX() - at.x() : at.headingX();
+    float facingY = !faces ? 0 : flies ? at.aimY() - at.y() : at.headingY();
     boolean field = towardX != 0 || towardY != 0 || facingX != 0 || facingY != 0;
     run.step(ms, x, y, lift, angle + screenAngle(facingX, facingY, view), field);
   }
@@ -409,7 +414,7 @@ final class EffectRun {
         }
         nested.add(new Nesting(run, index, part));
       }
-    } else if (part.filter() != null && looks != null) {
+    } else if (part.filter() != null && looks != null && at != null) {
       // A filter recolours the unit the effect is on, looping as its effect does (16.402.20's
       // component start). An effect at no unit has nothing to recolour.
       Looks.Running running = looks.start(at.id(), table.filter(part.filter()), loops());

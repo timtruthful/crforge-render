@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.DashFrame;
@@ -49,7 +50,9 @@ class EffectsTest {
         "Ball":{"PROJECTILE":{"columns":{"TrailEffect":"smoke"}}},
         "Dasher":{"CHARACTER":{"columns":{"DashStartEffect":"dashStart","LandingEffect":"dashEnd"}}},
         "Charger":{"CHARACTER":{"columns":{"ChargeEffect":"charge"}}},
-        "Clipless":{"CHARACTER":{"columns":{"ChargeEffect":"charge"}}}},
+        "Clipless":{"CHARACTER":{"columns":{"ChargeEffect":"charge"}}},
+        "Bolt":{"SPELL":{"columns":{"Effect":"die"}}},
+        "Copy":{"SPELL":{"columns":{"Effect":"hit"}}}},
        "effects":{
         "die":{"parts":[{"sc":"fx","export":"die","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false,"enemy":"dieRed"},
         "dieRed":{"parts":[{"sc":"fx","export":"dieRed","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
@@ -180,6 +183,29 @@ class EffectsTest {
 
   private static EntityFrame knight(int x, int y) {
     return entity(1, EntityKind.TROOP, 0, "Knight", x, y, EntityState.MOVING);
+  }
+
+  @Test
+  void a_play_spawns_its_spell_rows_effects_at_the_placed_point_in_its_sides_version_following_nothing() {
+    Effects effects = effects();
+    effects.plays(List.of(new Effects.Play(List.of("Bolt"), 1, 4000, 9000)));
+    effects.tick(tick(0), 0);
+    assertThat(clips(effects)).as("nothing fires at the first tick taken").isEmpty();
+    effects.plays(
+        List.of(
+            new Effects.Play(List.of("Bolt"), 1, 4000, 9000),
+            new Effects.Play(Arrays.asList(null, "Copy", "Unbaked"), 0, 2000, 3000)));
+    effects.tick(tick(1, knight(5000, 5000)), 0);
+    List<Part> parts = effects.parts(0, 0);
+    assertThat(parts)
+        .extracting(Part::clip, Part::x, Part::y, Part::lift, Part::side)
+        .containsExactly(tuple("dieRed", 4000f, 9000f, 0, 1), tuple("hit", 2000f, 3000f, 0, 0));
+    assertThat(parts.get(0).id()).isEqualTo(Effects.NO_OWNER);
+    effects.tick(tick(2, entity(1, EntityKind.TROOP, 0, "Knight", 6000, 6000, EntityState.MOVING)), 0);
+    assertThat(effects.parts(0, 0))
+        .as("taken once, and kept where it was placed")
+        .extracting(Part::clip, Part::x, Part::y)
+        .containsExactly(tuple("dieRed", 4000f, 9000f), tuple("hit", 2000f, 3000f));
   }
 
   @Test

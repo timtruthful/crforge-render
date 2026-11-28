@@ -331,7 +331,8 @@ final class SceneRenderer implements AutoCloseable {
    * a 2D flyer is, and its up the viewer's up whichever side is at the bottom. Its size is set across
    * the arena; along it the image keeps its own proportions on screen, as a 2D clip does under the
    * location's camera. The image's colour is premultiplied by its alpha, so it is laid as such
-   * ({@link ArtBatch#PREMULTIPLIED}), and faded by scaling all four channels.
+   * ({@link ArtBatch#PREMULTIPLIED}), and faded by its multiply's alpha, which the art shader scales
+   * all four channels by.
    */
   private void actor(Scene.Actor shown, Scene scene, float pixelsPerGameUnit) {
     Actor3d actor = actors.get(shown.name());
@@ -343,7 +344,7 @@ final class SceneRenderer implements AutoCloseable {
     float x = shown.x();
     float y = shown.y() + toScreen * shown.lift();
     int fade = Math.round(255 * shown.alpha());
-    float mul = Color.toFloatBits(fade, fade, fade, fade);
+    float mul = Color.toFloatBits(255, 255, 255, fade);
     float add = Color.toFloatBits(0, 0, 0, 255);
     float[][] corners = {{-1, -1, 0, 0}, {1, -1, 1, 0}, {-1, 1, 0, 1}, {1, 1, 1, 1}};
     for (int i = 0; i < 4; i++) {

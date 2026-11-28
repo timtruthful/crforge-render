@@ -292,7 +292,7 @@ The shader does no lighting. Its colour goes out as it is, blended by the materi
 - **The decode.** `t_wizard_hero_wing` is vkFormat 171 (ASTC 8x8) and the rest 165 (ASTC 6x6): both UNORM, decoded by the bake's untested ASTC decoder (`roster-art`).
 - **Seen only in part.** For #72 nothing was rendered: the shader port was compiled and linked as GLSL ES 1.00 in a headless browser's WebGL. `traces/3d-wings.json` now plays the Wizard on the ground ([#127](https://github.com/timtruthful/crforge-render/issues/127)), and one render of it was looked at: the wings draw, as flames, only while it deploys, and their scroll and the two blend modes' parts could not be told apart in it ([The hero Wizard's trace](#the-hero-wizards-trace)).
 
-**What else changed.** The 3D image's composite is now premultiplied (`ONE, ONE_MINUS_SRC_ALPHA`, faded by scaling all four channels). The opaque actors' images hold alpha 1 inside and 0 outside, so only their filtered edges change: they are no longer darkened by being multiplied by their alpha twice. The 14 earlier rows' baked outputs are byte for byte as before.
+**What else changed.** The 3D image's composite is now premultiplied (`ONE, ONE_MINUS_SRC_ALPHA`, faded by scaling all four channels; since #179, by the multiply's alpha, which the 2D art shader scales all four by). The opaque actors' images hold alpha 1 inside and 0 outside, so only their filtered edges change: they are no longer darkened by being multiplied by their alpha twice. The 14 earlier rows' baked outputs are byte for byte as before.
 
 ## The remaining rows read
 

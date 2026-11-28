@@ -87,7 +87,7 @@ The test also matters directly: on `bossbandit_super_dash_01_05`, 14 of 16 frame
 - **Fidelity against the client.** Needs a reference capture (W-07, W-08) or another scoring method (W-14).
 - **What `counter` and `duration` are** in rule 1, and what increments the counter. This decides how ticks map to root frames, and W-13 and W-05 need it.
 - **Delta time in the real client,** and which nested clips use which step mode.
-- **Blend values 3, 4, 12 and 64.** The prior tools treat 3 as multiply, 4 as screen and 8 as add, from SupercellFlash names. These were not checked against the client. Values 12 and 64 are unexplained.
+- **Blend values 3, 4, 12 and 64.** The prior tools treat 3 as multiply, 4 as screen and 8 as add, from SupercellFlash names. These were not checked against the client. Values 12 and 64 are unexplained. **Since read from client 16.402.20 (#179):** 3 multiply, 4 screen, 8 additive and 12 opaque, by the stage's own table and factors, with colour premultiplied; 64 sets bit `0x40`, which clears a flag on the child, with a normal blend ("How the client blends 2D art" in [`effects-colour.md`](effects-colour.md)).
 - **`filter_*` clips,** such as `filter_champion_boss_bandit`. They were not rendered, and how they apply is for W-16.
 - **Pixel accuracy of the ASTC decode.** No reference decoder was available. The embedded low-res proxy agrees only loosely (alpha correlation about 0.91, mean alpha difference about 22 of 255), which supports the atlas layout and does not prove the pixels. The visual check is the main evidence.
 - **Filtering and rasterisation.** The spike samples nearest-neighbour in software. The client's filtering was not read.

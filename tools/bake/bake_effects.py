@@ -11,8 +11,8 @@ anything from it. From it:
 
 Writes under <out>:
 
-  effects.json          rows' effect columns, effects, emitters; only what is drawn; and the buffs
-                        whose Scale a carrier's body takes
+  effects.json          rows' effect columns, the played spell rows' Effect, effects, emitters; only
+                        what is drawn; and the buffs whose Scale a carrier's body takes
   sc/fx_<file>.json     a file's clips, only what effects use. Named apart from the roster's bake,
   sc/fx_<file>_<n>.png  which it never touches, so that the two can be baked in either order
   effects-manifest.json versions, every source's hash, every output's hash, and what was not baked
@@ -65,6 +65,10 @@ COLUMNS = {
     "BUFF": ("ContinuousEffect", "PreContinuousEffect", "MarkEffect", "Effect", "HitEffect", "TopEffect", "RemoveEffect", "DeathEffectOverride"),
 }
 COLUMNS["BUILDING"] = COLUMNS["CHARACTER"]
+# A card play's spell row: 16.402.20's play routine spawns its `Effect` at the placed point with no owner
+# (docs/findings/effects.md, "A card play"). Kept for each row a hand card's form puts down.
+SPELL_SECTION = "SPELL"
+SPELL_EFFECT = "Effect"
 # `ChargeEffect` is kept on every row that names one: whether a unit has the charge's clip slot, the
 # client's condition for it (docs/findings/effects.md), is the plugin's to tell from the art it shows.
 # A column kept only on a row whose flag is set: `DestroyAtLimitEffect` plays only as a `DestroyAtLimit`
@@ -364,6 +368,21 @@ def row_value(rows, bake_state, name):
     return value or None
 
 
+def spell_rows(rows, bake_state):
+    """The spell rows a play puts down whose `Effect` draws, as `{name: {"columns": {"Effect": effect}}}`.
+
+    The rows are the pool's forms (`Rows.forms`: each visible, in-use hand card's own row and the
+    evolved and hero rows its `EvolvedSpells` lists), the rows 16.402.20's play resolver can take.
+    """
+    found = {}
+    for form in rows.forms():
+        name = form["row"]
+        effect = rows.spells.get(name, {}).get(SPELL_EFFECT)
+        if isinstance(effect, str) and effect and bake_state.effect(effect):
+            found[name] = {"columns": {SPELL_EFFECT: effect}}
+    return found
+
+
 def buff_scales(rows):
     """Each buff row's Scale that a carrier's body takes, by name (docs/findings/unit-art-scale.md).
 
@@ -419,6 +438,8 @@ def run_bake(args, apk):
         value = row_value(rows, state, name)
         if value:
             table[name] = value
+    for name, entry in spell_rows(rows, state).items():
+        table.setdefault(name, {})[SPELL_SECTION] = entry
     sources.update(rows.read_files)
     baked = []
     for name in sorted(sc_files):

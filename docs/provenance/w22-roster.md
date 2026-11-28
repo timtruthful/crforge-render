@@ -58,7 +58,7 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - confidence: Believed. Approximated, see `nested-clip-phase`.
 
 ### roster-blend-colour: how a child is drawn
-- decision: blend 0, 1, 2 normal; 3 multiply; 4 screen; 8 add. A colour is multiplied and added per vertex, in `ArtBatch`'s shader. Nested colours multiply and add, with the add clamped.
+- decision: blend 0, 1, 2 normal; 3 multiply; 4 screen; 8 add. A colour is multiplied and added per vertex, in `ArtBatch`'s shader. Nested colours multiply and add, with the add clamped. **Superseded for the blends and the shader's sums by `colour-2d-blend`** ([`effects.md`](effects.md), issue #179), read from client 16.402.20: the colour is premultiplied, and each value's factors are the stage's. The nesting rule stands.
 - source:
     - findings: W-15's "Unknown": the prior tools' names, not checked against the client
     - findings: W-16's filter rule, for how multiply and add combine
