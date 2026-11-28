@@ -7,7 +7,7 @@
   "url": "https://github.com/vgmstream/vgmstream/releases/download/r2168/vgmstream-linux.zip",
   "version": "r2168"
  },
- "output_sha256": "e33b41a04bf029b884b28e64a91687209063d51b927948e12c8533e6fb33d4d7",
+ "output_sha256": "8204f8af471faaea60955e91eea4272f2daaebdacfc5846b03ac2247c672d055",
  "sources": {
   "csv_client/client_globals.csv": "0f278b5980eb8cea7e2852216221c098cfdb11bf",
   "csv_client/music.csv": "aa44321b9730a3a726c1289b0347d07a0aec9e50",
@@ -362,6 +362,7 @@
   "soundbanks/card_tower_dagger_duchess.bank": "cabe65c8d0ed399623450926f94340947e3b575d",
   "soundbanks/card_tower_goblin_queen.bank": "6c2da34fe63030804c5427e88405d00f43ea527b",
   "soundbanks/card_tower_kingtower.bank": "2b15bc9656fc8fb5924ab0940dcc823e6ee91589",
+  "soundbanks/clashroyale.bank": "97befbbd28493bd1ccbf765825b07cebabda08c7",
   "soundbanks/clashroyale.strings.bank": "513f6d93885191617128aa72744b2c341cf09dfe",
   "soundbanks/music_arena_202610.bank": "ca6c24dfa0c5951739f32e0d239081c2181d84b1",
   "soundbanks/music_arena_general_battle.bank": "9b4de063a3ca3cbb2317292ab79aadcecb08f04f",
