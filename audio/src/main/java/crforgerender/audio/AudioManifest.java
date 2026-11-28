@@ -307,10 +307,6 @@ public final class AudioManifest {
   }
 
   /**
-   * Whether a row's run shows while it pathfinds in game (`IngamePathfindVisible`): the client
-   * shows idle in INGAME_PATHFIND otherwise (docs/findings/state-clips.md).
-   */
-  /**
    * A row's first attack step's VisualHitSpeed, 0 for none: the period its attack clip, and so its
    * wind-up, is timed on (docs/findings/attack-clips.md, attack-clips-009).
    */
@@ -330,6 +326,10 @@ public final class AudioManifest {
     return dashCooldowns.getOrDefault(row, 0);
   }
 
+  /**
+   * Whether a row's run shows while it pathfinds in game (`IngamePathfindVisible`): the client
+   * shows idle in INGAME_PATHFIND otherwise (docs/findings/state-clips.md).
+   */
   public boolean ingamePathfindVisible(String row) {
     return pathfindVisible.contains(row);
   }
