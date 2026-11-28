@@ -19,6 +19,20 @@ class EffectTableTest {
   }
 
   @Test
+  void aFilterBuffGrowsItsCarrierByItsBakedPercentAndABodyNodeRowIsKnown() {
+    EffectTable table =
+        EffectTable.parse(
+            """
+            {"ruins":[],"rows":{},"effects":{},"emitters":{},"filterScales":{"GrowthBoost":130},
+             "bodyNodeRows":["Cannon"]}
+            """);
+    assertThat(table.filterScalePercent("GrowthBoost")).isEqualTo(130);
+    assertThat(table.filterScalePercent("Pulse")).isZero();
+    assertThat(table.drawsInBodyNode("Cannon")).isTrue();
+    assertThat(table.drawsInBodyNode("Prince")).isFalse();
+  }
+
+  @Test
   void aBakeWithoutBuffScalesScalesNothing() {
     EffectTable table = EffectTable.parse("{\"ruins\":[],\"rows\":{},\"effects\":{},\"emitters\":{}}");
     assertThat(table.buffScalePercent("Pulse")).isZero();

@@ -303,6 +303,14 @@ class HudTest {
   }
 
   @Test
+  void aHandCardsDisplayFillsItsCellWithTheEmptyFrameAndTheNextCardsItsBoxOver134() {
+    // 16.402.20's hand set-up (0x009dab50): an item to the cardArea box's height over its own, the
+    // next card's display to the nextCard1 box's height over 1.34 times card_item_frame's.
+    assertThat(HudPainter.displayScale(80, 160.35f, true)).isCloseTo(80 / 160.35f, within(1e-6f));
+    assertThat(HudPainter.displayScale(80, 160.35f, false)).isCloseTo(80 / (160.35f * 1.34f), within(1e-6f));
+  }
+
+  @Test
   void theFrameStandsOnLabelOneWhileSelectedAndZeroElse() {
     ScArt.Clip frame =
         new ScArt.Clip(60, java.util.Map.of("0", 0, "1", 1, "3", 2), new int[0], new int[0], new int[3][0]);

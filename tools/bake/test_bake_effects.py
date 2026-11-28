@@ -308,6 +308,38 @@ class RowTest(unittest.TestCase):
         )
         self.assertEqual(bake_effects.buff_scales(table), {"HalfFilter": 110, "Pulse": 80})
 
+    def test_a_buff_grows_its_carrier_through_a_baked_filter_that_has_a_child_on_every_frame(self):
+        rows = {
+            ("BUFF", "Growth"): {"Scale": 130, "FilterFile": "sc/effects.sc", "FilterExportName": "f"},
+            ("BUFF", "Gapped"): {"Scale": 110, "FilterFile": "sc/effects.sc", "FilterExportName": "gapped"},
+            ("BUFF", "Unreached"): {"Scale": 120, "FilterFile": "sc/effects.sc", "FilterExportName": "other"},
+            ("BUFF", "Tint"): {"FilterFile": "sc/effects.sc", "FilterExportName": "f"},
+            ("BUFF", "Pulse"): {"Scale": 80},
+        }
+        table, state = RowTest().state(rows)
+        state.load_sc("sc/effects.sc").sc["exports"]["gapped"] = 3
+        state.load_sc("sc/effects.sc").sc["clips"][3] = {
+            "children": [10], "frames": [(1, None), (0, None)], "offset": 0, "bank": 0, "fps": 30
+        }
+        for name in ("Growth", "Gapped", "Tint"):
+            bake_effects.row_value(table, state, name)
+        self.assertEqual(bake_effects.filter_scales(table, state), {"Growth": 130})
+        self.assertIn(
+            {"where": "Gapped", "filter": "gapped", "file": "sc/effects.sc", "why": "a frame with no child: the growth's gate"},
+            state.gaps,
+        )
+
+    def test_a_row_without_an_animator_draws_its_body_in_its_body_node(self):
+        table = FakeRowTable(
+            {
+                ("CHARACTER", "Prince"): {"UseAnimator": True},
+                ("CHARACTER", "Rider"): {"AttachedCharacter": "Prince"},
+                ("BUILDING", "Cannon"): {},
+                ("BUFF", "Rage"): {},
+            }
+        )
+        self.assertEqual(bake_effects.body_node_rows(table, ["Cannon", "Prince", "Rage", "Rider"]), ["Cannon"])
+
 
 if __name__ == "__main__":
     unittest.main()

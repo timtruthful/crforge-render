@@ -12,6 +12,7 @@ import java.util.SplittableRandom;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.EntityFrame;
@@ -111,6 +112,12 @@ final class Scene {
     Sprite withAlpha(float with) {
       return new Sprite(
           id, side, row, sc, clip, frame, mirrored, x, y, lift, scale, angle, timeMs, with, syncChildren, look, reach);
+    }
+
+    /** The same sprite at another scale. */
+    Sprite withScale(float with) {
+      return new Sprite(
+          id, side, row, sc, clip, frame, mirrored, x, y, lift, with, angle, timeMs, alpha, syncChildren, look, reach);
     }
 
     /** The same sprite with a look. */
@@ -466,14 +473,79 @@ final class Scene {
     /** The percent each buff scales its carrier's body by, 0 for none: placement-scale. */
     private final ToIntFunction<String> buffScales;
 
+    /** The percent each buff grows its carrier to through its filter, 0 for none: placement-scale. */
+    private final ToIntFunction<String> filterScales;
+
+    /** Whether a row draws its body in its body node, with no directional clips (no UseAnimator). */
+    private final Predicate<String> bodyNodeRows;
+
     Units(Roster roster, ArtLibrary library) {
       this(roster, library, buff -> 0);
     }
 
     Units(Roster roster, ArtLibrary library, ToIntFunction<String> buffScales) {
+      this(roster, library, buffScales, buff -> 0, row -> false);
+    }
+
+    Units(
+        Roster roster,
+        ArtLibrary library,
+        ToIntFunction<String> buffScales,
+        ToIntFunction<String> filterScales,
+        Predicate<String> bodyNodeRows) {
       this.roster = roster;
       this.library = library;
       this.buffScales = buffScales;
+      this.filterScales = filterScales;
+      this.bodyNodeRows = bodyNodeRows;
+    }
+
+    /**
+     * What a running filter buff grows a body by, as 16.402.20's buff graphics object works it out
+     * each frame (FUN_00934f74, docs/findings/unit-art-scale.md, "A buff with a filter scales through
+     * it"): for each buff whose row names a filter and a Scale, {@code v} is the smaller of its time
+     * left and its time spent ({@code FUN_01086f1c}), eased from the previous tick's by the frame's
+     * share of the tick, and the growth is {@code 1 + min(v * 0.0025, 1) * (Scale - 100) / 100}. Each
+     * such buff sets the same nodes in the list's order, so the last one told wins. A buff not told
+     * on the previous tick eases from 0. 1 for none.
+     *
+     * @param statuses the buffs told on this tick, in order
+     * @param before the buffs told on the previous tick, or null
+     * @param share the frame's share of the way from the previous tick to this one
+     * @param filterScales each buff's filter Scale, 0 for none
+     * @return the growth
+     */
+    static float filterGrowth(
+        List<StatusFrame> statuses, List<StatusFrame> before, float share, ToIntFunction<String> filterScales) {
+      float growth = 1f;
+      List<StatusFrame> unmatched = before == null ? new ArrayList<>() : new ArrayList<>(before);
+      for (StatusFrame status : statuses) {
+        int percent = filterScales.applyAsInt(status.name());
+        if (percent == 0) {
+          continue;
+        }
+        float previous = 0;
+        for (int i = 0; i < unmatched.size(); i++) {
+          if (unmatched.get(i).name().equals(status.name())) {
+            previous = filterTime(unmatched.remove(i));
+            break;
+          }
+        }
+        float v = previous + share * (filterTime(status) - previous);
+        growth = 1 + Math.min(v * 0.0025f, 1f) * (percent - 100) * 0.01f;
+      }
+      return growth;
+    }
+
+    /**
+     * A buff's filter time in milliseconds: the smaller of its time left and its time spent, as
+     * {@code FUN_01086f1c} takes {@code min(|a|, |a - b|)} of the instance's {@code +0x8} and {@code
+     * +0xc}, Believed its time left and its whole time. A buff that never runs out (-1 for both) gives
+     * 0, no growth, by the same formula.
+     */
+    private static float filterTime(StatusFrame status) {
+      int left = status.remainingMs();
+      return Math.min(Math.abs(left), Math.abs(left - status.totalMs()));
     }
 
     /**
@@ -915,10 +987,20 @@ final class Scene {
         }
         if (body != null) {
           int group = row.kind().equals("AEO") ? GROUND : OBJECT;
+          // A running filter buff grows the gfx's own node, which holds a directional clip: the body
+          // alone. The shadow's holder and the top are other nodes (docs/findings/unit-art-scale.md).
+          Sprite drawn = body;
+          if (isCharacter(entity) && !bodyNodeRows.test(row.name())) {
+            float growth =
+                filterGrowth(entity.statuses(), previous == null ? null : previous.statuses(), alpha, filterScales);
+            if (growth != 1f) {
+              drawn = body.withScale(body.scale() * growth);
+            }
+          }
           if (isCharacter(entity)) {
-            paint.addOwn(group, body);
+            paint.addOwn(group, drawn);
           } else {
-            paint.add(group, body);
+            paint.add(group, drawn);
           }
           Sprite shadow = projectileShadow(row, entity, unit, tick, body);
           if (shadow != null) {
