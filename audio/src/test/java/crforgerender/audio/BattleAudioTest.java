@@ -54,7 +54,7 @@ class BattleAudioTest {
                     "version\ttest",
                     "global\tmusic:180\tb/m180",
                     "event\tb/m180\t1\tevent:/b/m180",
-                    "choice\tb/m180\t0\t0\t100\t100\t-6\t0\ts/m180.wav\t1\t48000\t100")));
+                    "choice\tb/m180\t0\t0\t100\t100\t-6\t0\ts/m180.wav\t1\t48000\t100\nmix\tb/m180\t0\t0\tbus:/Music")));
     List<Cue> heard = new ArrayList<>();
     BattleAudio audio = new BattleAudio(manifest, heard::add);
     audio.battleStarted(new BattleStart(18000, 32000, 0));

@@ -13,9 +13,10 @@ import java.util.Map;
  * Renders cues offline to stereo 16-bit PCM at {@value #RATE} Hz, in plain arithmetic: one tick is
  * exactly {@value #FRAMES_A_TICK} frames, and the same cues and samples give the same bytes.
  *
- * <p>This is not the FMOD mix. It sums each sample at its instrument's volume and pitch, with no bus,
- * modulator, snapshot or effect (docs/parity/audio.md). It is for listening to a run and for holding
- * the sum to a hash on one machine.
+ * <p>This is not the FMOD mix. It sums each sample at its cue's gain (its instrument's volume and its
+ * buses' static faders) and pitch, with no modulator, snapshot, ducking or effect
+ * (docs/parity/audio.md, `audio-bus-mix`). It is for listening to a run and for holding the sum to a
+ * hash on one machine.
  */
 public final class Mixdown {
 

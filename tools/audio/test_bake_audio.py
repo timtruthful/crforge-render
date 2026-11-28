@@ -30,8 +30,48 @@ def guid(n):
     return bytes([n]) * 16
 
 
-def inst(owner, gain, semis):
-    return chunk(b"INST", owner + struct.pack("<ff", gain, semis) + b"\0" * 106)
+def inst(owner, gain, semis, track=None):
+    """An instrument record, 130 bytes as in the banks, with its track bus at byte 86 when it has one."""
+    body = owner + struct.pack("<ff", gain, semis) + b"\0" * 56
+    if track is not None:
+        body += bake.TRACK_MARK + track
+    return chunk(b"INST", body + b"\0" * (130 - len(body)))
+
+
+def bus(kind, g, parent, volume):
+    """A bus: its GUID and parent, then a `BUS ` of two words, two empty lists, its fader and no VCA."""
+    fader = struct.pack("<HH", 1, 1) + struct.pack("<H", 8) + struct.pack("<ff", volume, 0.0) + struct.pack("<H", 1)
+    return riff_list(
+        kind,
+        chunk(kind[:3] + b"B", g + b"\x18\0" + parent + b"\0" * 8),
+        chunk(b"BUS ", struct.pack("<II", 1, 2) + fader + b"\0" * 12),
+        riff_list(b"PRPS"),
+    )
+
+
+# The mixer the test banks route to: the master bus `bus:/` (GUID 40) above a group (GUID 41) at -5 dB.
+MIXER_NAMES = {guid(40).hex(): "bus:/", guid(41).hex(): "bus:/Music"}
+NONE = b"\0" * 16
+
+
+def mixer_buses():
+    return bus(b"MBUS", guid(40), NONE, 0.0) + bus(b"GBUS", guid(41), guid(40), -5.0)
+
+
+def event_buses():
+    """An event's input bus (GUID 30) into the group, its master track (31, +2 dB) and a track (32, -1 dB)."""
+    return bus(b"IBUS", guid(30), guid(41), 0.0) + bus(b"MBUS", guid(31), NONE, 2.0) + bus(b"GBUS", guid(32), guid(31), -1.0)
+
+
+def sounds_of(bank, names):
+    sounds = bake.Sounds.__new__(bake.Sounds)
+    sounds.names = dict(names, **MIXER_NAMES)
+    sounds.banks = {}
+    sounds.by_leaf = {}
+    sounds.gaps = []
+    sounds.master = None
+    sounds.read_asset = lambda name: bank
+    return sounds
 
 
 def small_bank():
@@ -39,16 +79,19 @@ def small_bank():
     wave = lambda g, n: chunk(b"WAV ", g + struct.pack("<HIII", 12, 0, n, 0))
     wait = lambda g, w: riff_list(b"WAIT", chunk(b"WAIB", g + w), inst(b"\0" * 16, -1.0, 0.5))
     playlist = struct.pack("<IIHH", 2, 1, 5, 20) + guid(11) + struct.pack("<f", 25.0) + guid(12) + struct.pack("<f", 75.0)
-    multi = riff_list(b"MUIT", chunk(b"MUIB", guid(10)), chunk(b"PLST", playlist), inst(guid(5), -6.0, 2.0))
+    multi = riff_list(b"MUIT", chunk(b"MUIB", guid(10)), chunk(b"PLST", playlist), inst(guid(5), -6.0, 2.0, guid(32)))
     timeline = lambda g, i, n: riff_list(
         b"TMLN",
         chunk(b"TLNB", g + b"\x01\0\x03\0\x18\0" + i + struct.pack("<II", 96, n) + b"\0" * 6),
         riff_list(b"TRNS"),
         chunk(b"CTRO", b"\x01\0"),
     )
-    event = lambda g, t: riff_list(b"EVNT", chunk(b"EVTB", g + b"\0" * 16 + t + b"\0" * 16), riff_list(b"PRPS"))
+    event = lambda g, t: riff_list(b"EVNT", chunk(b"EVTB", g + b"\0" * 16 + t + guid(30) + guid(31)), riff_list(b"PRPS"))
+    placed_wait = riff_list(b"WAIT", chunk(b"WAIB", guid(13) + guid(21)), inst(b"\0" * 16, -1.0, 0.5, guid(31)))
     body = b"".join(
         [
+            mixer_buses(),
+            event_buses(),
             event(guid(1), guid(5)),
             event(guid(2), guid(6)),
             timeline(guid(5), guid(10), 480),
@@ -56,7 +99,7 @@ def small_bank():
             multi,
             wait(guid(11), guid(21)),
             wait(guid(12), guid(22)),
-            wait(guid(13), guid(21)),
+            placed_wait,
             wave(guid(21), 0),
             wave(guid(22), 3),
         ]
@@ -86,12 +129,7 @@ class Banks(unittest.TestCase):
         self.assertEqual(names[guid(2).hex()], "event:/b")
 
     def test_event_to_samples(self):
-        sounds = bake.Sounds.__new__(bake.Sounds)
-        sounds.names = {guid(1).hex(): "event:/x/first", guid(2).hex(): "event:/x/second"}
-        sounds.banks = {}
-        sounds.by_leaf = {}
-        sounds.gaps = []
-        sounds.read_asset = lambda name: small_bank()
+        sounds = sounds_of(small_bank(), {guid(1).hex(): "event:/x/first", guid(2).hex(): "event:/x/second"})
         plan = sounds.resolve("x/first")
         self.assertEqual(sounds.gaps, [])
         self.assertEqual(plan["path"], "event:/x/first")
@@ -100,8 +138,39 @@ class Banks(unittest.TestCase):
         self.assertEqual((part["start"], part["length"]), (96, 480))
         # A playlist's gain and pitch add to its entry's, and each entry names its subsound.
         self.assertEqual(part["choices"], [(25.0, -7.0, 2.5, 0), (75.0, -7.0, 2.5, 3)])
+        # Its buses: track -1, master track +2, input bus 0, group -5 and master bus 0 (audio-033).
+        self.assertEqual((part["bus"], part["group"]), (-4.0, "bus:/Music"))
         plan = sounds.resolve("x/second")
         self.assertEqual(plan["parts"][0]["choices"], [(100.0, -1.0, 0.5, 0)])
+        # Placed on the master track itself: its +2, then the input bus and the mixer.
+        self.assertEqual(plan["parts"][0]["bus"], -3.0)
+
+    def test_an_instrument_off_the_events_buses_is_a_gap(self):
+        wave = chunk(b"WAV ", guid(21) + struct.pack("<HIII", 12, 0, 4, 0))
+        placed = lambda track: riff_list(b"WAIT", chunk(b"WAIB", guid(11) + guid(21)), inst(b"\0" * 16, 0.0, 0.0, track))
+        timeline = riff_list(b"TMLN", chunk(b"TLNB", guid(5) + b"\x01\0\x03\0\x18\0" + guid(11) + struct.pack("<II", 0, 96) + b"\0" * 6), riff_list(b"TRNS"))
+        event = riff_list(b"EVNT", chunk(b"EVTB", guid(1) + b"\0" * 16 + guid(5) + guid(30) + guid(31)), riff_list(b"PRPS"))
+        for track, why in (
+            (None, "an instrument with no track bus"),
+            (guid(33), "a track bus not in the bank"),
+            (guid(41), "a track that does not end at the event's master track"),
+        ):
+            bank = chunk(b"RIFF", b"FEV " + mixer_buses() + event_buses() + event + timeline + placed(track) + wave)
+            sounds = sounds_of(bank, {guid(1).hex(): "event:/v/x"})
+            self.assertIsNone(sounds.resolve("v/x"))
+            self.assertEqual(sounds.gaps, [("v/x", why)])
+        # An input bus whose way up never reaches `bus:/` is a gap too.
+        orphan = bus(b"IBUS", guid(30), guid(42), 0.0) + bus(b"MBUS", guid(31), NONE, 0.0) + bus(b"GBUS", guid(42), NONE, 0.0)
+        bank = chunk(b"RIFF", b"FEV " + orphan + event + timeline + placed(guid(31)) + wave)
+        sounds = sounds_of(bank, {guid(1).hex(): "event:/v/x"})
+        self.assertIsNone(sounds.resolve("v/x"))
+        self.assertEqual(sounds.gaps, [("v/x", "an input bus that does not reach the master bus")])
+
+    def test_a_bus_fader_is_its_third_field(self):
+        # A bus with an effect listed before its fader still reads the fader's volume.
+        fader = struct.pack("<HHH", 1, 3, 16) + guid(9) + struct.pack("<H", 8) + struct.pack("<ff", 1.5, 0.0) + struct.pack("<H", 1)
+        listed = riff_list(b"GBUS", chunk(b"GBSB", guid(41) + b"\x18\0" + guid(40) + b"\0" * 8), chunk(b"BUS ", struct.pack("<II", 1, 3) + fader))
+        self.assertEqual(bake.Bank("t", chunk(b"RIFF", b"FEV " + listed)).buses[guid(41).hex()], {"parent": guid(40).hex(), "volume": 1.5})
 
     def test_an_unknown_name_is_a_gap(self):
         sounds = bake.Sounds.__new__(bake.Sounds)
@@ -116,22 +185,20 @@ class Banks(unittest.TestCase):
 
     def test_a_command_instrument_is_left_out_and_the_event_still_plays_its_samples(self):
         wave = chunk(b"WAV ", guid(21) + struct.pack("<HIII", 12, 0, 4, 0))
-        wait = riff_list(b"WAIT", chunk(b"WAIB", guid(11) + guid(21)), inst(b"\0" * 16, -2.0, 0.0))
+        wait = riff_list(b"WAIT", chunk(b"WAIB", guid(11) + guid(21)), inst(b"\0" * 16, -2.0, 0.0, guid(32)))
         command = riff_list(b"CMDI", chunk(b"CMDB", guid(12) + b"\0" * 4 + guid(2) + b"\0" * 4), inst(b"\0" * 16, 0.0, 0.0))
         placed = guid(12) + struct.pack("<II", 0, 9600) + guid(11) + struct.pack("<II", 0, 101042)
         timeline = riff_list(b"TMLN", chunk(b"TLNB", guid(5) + b"\x01\0\x03\0\x18\0" + placed + b"\0" * 6), riff_list(b"TRNS"))
-        event = riff_list(b"EVNT", chunk(b"EVTB", guid(1) + b"\0" * 16 + guid(5) + b"\0" * 16), riff_list(b"PRPS"))
+        event = riff_list(b"EVNT", chunk(b"EVTB", guid(1) + b"\0" * 16 + guid(5) + guid(30) + guid(31)), riff_list(b"PRPS"))
         only = riff_list(b"TMLN", chunk(b"TLNB", guid(6) + b"\x01\0\x03\0\x18\0" + guid(12) + struct.pack("<II", 0, 9600) + b"\0" * 6), riff_list(b"TRNS"))
         lone = riff_list(b"EVNT", chunk(b"EVTB", guid(3) + b"\0" * 16 + guid(6) + b"\0" * 16), riff_list(b"PRPS"))
-        bank = chunk(b"RIFF", b"FEV " + event + lone + timeline + only + command + wait + wave)
-        sounds = bake.Sounds.__new__(bake.Sounds)
-        sounds.names = {guid(1).hex(): "event:/v/end", guid(3).hex(): "event:/v/stop"}
-        sounds.banks = {}
-        sounds.by_leaf = {}
-        sounds.gaps = []
-        sounds.read_asset = lambda name: bank
+        bank = chunk(b"RIFF", b"FEV " + mixer_buses() + event_buses() + event + lone + timeline + only + command + wait + wave)
+        sounds = sounds_of(bank, {guid(1).hex(): "event:/v/end", guid(3).hex(): "event:/v/stop"})
         plan = sounds.resolve("v/end")
-        self.assertEqual(plan["parts"], [{"start": 0, "length": 101042, "choices": [(100.0, -2.0, 0.0, 4)]}])
+        self.assertEqual(
+            plan["parts"],
+            [{"start": 0, "length": 101042, "choices": [(100.0, -2.0, 0.0, 4)], "bus": -4.0, "group": "bus:/Music"}],
+        )
         self.assertEqual(sounds.gaps, [("v/end", "a command instrument, left out: its command is not read")])
         # An event of commands alone plays nothing.
         self.assertIsNone(sounds.resolve("v/stop"))

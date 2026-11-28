@@ -4,7 +4,8 @@
 Reads each trigger table, follows it to the FMOD events its effects name, walks those events through
 their banks to the samples they play, decodes those samples to WAV with vgmstream (a separate program,
 run and never linked) and writes the manifest the audio package loads. Nothing here plays an event:
-the FMOD Engine is not used, so bus mixes, modulators and effect DSP are absent (docs/parity/audio.md).
+the FMOD Engine is not used. Each part's static bus gain, its faders from its track to the master bus,
+is read from the banks; modulators, snapshots, ducking and effect DSP are absent (docs/parity/audio.md).
 
 The bank walk (docs/findings/audio-bake.md):
 
@@ -154,6 +155,16 @@ TABLES = (
 SELECT_SPELL = "soundbanks/ui_battle_general/ui_battle_general_select_spell"
 CARD_FLY_IN = "soundbanks/ui_battle_general/ui_battle_general_card_fly_in"
 STRINGS_BANK = "soundbanks/clashroyale.strings.bank"
+# The master bank: the mixer's group and return buses and its master bus, which every event's input
+# bus feeds (docs/findings/audio-bake.md, "The mixer"). `assets.scdb` names it the project's master bank.
+MASTER_BANK = "soundbanks/clashroyale.bank"
+# The kinds of bus a bank holds: an event's input bus, its master track, its tracks and the mixer's
+# groups (all `GBUS`), the mixer's returns and its master bus.
+BUS_KINDS = (b"IBUS", b"GBUS", b"MBUS", b"RBUS")
+NO_GUID = "0" * 32
+# What precedes an instrument's track bus in its `INST`: a value field of 24 bytes after the word
+# 0x7fffffff, at byte 80 of all 4,437 instrument records in the 16.635 banks.
+TRACK_MARK = b"\xff\xff\xff\x7f\x18\0"
 # FMOD Studio timelines count in samples at this rate (arithmetic check: docs/findings/audio-bake.md).
 TIMELINE_RATE = 48000
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
@@ -261,6 +272,8 @@ class Bank:
         self.timelines = {}
         self.instruments = {}
         self.waves = {}
+        self.buses = {}
+        self.tracks = {}
         self.fsb = None
         self._walk(0, len(data))
 
@@ -278,13 +291,49 @@ class Bank:
                     self._wave_instrument(a, z)
                 elif kind in (b"EVIT", b"PRIT", b"SLNI", b"CMDI", b"PMLO", b"PARM", b"EFIT", b"SPIT"):
                     head = self._first(a, z)
-                    self.instruments[self.data[head : head + 16].hex()] = {"type": kind.decode()}
+                    guid = self.data[head : head + 16].hex()
+                    self.instruments[guid] = {"type": kind.decode()}
+                    self._track(guid, a, z)
+                elif kind in BUS_KINDS:
+                    self._bus(a, z)
                 else:
                     self._walk(a, z)
             elif cid == b"WAV ":
                 self._wave(a, z)
             elif cid == b"SND ":
                 self.fsb = (a, z)
+
+    def _bus(self, a, z):
+        """A bus: its GUID and parent from its first chunk, and its fader's volume in dB from `BUS `.
+
+        `BUS ` is two words, then fields: a list is its count coded 2n+1 and a stride, an empty one
+        no stride; a value is its size, even, then its bytes. The third field is the fader, two floats
+        of which the first is the volume (W-18 and audio-033: a snapshot's levels, such as
+        `All_Mute`'s -80 on `bus:/SFX` and `bus:/Music`, are in the same unit).
+        """
+        head = next(chunks(self.data, a, z))
+        first = self.data[head[2] : head[3]]
+        if len(first) < 34 or first[16:18] != b"\x18\0":
+            raise Refused("%s: a bus record of %d bytes" % (self.name, len(first)))
+        body = self._body(a, z, b"BUS ")
+        at = 8
+        volume = None
+        for field in range(4):
+            header = struct.unpack_from("<H", body, at)[0]
+            at += 2
+            if header & 1:
+                count = header >> 1
+                if count:
+                    at += 2 + count * struct.unpack_from("<H", body, at)[0]
+            else:
+                if field == 2:
+                    if header != 8:
+                        raise Refused("%s: a bus fader of %d bytes" % (self.name, header))
+                    volume = struct.unpack_from("<f", body, at)[0]
+                at += header
+        if volume is None:
+            raise Refused("%s: a bus with no fader" % self.name)
+        self.buses[first[:16].hex()] = {"parent": first[18:34].hex(), "volume": volume}
 
     def _first(self, a, z):
         return next(chunks(self.data, a, z))[2]
@@ -320,15 +369,27 @@ class Bank:
             entries.append((playlist[at : at + 16].hex(), struct.unpack_from("<f", playlist, at + 16)[0]))
         gain, semis = self._instrument_fields(a, z)
         self.instruments[guid] = {"type": "MUIT", "mode": mode, "entries": entries, "gain": gain, "semis": semis}
+        self._track(guid, a, z)
 
     def _wave_instrument(self, a, z):
         body = self._body(a, z, b"WAIB")
         gain, semis = self._instrument_fields(a, z)
         self.instruments[body[:16].hex()] = {"type": "WAIT", "wave": body[16:32].hex(), "gain": gain, "semis": semis}
+        self._track(body[:16].hex(), a, z)
 
     def _instrument_fields(self, a, z):
         """An instrument's volume in dB and pitch in semitones, the two floats after its owner GUID."""
         return struct.unpack_from("<ff", self._body(a, z, b"INST"), 16)
+
+    def _track(self, guid, a, z):
+        for cid, kind, x, y in chunks(self.data, a, z):
+            if cid == b"INST" and kind is None and y - x >= 102 and self.data[x + 80 : x + 86] == TRACK_MARK:
+                self.tracks[guid] = self.data[x + 86 : x + 102].hex()
+
+    def track(self, instrument):
+        """The bus of the track an instrument is placed on: the GUID after the marker at byte 80 of
+        its `INST`, which every instrument record in the 16.635 banks has there (audio-033)."""
+        return self.tracks.get(instrument)
 
     def _wave(self, a, z):
         body = self.data[a:z]
@@ -357,6 +418,11 @@ class Bank:
         """The timeline an event's record names: the 16 bytes at its fixed place."""
         return self.events[event][32:48].hex()
 
+    def event_buses(self, event):
+        """The event's input bus, which feeds the mixer, and its master track, after its timeline."""
+        record = self.events[event]
+        return record[48:64].hex(), record[64:80].hex()
+
 
 def event_key(sound):
     """The manifest's key of a bank-relative sound path: `soundbanks/<bank>/<name>` as `<bank>/<name>`."""
@@ -378,6 +444,52 @@ class Sounds:
         self.by_leaf = {}
         self.gaps = []
         self.used_banks = OrderedDict()
+        self.master = None
+
+    def mixer(self):
+        """The master bank's buses: the mixer every event's input bus feeds."""
+        if self.master is None:
+            self.master = Bank("clashroyale", self.read_asset(MASTER_BANK))
+        return self.master.buses
+
+    def route(self, bank, event, instrument, key):
+        """An instrument's static bus gain in dB and the mixer group its event feeds, or None and a gap.
+
+        The sum of each fader on its way to the speakers: its track, the tracks above it up to the
+        event's master track, then the event's input bus and every mixer bus above that up to the
+        master bus (audio-033). Only faders: effects, sends, modulators, snapshots and VCAs are not
+        run (docs/parity/audio.md, `audio-bus-mix`).
+        """
+        source, master = bank.event_buses(event)
+        at = bank.track(instrument)
+        if at is None:
+            self.gaps.append((key, "an instrument with no track bus"))
+            return None
+        gain, last = 0.0, None
+        while at != NO_GUID:
+            bus = bank.buses.get(at)
+            if bus is None:
+                self.gaps.append((key, "a track bus not in the bank"))
+                return None
+            gain, last, at = gain + bus["volume"], at, bus["parent"]
+        if last != master:
+            self.gaps.append((key, "a track that does not end at the event's master track"))
+            return None
+        mixer = self.mixer()
+        at, group, steps = source, None, 0
+        while at != NO_GUID:
+            bus = bank.buses.get(at) or mixer.get(at)
+            steps += 1
+            if bus is None or steps > 64:
+                self.gaps.append((key, "a bus on the way to the mixer is not in the bank or the master bank"))
+                return None
+            if group is None and self.names.get(at, "").startswith("bus:/"):
+                group = self.names[at]
+            gain, last, at = gain + bus["volume"], at, bus["parent"]
+        if self.names.get(last) != "bus:/":
+            self.gaps.append((key, "an input bus that does not reach the master bus"))
+            return None
+        return gain, group
 
     def bank(self, name):
         if name not in self.banks:
@@ -416,7 +528,10 @@ class Sounds:
             choices = self._choices(bank, instrument, key)
             if choices is None:
                 return None
-            parts.append({"start": start, "length": length, "choices": choices})
+            routed = self.route(bank, guids[0], instrument, key)
+            if routed is None:
+                return None
+            parts.append({"start": start, "length": length, "choices": choices, "bus": routed[0], "group": routed[1]})
         if not parts:
             return None
         return {"path": self.names[guids[0]], "loops": bank.timelines[timeline]["loops"], "parts": parts}
@@ -908,6 +1023,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
                     "choice\t%s\t%d\t%d\t%d\t%s\t%s\t%s\t%s\t%d\t%d\t%d"
                     % (key, index, part["start"], part["length"], fmt(weight), fmt(gain), fmt(semis), file_name, channels, rate, frames)
                 )
+            event_lines.append("mix\t%s\t%d\t%s\t%s" % (key, index, fmt(part["bus"]), part["group"]))
     shutil.rmtree(bank_dir, ignore_errors=True)
 
     moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t", "pathfindvisible\t", "hit\t", "play\t")) or m.split("\t")[5] in plans]

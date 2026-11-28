@@ -1,10 +1,10 @@
 {
  "bakes": {
   "audio": {
-   "code": "04d80edadd655ab65576522ca835c003e7e073b6151e726f397a25858f9d170f",
+   "code": "fd7a05752d005fa1903ad32daa781ff5d75f9ffab60a8892bb2a1ceb1bf6415d",
    "files": {
     "audio-gaps.tsv": "274fd678f1a08bbc4878c8192bc622ff23044f6a14bc5f0657bb2cbbae03af39",
-    "audio-manifest.tsv": "6b9301d57eddc26e7262217636ca06c5eba13100ca7dbd67215bdb58bf1da6a5",
+    "audio-manifest.tsv": "a1cbc0f2f405f6774304e3ea3be921ab7c84a69bb6281296410bf2a56a79eb18",
     "samples/card_champion_archer_queen/0.wav": "af425a62212ce72ec674754817c55f787c241aae10b6b898244615e316e7ffc8",
     "samples/card_champion_archer_queen/1.wav": "717962df21b27cbb309f3f65c922de1a7d871b56efa8c98eb7dce5b00bab28f5",
     "samples/card_champion_archer_queen/2.wav": "17c573702a925492a6b466a958829abe81df4f662a4806bde368f7ebde3df845",
@@ -1066,7 +1066,7 @@
     "samples/uncategorized/2.wav": "b41ab14b40c1e49b4069986d01560b92278a4944205d94cd25f48f6d5b0a253e",
     "samples/uncategorized/3.wav": "58b1fa16b265a6e57e6a3cbc393ba2dffc491a0f1094371eb9b17334315db29a"
    },
-   "tree": "a8b98210987255f93a8dc12bcb613d5523886992f74bb0162352c3e5197d7dbd"
+   "tree": "6faeab71e655160eaea08963ddfd178bfea3d65f5a95270e9e331febe79e8606"
   },
   "effects": {
    "code": "f28ca3f4838a6fc176189224f8680f96baf589af9bbe43515c0e0d357e1bd38f",

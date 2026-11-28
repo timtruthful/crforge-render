@@ -56,8 +56,13 @@ public final class AudioManifest {
   public record Choice(
       double weight, double gainDb, double semitones, String file, int channels, int rate, int frames) {}
 
-  /** An instrument on the event's timeline, at a sample offset at 48 kHz. */
-  public record Part(int start, int length, List<Choice> choices) {}
+  /**
+   * An instrument on the event's timeline, at a sample offset at 48 kHz, with the static gain of the
+   * buses it plays through and the mixer group its event feeds: the sum of each fader from its track
+   * to the master bus, read from the banks (docs/findings/audio-bake.md, "The mixer"). Only faders:
+   * the buses' effects, sends, modulators, snapshots and VCAs are not run (`audio-bus-mix`).
+   */
+  public record Part(int start, int length, List<Choice> choices, double busDb, String group) {}
 
   /**
    * The numbers that time a buff's hits, for a buff whose `HitEffect` has a sound: `HitFrequency`,
@@ -131,6 +136,8 @@ public final class AudioManifest {
     Map<String, String> paths = new HashMap<>();
     Map<String, Boolean> loops = new HashMap<>();
     Map<String, List<List<Object>>> parts = new HashMap<>();
+    Map<String, double[]> mixes = new HashMap<>();
+    Map<String, String> groups = new HashMap<>();
     Set<String> overrides = new HashSet<>();
     Set<String> kamikazes = new HashSet<>();
     Set<String> pathfindVisible = new HashSet<>();
@@ -187,6 +194,10 @@ public final class AudioManifest {
                         Integer.parseInt(f[10]),
                         Integer.parseInt(f[11])));
           }
+          case "mix" -> {
+            mixes.put(f[1] + "\t" + f[2], new double[] {Double.parseDouble(f[3])});
+            groups.put(f[1] + "\t" + f[2], f[4]);
+          }
           default -> throw new IOException("unknown manifest line: " + f[0]);
         }
       }
@@ -199,7 +210,13 @@ public final class AudioManifest {
         for (Object choice : part.subList(2, part.size())) {
           choices.add((Choice) choice);
         }
-        built.add(new Part((Integer) part.get(0), (Integer) part.get(1), List.copyOf(choices)));
+        String at = event.getKey() + "\t" + built.size();
+        double[] mix = mixes.get(at);
+        if (mix == null) {
+          throw new IOException("no mix line for " + event.getKey() + " part " + built.size());
+        }
+        built.add(
+            new Part((Integer) part.get(0), (Integer) part.get(1), List.copyOf(choices), mix[0], groups.get(at)));
       }
       events.put(event.getKey(), new Event(event.getValue(), loops.get(event.getKey()), List.copyOf(built)));
     }

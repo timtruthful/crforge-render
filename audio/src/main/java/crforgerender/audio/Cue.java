@@ -28,7 +28,11 @@ public record Cue(
     MUSIC_STOP
   }
 
-  /** A chosen sample, its place on the event's timeline at 48 kHz, and how long the place lasts. */
+  /**
+   * A chosen sample, its place on the event's timeline at 48 kHz, and how long the place lasts. Its
+   * gain is the instrument's and its entry's volume plus the static bus gain on its way to the master
+   * bus ({@link AudioManifest.Part#busDb()}).
+   */
   public record Placed(
       int start, int length, String file, double gainDb, double semitones, int channels, int rate, int frames) {}
 

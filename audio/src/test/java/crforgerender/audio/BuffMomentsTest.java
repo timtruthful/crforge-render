@@ -47,7 +47,7 @@ class BuffMomentsTest {
 
   private static String event(String key) {
     return "event\t" + key + "\t0\tevent:/" + key + "\nchoice\t" + key + "\t0\t0\t100\t100\t-6\t0\ts/" + key
-        + ".wav\t1\t48000\t100";
+        + ".wav\t1\t48000\t100\nmix\t" + key + "\t0\t0\tbus:/SFX";
   }
 
   private static CueRules rules() throws IOException {

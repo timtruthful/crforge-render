@@ -825,7 +825,7 @@ public final class CueRules {
               part.start(),
               part.length(),
               choice.file(),
-              choice.gainDb(),
+              choice.gainDb() + part.busDb(),
               choice.semitones(),
               choice.channels(),
               choice.rate(),

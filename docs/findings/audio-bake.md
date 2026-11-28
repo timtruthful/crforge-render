@@ -2,7 +2,7 @@
 
 **Question:** W-18 picked the FMOD Studio runtime, subject to an experiment that needs the captain's download. What can the renderer play now, deterministically, and from what?
 
-**Answer:** real samples, chosen and placed by reading the banks' own event graph, on W-18's fallback route. Every event a sound-effect path names exists by name, and 994 of the 1,068 walk down to samples. The sound is tick-driven and its cue log holds across fresh JVMs. It is **not** the FMOD mix: no bus, modulator, snapshot or effect DSP runs, and the sounds whose moment no read has established, such as a spell's cast or a dash's start, stay silent ([`../parity/audio.md`](../parity/audio.md)).
+**Answer:** real samples, chosen and placed by reading the banks' own event graph, on W-18's fallback route. Every event a sound-effect path names exists by name, and 994 of the 1,068 walk down to samples. The sound is tick-driven and its cue log holds across fresh JVMs. It is **not** the FMOD mix: each part takes its buses' static faders from the banks, and no modulator, snapshot, ducking or effect DSP runs, and the sounds whose moment no read has established, such as a spell's cast or a dash's start, stay silent ([`../parity/audio.md`](../parity/audio.md)).
 
 Provenance: [`../provenance/audio.md`](../provenance/audio.md).
 
@@ -151,6 +151,26 @@ On 16.635.3 the bake gains 100 `row` lines (25 of them heroes), 117 events and 9
 
 **Not reached in the traces.** The hero Ice Wizard's deploy sound is its card's area `IceWizardColdHero`, now baked, but no committed trace tells that area: `3d-forms` has no cue from it, and why the battle core does not make it there was not checked. The forms' own ASM `Audio` events stay `3d-asm-events`.
 
+## The mixer (issue #163)
+
+**Question:** is the battle music too loud against the game's sounds, as the captain heard? **Answer:** yes, by what the bank says. The renderer played each instrument at its own volume and nothing more, while the bank routes every event through buses whose faders put the battle music 6 dB lower against a card's sounds, and ducks it further while sounds play. The faders now apply; the ducking does not ([#187](https://github.com/timtruthful/crforge-render/issues/187)). Provenance: `audio-033`, `audio-034`.
+
+```
+instrument -> its track (GBUS) -> ... -> the event's master track (MBUS)
+event -> its input bus (IBUS) -> mixer group -> ... -> bus:/   (master bank clashroyale.bank)
+```
+
+| Result | Evidence | Tag |
+|---|---|---|
+| Every part's way resolves: track to the event's master track, input bus to `bus:/` | All 785 parts of the 754 baked events; the bake refuses a part that does not | Known |
+| The fader is the first float of a bus's third field, in dB | `bus:/Music/Arena` -5, `bus:/SFX/Card` +1, `bus:/SFX/UI/Battle/ui_battle_general` +8; the snapshots set the same buses in the same unit (`All_Mute` -80, `Ducking_Music` -35 on `bus:/Music`) | Believed |
+| Parts' bus gains, 16.635.3 | 745 at +1 dB (cards), 12 at +8 (battle UI), 4 at -5 (music), the rest set by their own tracks | Known |
+| Music against the non-UI sounds, energy over each committed cue log's samples | `roster-battle` -0.48 to -6.46 dB, `archer-duel` +9.76 to +3.90 dB | Known for this sum; not the game's mix |
+| The bank ducks the arena music | A side-chain modulator on `bus:/Music/Arena`'s volume keyed by `bus:/SFX`; compressors on it keyed by `bus:/SFX/Card` and `bus:/Music/Jingle`; a multiband EQ whose bands follow card sounds | Known that they are routed so; not run |
+| Snapshots | `Ducking_Music`, `All_Mute`, two hero BGM snapshots, two lobby ones; what plays `Trigger_Ducking` was not found in 16.402.20 | Known (data); the moment Unknown |
+| VCAs | The client sets `vca:/SFX` and `vca:/MUSIC` from the player's options, off or the option's value over 100 (16.402.20); with both at the same value the balance does not move | Known (code) for the rule; the defaults not read |
+| No fader moves at run time | 16.402.20 imports no `getBus`; its only mixer calls are the two VCAs' | Known (16.402.20) |
+
 ## Licence
 
 - **vgmstream** is under an ISC-style licence (`COPYING`). It runs at bake time as its own process, is not linked, and is not in the jar. Its build notes name libao as GPL, for `vgmstream123` and not for this CLI: the pinned binary holds no `libao` string (**Known**). That binary does bundle FFmpeg and mpg123 code (**Known**, by their strings). Its notes give FFmpeg as primarily LGPL with GPL portions, and the build's own licence string was not found, so whether this build holds a GPL portion is **Unknown**. It stays an offline tool that nothing links, the same footing the captain accepted for `gltf-combiner`, and the audio it outputs is the game's.
@@ -160,5 +180,5 @@ On 16.635.3 the bake gains 100 `row` lines (25 of them heroes), 117 events and 9
 ## Limits
 
 - Nothing was compared with the real client, or heard by the worker that wrote it. `:harness:audioDeviceCheck` passed then because it did not ask which device opened: on that WSL, without `libpulse.so.0` or `libasound.so.2`, OpenAL opened none, so nothing played. It now names the device and fails when there is none (`docs/parity/audio.md`, `audio-live-output`).
-- Volume and pitch field meanings are unproven. So relative loudness is **Believed**, and the mix's absolute loudness and its bus balance are not established.
+- Volume and pitch field meanings are unproven. So relative loudness is **Believed**, and the mix's absolute loudness is not established. Its bus balance is the faders' alone: the bank's ducking of the music is not run (["The mixer"](#the-mixer-issue-163)).
 - The bake reads `CHARACTER`, `BUILDING`, `PROJECTILE`, `AEO` and `BUFF` rows, and the `EXT` overlays over them as rows of their own name (audio-028, audio-029), and the card tables' spell rows for a play (audio-030). Overlays over actions and filters are not read, nor `KingTower_SpookyChess`, whose parent is in no row file.
