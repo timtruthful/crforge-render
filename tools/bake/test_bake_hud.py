@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The HUD bake's font rule, its bar offsets, its replay framing and its cards' deploy columns. Usage: python -I tools/bake/test_bake_hud.py (with requirements.txt installed)."""
+"""The HUD bake's font rule, its bar offsets, its replay framing, its cards' deploy columns and frames. Usage: python -I tools/bake/test_bake_hud.py (with requirements.txt installed)."""
 import os
 import sys
 import unittest
@@ -7,8 +7,10 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from bake_hud import (  # noqa: E402
+    BASE_FORM,
     HudFile,
     Refused,
+    card_frame,
     deploy_overlay,
     deploy_timer,
     drag_object_alpha,
@@ -290,6 +292,25 @@ class SummonDelayTest(unittest.TestCase):
     def test_a_delay_that_is_not_a_number_refuses_the_bake(self):
         with self.assertRaises(Refused):
             summon_delay({"SummonDeployDelay": "soon"})
+
+
+class CardFrameTest(unittest.TestCase):
+    FORM = {
+        "DefaultFrameExportName": "card_item_frame",
+        "LegendaryFrameExportName": "card_item_frame_legendary",
+        "ChampionFrameExportName": "card_item_frame_champion",
+    }
+
+    def test_the_frame_is_the_forms_by_rarity(self):
+        # 16.402.20's FUN_00ed5058: the Champion test first, then the Legendary, else the default.
+        self.assertEqual(card_frame(self.FORM, "Champion"), "card_item_frame_champion")
+        self.assertEqual(card_frame(self.FORM, "Legendary"), "card_item_frame_legendary")
+        for rarity in ("Common", "Rare", "Epic", "Experimental", ""):
+            self.assertEqual(card_frame(self.FORM, rarity), "card_item_frame")
+
+    def test_a_form_naming_no_frame_has_none(self):
+        self.assertEqual(card_frame({}, "Legendary"), "")
+        self.assertEqual(BASE_FORM, "BasicForm")
 
 
 if __name__ == "__main__":

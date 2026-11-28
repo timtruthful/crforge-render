@@ -32,7 +32,16 @@ final class HudData {
   record ReplayFraming(int height, int offset) {}
 
   /** A card's icon. */
-  record Icon(String sc, String export) {}
+  /**
+   * A card's icon, and the frame clip its card display draws around it.
+   *
+   * @param sc the baked file holding the icon
+   * @param export the icon's export
+   * @param frame the frame clip of the card's base form in {@code sc/ui.sc}, by its rarity (16.402.20,
+   *     {@code FUN_00a0acc8}): {@code card_item_frame}, {@code _legendary} or {@code _champion}; empty
+   *     for none
+   */
+  record Icon(String sc, String export, String frame) {}
 
   /**
    * What the client's deploy-area overlay reads of a card (16.402.20, {@code FUN_009cb0f4} and {@code
@@ -150,6 +159,8 @@ final class HudData {
 
   private final ReplayFraming replayFraming;
 
+  private final float[] cardImage;
+
   private HudData(JsonValue root) {
     for (JsonValue bar : root.get("bars")) {
       bars.put(
@@ -167,7 +178,8 @@ final class HudData {
               unit.getString("bar"), unit.getInt("offsetY"), unit.getInt("offsetYBlue"), unit.getInt("offsetYRed")));
     }
     for (JsonValue card : root.get("cards")) {
-      icons.put(card.name(), new Icon(card.getString("sc"), card.getString("export")));
+      icons.put(
+          card.name(), new Icon(card.getString("sc"), card.getString("export"), card.getString("frame", "")));
       JsonValue timer = card.get("deployTimer");
       if (timer != null) {
         JsonValue own = timer.get("player");
@@ -229,6 +241,7 @@ final class HudData {
     dragObjectAlpha = root.getInt("dragObjectAlpha");
     JsonValue framing = root.get("replayFraming");
     replayFraming = new ReplayFraming(framing.getInt("height"), framing.getInt("offset"));
+    cardImage = root.has("cardImage") ? root.get("cardImage").asFloatArray() : null;
   }
 
   private static Font font(JsonValue font) {
@@ -326,6 +339,15 @@ final class HudData {
    * A dragged card's ghost units' alpha: client_globals' SPELL_DRAG_OBJECT_ALPHA times 0.01, as 16.402.20's
    * gfx drag set-up takes it for a unit with no buffs (docs/findings/hud.md, "The deploy ghost").
    */
+  /**
+   * The card display's image box, in the display's units: left, top, right, bottom; or null when the
+   * bake has none. 16.402.20's card display (its icon set-up {@code FUN_00a0bb28}) centres a card's
+   * icon on the bounds of {@code card_item_image}'s {@code image} child and scales it to their width.
+   */
+  float[] cardImage() {
+    return cardImage == null ? null : cardImage.clone();
+  }
+
   float dragObjectAlpha() {
     return dragObjectAlpha * 0.01f;
   }

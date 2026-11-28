@@ -76,7 +76,14 @@ final class HudPainter {
 
   private static final int FLAG_OUTLINE = 2;
 
+  /**
+   * The share of its box a card icon drawn without its card display fills, a chosen size: the next
+   * card's, and a card whose display the bake has no frame for.
+   */
   private static final float CARD_FILL = 0.94f;
+
+  /** The frame clip a card display draws with no card (16.402.20, {@code FUN_00a0acc8}). */
+  private static final String EMPTY_FRAME = "card_item_frame";
 
   /** The share of an arriving card's way spent reaching past its slot (16.402.20: 1/3). */
   private static final float ARRIVAL_REACH = 1 / 3f;
@@ -649,8 +656,9 @@ final class HudPainter {
    * Where a card's icon is drawn fitted to a cell of a marker's box: its centre on the stage, then its
    * width and height there; or null when the card has no icon to draw.
    */
-  private float[] iconOnStage(CardFrame card, float[] m, float left, float top, float right, float bottom) {
-    float[] fitted = iconFit(card, left, top, right, bottom);
+  private float[] iconOnStage(
+      CardFrame card, float[] m, float left, float top, float right, float bottom, boolean inHand) {
+    float[] fitted = iconFit(card, left, top, right, bottom, inHand);
     if (fitted == null) {
       return null;
     }
@@ -669,7 +677,7 @@ final class HudPainter {
    * A card's icon's placement in a cell of a marker's box, fitted to it, then the icon's bounds; or
    * null when the card has no icon to draw.
    */
-  private float[] iconFit(CardFrame card, float left, float top, float right, float bottom) {
+  private float[] iconFit(CardFrame card, float left, float top, float right, float bottom, boolean inHand) {
     if (card.name().isEmpty()) {
       return null;
     }
@@ -683,12 +691,70 @@ final class HudPainter {
     if (bounds == null) {
       return null;
     }
+    float[] display = inHand ? displayFit(icon, left, top, right, bottom) : null;
+    float[] image = data.cardImage();
+    if (display != null && image != null) {
+      float[] inDisplay = iconInDisplay(bounds, image);
+      float[] m = SceneRenderer.compose(display, inDisplay, 0);
+      return new float[] {m[0], m[1], m[2], m[3], m[4], m[5], bounds[0], bounds[1], bounds[2], bounds[3]};
+    }
     float width = bounds[2] - bounds[0];
     float height = bounds[3] - bounds[1];
     float fit = CARD_FILL * Math.min((right - left) / width, (bottom - top) / height);
     float x = (left + right) / 2 - fit * (bounds[0] + bounds[2]) / 2;
     float y = (top + bottom) / 2 - fit * (bounds[1] + bounds[3]) / 2;
     return new float[] {fit, 0, 0, fit, x, y, bounds[0], bounds[1], bounds[2], bounds[3]};
+  }
+
+  /**
+   * Where a card's icon stands in its card display, as 16.402.20's card display sets it up ({@code
+   * FUN_00a0bb28}): centred on the display's image box and scaled to its width.
+   *
+   * @param icon the icon's bounds in its own units: left, top, right, bottom
+   * @param image the image box in the display's units, the same
+   * @return the icon's placement in the display
+   */
+  static float[] iconInDisplay(float[] icon, float[] image) {
+    float width = icon[2] - icon[0];
+    float scale = width <= 0 ? 1 : (image[2] - image[0]) / width;
+    float x = (image[0] + image[2]) / 2 - scale * (icon[0] + icon[2]) / 2;
+    float y = (image[1] + image[3]) / 2 - scale * (icon[1] + icon[3]) / 2;
+    return new float[] {scale, 0, 0, scale, x, y};
+  }
+
+  /**
+   * Where a hand card's display stands in its cell, for a card whose display draws a frame clip: its
+   * origin at the cell's middle, scaled so that {@link #EMPTY_FRAME}'s height is the cell's; or null for
+   * a card with no frame clip, which keeps its icon fitted to the cell. The client places each card item
+   * at the middle of its quarter of the {@code cardArea} box, scaled to the box's height over the item's
+   * as the hand is set up (16.402.20, {@code hud-033}); the item's height there is Believed its display's
+   * with no card yet, whose frame is {@code card_item_frame} ({@code FUN_00a0acc8}), so every card takes
+   * one scale and a taller frame (legendary, champion) reaches past its cell.
+   */
+  private float[] displayFit(HudData.Icon icon, float left, float top, float right, float bottom) {
+    if (icon.frame().isEmpty() || data.cardImage() == null) {
+      return null;
+    }
+    ScArt ui = library.art(UI);
+    Integer own = ui.exports.get(icon.frame());
+    Integer empty = ui.exports.get(EMPTY_FRAME);
+    float[] bounds = empty == null ? null : ui.bounds.get(empty);
+    if (own == null || bounds == null || bounds[3] <= bounds[1]) {
+      return null;
+    }
+    float scale = (bottom - top) / (bounds[3] - bounds[1]);
+    return new float[] {scale, 0, 0, scale, (left + right) / 2, (top + bottom) / 2};
+  }
+
+  /**
+   * The frame a card display's frame clip stands on: label {@code "1"} while its card is selected and
+   * {@code "0"} else, as the client's select and let-go send it there and stop (16.402.20, {@code
+   * FUN_009e11b4} through the display's slot {@code 0x20}, {@code FUN_013424b0}); frame 0 for a clip
+   * without the label.
+   */
+  static int frameOf(ScArt.Clip frame, boolean selected) {
+    int at = frame.label(selected ? "1" : "0");
+    return at >= 0 && at < frame.frameCount() ? at : 0;
   }
 
   /**
@@ -715,8 +781,16 @@ final class HudPainter {
   }
 
   private void card(
-      CardFrame card, float[] m, float left, float top, float right, float bottom, boolean inHand, float alpha) {
-    float[] fitted = iconFit(card, left, top, right, bottom);
+      CardFrame card,
+      float[] m,
+      float left,
+      float top,
+      float right,
+      float bottom,
+      boolean inHand,
+      boolean selected,
+      float alpha) {
+    float[] fitted = iconFit(card, left, top, right, bottom, inHand);
     if (fitted == null) {
       return;
     }
@@ -725,6 +799,20 @@ final class HudPainter {
     Integer id = art.exports.get(icon.export());
     float[] placed = SceneRenderer.compose(m, fitted, 0);
     clip(art, id, 0, placed, faded(cardTint(card, inHand), alpha), 0, 0, "", new Values() {}, 0);
+    float[] display = inHand ? displayFit(icon, left, top, right, bottom) : null;
+    if (display != null && !card.evolved()) {
+      // The frame clip goes over the icon, which the display adds beneath it. A card whose next play
+      // is evolved takes its evolved form's frame in the client, which holds a mask the bake does not
+      // draw: it keeps no frame (hand-input).
+      ScArt ui = library.art(UI);
+      int frameId = ui.exports.get(icon.frame());
+      ScArt.Clip frame = ui.clips.get(frameId);
+      if (frame != null) {
+        clip(
+            ui, frameId, frameOf(frame, selected), SceneRenderer.compose(m, display, 0), faded(NO_TINT, alpha), 0, 0,
+            "", new Values() {}, 0);
+      }
+    }
     if (inHand) {
       float[] at =
           SceneRenderer.compose(
@@ -1027,7 +1115,9 @@ final class HudPainter {
             float[] cardMatrix = matrix.clone();
             arriving.add(() -> arrive(card, cardMatrix, cardLeft, field.top(), cardLeft + cell, field.bottom(), arrival));
           } else if (i != dragged) {
-            card(hand.get(i), matrix, left, field.top() + raise, left + cell, field.bottom() + raise, true, 1);
+            card(
+                hand.get(i), matrix, left, field.top() + raise, left + cell, field.bottom() + raise, true,
+                i == selectedSlot, 1);
           }
         }
         if (nextReached) {
@@ -1039,12 +1129,12 @@ final class HudPainter {
           float left = field.left() + dragged * cell;
           float[] placed =
               dragMatrix(matrix, left + cell / 2, (field.top() + field.bottom()) / 2, drag, dragFade, viewWidth, viewHeight);
-          card(hand.get(dragged), placed, left, field.top(), left + cell, field.bottom(), true, dragFade);
+          card(hand.get(dragged), placed, left, field.top(), left + cell, field.bottom(), true, true, dragFade);
         }
         return true;
       }
       if ("nextCard1".equals(name)) {
-        card(panel.next(), matrix, field.left(), field.top(), field.right(), field.bottom(), false, 1);
+        card(panel.next(), matrix, field.left(), field.top(), field.right(), field.bottom(), false, false, 1);
         nextReached = true;
         nextBox = new float[] {field.left(), field.top(), field.right(), field.bottom()};
         nextMatrix = matrix.clone();
@@ -1071,10 +1161,13 @@ final class HudPainter {
      * next card's box; at its slot when the panel has no such box.
      */
     private void arrive(CardFrame card, float[] m, float left, float top, float right, float bottom, float seconds) {
-      float[] to = iconOnStage(card, m, left, top, right, bottom);
-      float[] from = nextBox == null ? null : iconOnStage(card, nextMatrix, nextBox[0], nextBox[1], nextBox[2], nextBox[3]);
+      float[] to = iconOnStage(card, m, left, top, right, bottom, true);
+      float[] from =
+          nextBox == null
+              ? null
+              : iconOnStage(card, nextMatrix, nextBox[0], nextBox[1], nextBox[2], nextBox[3], false);
       float[] placed = to == null || from == null ? m : SceneRenderer.compose(arrivalMatrix(from, to, seconds), m, 0);
-      card(card, placed, left, top, right, bottom, true, 1);
+      card(card, placed, left, top, right, bottom, true, false, 1);
     }
 
     /**

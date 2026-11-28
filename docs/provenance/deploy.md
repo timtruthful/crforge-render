@@ -56,6 +56,18 @@ Findings: [`../findings/deploy.md`](../findings/deploy.md) (issue #96). Code sou
 - method: decompile; `python3 -I` read of the table; `CardPlaysTest`.
 - confidence: Known for the rule and the table. Believed: that the team index 0 is crforge's side 0; that the unit's place on the play's tick less the placed point is its offset (the client takes the offset before the length clamp and the creation inset, which the API does not tell).
 
+### deploy-spawn-clip: who names a spawned unit's drop clip (issue #177)
+- decision: nothing drawn changes. A spawned unit keeps its own row's drop clip and drops at once: the client's maker names the clip and hands a mark, and the presentation API tells neither a unit's maker nor its batch (fork `67e2dd5b`), asked of the fork in #195.
+- source:
+    - libg: `FUN_010ca5ec` makes a unit (`FUN_00e35ab4`) at its maker's place, moved 1500 along the length under tests not identified (`+0x389` of the maker's data, `FUN_00ee0580` of the made row), sets its state 4 (`FUN_0107f2c8`), and hands its graphics (`+0x58`, slot `+0x140`) the maker's row's (`FUN_0107e050`) `+0x288` string when its length (`+0x28c`) is not 0, else `"filter_deploy_unit_default"`
+    - libg: `FUN_010a06ec`, with entries from the battle's mode (`FUN_00f2d738`), makes each entry's row 9000 in from a side's end and, when the entry's `+0x50` is empty, hands `"filter_deploy_unit_default"` through the same slot
+    - libg: `SpawnDeployBaseAnim` is read by `FUN_00ec3f50` (a by-name getter returning `+0x128`), `FUN_00f5b14c` (the projectile loader, to `+0x158`), `FUN_00fad2e0` (to `+0x100`, beside `CardDataForStats`) and `FUN_00fad46c`; `ReSpawnDeployBaseAnim` by `FUN_00fa420c` and `FUN_00fa4508`; `DeathSpawnDeployBaseAnim` by none found
+    - table (16.635.3): `SpawnDeployBaseAnim` on `buildings.toml`, `area_effect_objects.toml` (`Graveyard`: `filter_deploy_unit_skeleton`) and character rows (`clone`, `skeleton_king`, `megamonk`, `goblindrilldig`, `globalclone`, `ram_rider`, `battleram` among them); `DeathSpawnDeployBaseAnim` `filter_deploy_unit_miner` on several rows
+    - fork: `EntityFrame` (fork `67e2dd5b`) carries a rider's `carrierId`, no maker for any other unit; `CardPlayFrame.unitIds` lists a card play's units only
+- version: code 16.402.20; data 16.635.3; fork `67e2dd5b`
+- method: Ghidra queries (FIND, DECOMPILE, FUNC) over a private copy of the analysed project; the decoded 16.635.3 tables.
+- confidence: Known: the two makers' routines read and the clip each names; the loaders of the column. Believed: that `+0x288` of a character's data is its `SpawnDeployBaseAnim` (its loader's offset was not tied to it). Not established: which routine each of the battle core's spawns takes, and which makers set the mark's flag.
+
 ### deploy-timer-clip: the timer and its frames
 - decision: a timer shows `troopDeployTimer_player` for a play of the side at the bottom of the view and `troopDeployTimer_enemy` for the other's, at frame `round(t × E / T)` until `T`, then `E + round(t' × (N − 1 − E) / T₂)` over `T₂ = (N − 1 − E) / fps`, then goes; `E` the `end` label. It is drawn at the HUD's scale after every other item of the scene.
 - source:

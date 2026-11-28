@@ -55,6 +55,7 @@ from bake_roster import (  # noqa: E402
     INNER_APK,
     number,
     ZSTD_MAGIC,
+    parse_toml,
     read_sc,
     read_sctx,
     round_float,
@@ -102,6 +103,17 @@ UI_EXPORTS = (
 # `ghost` is kept: the client scales it to the elixir in hundredths (docs/findings/hud.md).
 # The floater's `shadow` is a scaling grid the client stretches to its text, which the plugin does not
 # draw: it is left out, a tracked gap (docs/parity/README.md, hand-input).
+# The card display's image box: 16.402.20's card display (FUN_00a0bb28) fits a card's icon to the bounds
+# of this export's `image` child, centred, at its width (docs/findings/hud.md, "The selected card's frame").
+CARD_IMAGE = ("card_item_image", "image")
+# The card forms row a card's display draws its frame clip from, and the column for each rarity: a
+# Champion card's frame is its form's ChampionFrameExportName, a Legendary's its
+# LegendaryFrameExportName, any other's its DefaultFrameExportName (16.402.20, FUN_00a0acc8 and
+# FUN_00ed5058). The renderer draws a card's base form: a card row with no CardForm takes the root's
+# default form (FUN_00f7c738), Believed this row.
+BASE_FORM = "BasicForm"
+FRAME_COLUMNS = {"Champion": "ChampionFrameExportName", "Legendary": "LegendaryFrameExportName"}
+FRAME_DEFAULT = "DefaultFrameExportName"
 UI_SKIP = {"cheer_button_blue", "cheer_button_red", "clan_icon", "elixir_warning", "bar_refund", "shadow"}
 # Summoner's clip holds a mask, which the plugin does not draw (docs/parity/README.md, hud-gaps).
 BAR_ROWS = ("Small", "Medium", "High", "Tower")
@@ -513,6 +525,40 @@ def deploy_overlay(row):
     return value
 
 
+def card_frame(form, rarity):
+    """The frame clip a card display draws for a card of a rarity in a card form row: the form's
+    ChampionFrameExportName for Champion, LegendaryFrameExportName for Legendary, else its
+    DefaultFrameExportName (16.402.20, FUN_00ed5058 by the rarity row's virtual tests +0x168 and +0x160,
+    which compare the row with the Champion and Legendary rows). Empty when the form names none."""
+    value = form.get(FRAME_COLUMNS.get(rarity, FRAME_DEFAULT), "")
+    return value if isinstance(value, str) else ""
+
+
+def child_reach(hud_file, export, child):
+    """A child's bounds on an export's first frame through its own matrix, in the export's units:
+    [left, top, right, bottom], or None."""
+    sc = hud_file.sc
+    clip_id = sc["exports"].get(export)
+    if clip_id is None or clip_id not in sc["clips"]:
+        return None
+    clip = sc["clips"][clip_id]
+    matrices = sc["banks"][clip["bank"]][0]
+    frames = hud_file._placed(clip)
+    for slot, m, _ in frames[0][1] if frames else []:
+        if hud_file.child_name(clip, slot) != child:
+            continue
+        inner = hud_file.bounds(clip["children"][slot], {})
+        if not inner:
+            return None
+        matrix = matrices[m] if m != NO_INDEX else IDENTITY_MATRIX
+        xs, ys = [], []
+        for x, y in ((inner[0], inner[1]), (inner[2], inner[1]), (inner[0], inner[3]), (inner[2], inner[3])):
+            xs.append(matrix[0] * x + matrix[2] * y + matrix[4])
+            ys.append(matrix[1] * x + matrix[3] * y + matrix[5])
+        return [round_float(v) for v in (min(xs), min(ys), max(xs), max(ys))]
+    return None
+
+
 def replay_framing(header, rows):
     """How much of the battle a replay shows down the screen, and how far above the arena's far edge
     it starts, in the battle's units: client_globals' REPLAY_BACKGROUND_Y_SIZE and _OFFSET."""
@@ -612,6 +658,19 @@ def run_bake(args, apk):
         if why:
             raise Refused("%s: %s" % (export, why))
 
+    forms = parse_toml(unpack(read("assets/csv_logic/card_forms.toml")).decode("utf-8", "replace"))
+    base_form = forms.get(BASE_FORM)
+    if not isinstance(base_form, dict):
+        raise Refused("card_forms has no row %s" % BASE_FORM)
+    frames = sorted({card_frame(base_form, rarity) for rarity in list(FRAME_COLUMNS) + [""]} - {""})
+    for export in frames:
+        why = files["sc/ui.sc"].add_export(export)
+        if why:
+            raise Refused("%s: %s" % (export, why))
+    card_image = child_reach(files["sc/ui.sc"], *CARD_IMAGE)
+    if card_image is None:
+        raise Refused("%s has no %s child with bounds" % CARD_IMAGE)
+
     header, rows = table_rows(apk, "assets/csv_client/health_bars.csv")
     sources["assets/csv_client/health_bars.csv"] = short_sha(apk.read("assets/csv_client/health_bars.csv"))
     columns = {name: header.index(name) for name in header}
@@ -701,6 +760,10 @@ def run_bake(args, apk):
             rarity = row.get("Rarity") or ""
             if rarity:
                 cards[name]["rarity"] = rarity
+            # The frame clip of the card's base form, by its rarity.
+            frame = card_frame(base_form, rarity)
+            if frame:
+                cards[name]["frame"] = frame
 
     header, rows = table_rows(apk, "assets/csv_client/texts.csv")
     sources["assets/csv_client/texts.csv"] = short_sha(apk.read("assets/csv_client/texts.csv"))
@@ -771,6 +834,7 @@ def run_bake(args, apk):
             "fonts": fonts,
             "replayFraming": framing,
             "dragObjectAlpha": drag_alpha,
+            "cardImage": card_image,
         },
         compact=True,
     )

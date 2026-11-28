@@ -290,6 +290,41 @@ class HudTest {
   private static final float BAR_LEFT = -1.45f;
 
   @Test
+  void aCardsIconStandsCentredInTheDisplaysImageBoxAtItsWidth() {
+    // 16.402.20's FUN_00a0bb28: the icon centred on card_item_image's image bounds, scaled to their width.
+    float[] icon = {-118, -150, 118, 150};
+    float[] image = {-60, -72, 59, 73.6f};
+    float[] placed = HudPainter.iconInDisplay(icon, image);
+    assertThat(placed[0]).isCloseTo(119f / 236, within(1e-6f));
+    assertThat(placed[3]).isEqualTo(placed[0]);
+    assertThat(placed[0] * icon[0] + placed[4]).isCloseTo(-60f, within(1e-4f));
+    assertThat(placed[0] * icon[2] + placed[4]).isCloseTo(59f, within(1e-4f));
+    assertThat(placed[3] * (icon[1] + icon[3]) / 2 + placed[5]).isCloseTo(0.8f, within(1e-4f));
+  }
+
+  @Test
+  void theFrameStandsOnLabelOneWhileSelectedAndZeroElse() {
+    ScArt.Clip frame =
+        new ScArt.Clip(60, java.util.Map.of("0", 0, "1", 1, "3", 2), new int[0], new int[0], new int[3][0]);
+    assertThat(HudPainter.frameOf(frame, true)).isEqualTo(1);
+    assertThat(HudPainter.frameOf(frame, false)).isZero();
+    ScArt.Clip unlabelled = new ScArt.Clip(60, java.util.Map.of(), new int[0], new int[0], new int[1][0]);
+    assertThat(HudPainter.frameOf(unlabelled, true)).isZero();
+  }
+
+  @Test
+  void theBakeCarriesEachCardsFrameByItsRarityAndTheImageBox() {
+    assumeTrue(CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "hud.json") != null);
+    HudData hud = ArtLibrary.Baked.hud();
+    assertThat(hud.icon("Knight").frame()).isEqualTo("card_item_frame");
+    assertThat(hud.icon("Princess").frame()).isEqualTo("card_item_frame_legendary");
+    assertThat(hud.icon("ArcherQueen").frame()).isEqualTo("card_item_frame_champion");
+    assertThat(hud.cardImage()).containsExactly(new float[] {-60.0261f, -71.8795f, 59.2503f, 73.5795f}, within(1e-4f));
+    ScArt ui = new ArtLibrary.Baked().art("hud_ui");
+    assertThat(ui.clips.get(ui.exports.get("card_item_frame")).label("1")).isEqualTo(1);
+  }
+
+  @Test
   void barTipGoesTwoPastTheWholeElixirsPlace() {
     assertThat(HudPainter.tipX(BAR_LEFT, 400, 6)).isCloseTo(BAR_LEFT + 240 + 2, within(1e-4f));
     assertThat(HudPainter.tipX(BAR_LEFT, 400, 0)).isCloseTo(BAR_LEFT + 2, within(1e-4f));
