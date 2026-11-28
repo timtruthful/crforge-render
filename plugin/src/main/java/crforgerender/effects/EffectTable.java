@@ -103,6 +103,9 @@ public final class EffectTable {
    *     own filter file, or null: the clip its art plays as it starts deploying (docs/findings/deploy.md)
    * @param useAnimator UseAnimator at the end of the row's AttachedCharacter chain: a row with directional
    *     clips plays its deploy clip only with it
+   * @param dashFilter a character's DashFilter, an export of the client's own filter file, or null: it
+   *     loops on the unit while its dash wind-up runs (docs/findings/dash-leap.md)
+   * @param dashCooldownMs the row's DashCooldown, the wind-up's length, where it has a dash filter
    */
   public record Row(
       Map<String, String> columns,
@@ -115,12 +118,32 @@ public final class EffectTable {
       String hitFilter,
       String cloneFilter,
       String deployFilter,
-      boolean useAnimator) {
+      boolean useAnimator,
+      String dashFilter,
+      int dashCooldownMs) {
 
     /** A row as before colours were read. */
     public Row(
         Map<String, String> columns, boolean flyingBody, String projectile, boolean loopMove, Map<String, Integer> numbers) {
       this(columns, flyingBody, projectile, loopMove, numbers, false, null, null, null, null, false);
+    }
+
+    /** A row as before the dash filter was read. */
+    public Row(
+        Map<String, String> columns,
+        boolean flyingBody,
+        String projectile,
+        boolean loopMove,
+        Map<String, Integer> numbers,
+        boolean kamikaze,
+        String filter,
+        String hitFilter,
+        String cloneFilter,
+        String deployFilter,
+        boolean useAnimator) {
+      this(
+          columns, flyingBody, projectile, loopMove, numbers, kamikaze, filter, hitFilter, cloneFilter, deployFilter,
+          useAnimator, null, 0);
     }
 
     int number(String column) {
@@ -271,7 +294,9 @@ public final class EffectTable {
         value.getString("hitFilter", null),
         value.getString("cloneFilter", null),
         value.getString("deployFilter", null),
-        value.getBoolean("useAnimator", false));
+        value.getBoolean("useAnimator", false),
+        value.getString("dashFilter", null),
+        value.getInt("dashCooldownMs", 0));
   }
 
   /**

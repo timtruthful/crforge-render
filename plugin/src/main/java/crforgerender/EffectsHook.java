@@ -216,10 +216,19 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
       return;
     }
     nowAttackTimers.put(entity.id(), attack.timerMs());
-    int window = Math.min(attack.periodMs(), clip.durationMs());
+    // The wind-up flag is the schedule's: a row timed linearly never raises it, and one timed without
+    // the wrap only in its first cycle (AttackClips.timing; docs/findings/attack-clips.md).
+    AttackClips.Timing timing = AttackClips.timing(row);
+    int period = AttackClips.periodMs(row, attack.periodMs());
+    if (timing == AttackClips.Timing.LINEAR
+        || timing == AttackClips.Timing.SCHEDULE_UNWRAPPED && attack.timerMs() >= period) {
+      return;
+    }
+    AttackTime scheduled = new AttackTime(attack.timerMs(), period);
+    int window = Math.min(period, clip.durationMs());
     int lead = Math.max(1, window * label / clip.frameCount());
     int was = inState == 0 && !AttackTime.told(entity) ? -1 : attackTimers.getOrDefault(entity.id(), -1);
-    if (attack.windsUp(was, lead)) {
+    if (scheduled.windsUp(was, lead)) {
       effects.fire("AttackStartEffect", entity);
     }
   }

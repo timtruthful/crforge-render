@@ -736,4 +736,71 @@ class CueRulesTest {
     }
     return log.text();
   }
+
+  /** The wind-up sounds' ticks of a unit told attacking with a timer stepping 50 ms a tick. */
+  private static List<Integer> windUpTicks(AudioManifest manifest, String name, int hitSpeedMs, int ticks) {
+    CueRules rules = new CueRules(manifest);
+    List<Integer> found = new ArrayList<>();
+    for (int t = 0; t < ticks; t++) {
+      EntityFrame unit = told(1, name, EntityState.ATTACKING, 50 + 50 * t, hitSpeedMs);
+      for (Cue cue : rules.tick(frame(t, 100000, false, false, 0, 0, unit))) {
+        if (cue.event().equals("b/start")) {
+          found.add(cue.tick());
+        }
+      }
+    }
+    return found;
+  }
+
+  @Test
+  void aVisualHitSpeedInAModeSoundsNoWindUpExceptTheEvolvedInfernoDragonsFirst() throws IOException {
+    String inferno =
+        "\nrow\tInfernoDragon_EV1\tCHARACTER\t400\t1200\t1000\t30,14,30\t-\t0\t-"
+            + "\nmoment\tInfernoDragon_EV1\tAttackStartEffect\t0\t0\tb/start"
+            + "\nattacktiming\tInfernoDragon_EV1\t1200\t1";
+    // On its hit speed, 400, the Musketeer's clip winds up every cycle.
+    assertThat(windUpTicks(manifest(), "Musketeer", 400, 60)).hasSizeGreaterThan(5);
+    // Linear over its VisualHitSpeed: never.
+    AudioManifest linear = AudioManifest.read(new StringReader(MANIFEST + "\nattacktiming\tMusketeer\t1200\t1"));
+    assertThat(windUpTicks(linear, "Musketeer", 400, 60)).isEmpty();
+    // On the schedule over 1200 in its first cycle only.
+    AudioManifest evolved = AudioManifest.read(new StringReader(MANIFEST + inferno));
+    assertThat(windUpTicks(evolved, "InfernoDragon_EV1", 400, 60)).hasSize(1);
+  }
+
+  @Test
+  void aDashSoundsItsDashEffectAsItFirstShowsDashing() throws IOException {
+    AudioManifest manifest =
+        AudioManifest.read(
+            new StringReader(
+                MANIFEST + "\nmoment\tKnightly\tDashEffect\t0\t0\tb/dashing\n" + event("b/dashing")));
+    CueRules rules = new CueRules(manifest);
+    rules.tick(dashed(0, List.of(), unit(4, 0, "Knightly", EntityState.MOVING)));
+    List<Cue> cues =
+        rules.tick(dashed(1, List.of(new DashFrame(4, DashMoment.STARTED)), unit(4, 0, "Knightly", EntityState.DASHING)));
+    assertThat(events(cues)).containsExactly("b/dashing");
+    assertThat(rules.tick(dashed(2, List.of(), unit(4, 0, "Knightly", EntityState.DASHING)))).isEmpty();
+    rules.tick(dashed(3, List.of(), unit(4, 0, "Knightly", EntityState.MOVING)));
+    assertThat(events(rules.tick(dashed(4, List.of(), unit(4, 0, "Knightly", EntityState.DASHING)))))
+        .containsExactly("b/dashing");
+  }
+
+  @Test
+  void noFootstepsSoundWhileAToldDashWindUpRuns() throws IOException {
+    AudioManifest manifest = AudioManifest.read(new StringReader(MANIFEST + "\ndash\tArcher\t900"));
+    CueRules rules = new CueRules(manifest);
+    EntityFrame archer = unit(1, 0, "Archer", EntityState.MOVING);
+    List<Integer> steps = new ArrayList<>();
+    for (int t = 0; t < 40; t++) {
+      List<DashFrame> dashes = t == 2 ? List.of(new DashFrame(1, DashMoment.WINDUP_STARTED)) : List.of();
+      for (Cue cue : rules.tick(dashed(t, dashes, archer))) {
+        if (cue.event().equals("b/step")) {
+          steps.add(cue.tick());
+        }
+      }
+    }
+    // The wind-up runs from 2 to 18, its timer out on 19.
+    assertThat(steps).isNotEmpty().noneMatch(t -> t >= 2 && t <= 18);
+    assertThat(steps).anyMatch(t -> t > 18);
+  }
 }

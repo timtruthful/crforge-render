@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import org.crforge.presentation.AttackFrame;
+import org.crforge.presentation.DashFrame;
+import org.crforge.presentation.DashMoment;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
@@ -37,7 +39,8 @@ class ColourTest {
         "Inferno":{"BUILDING":{"columns":{"TargettedDamageEffect1":"b1","TargettedDamageEffect2":"b2","TargettedDamageEffect3":"b3"},
           "numbers":{"LoadTime":1200,"VariableDamageTime1":2000,"VariableDamageTime2":2000}}},
         "Tesla":{"BUILDING":{"columns":{"AttackStartEffect":"beam"}}},
-        "Zapper":{"CHARACTER":{"columns":{"DamageEffect":"flash"}}}},
+        "Zapper":{"CHARACTER":{"columns":{"DamageEffect":"flash"}}},
+        "Leaper":{"CHARACTER":{"dashFilter":"tremble","dashCooldownMs":200}}},
        "effects":{
         "die":{"parts":[{"sc":"fx","export":"die","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "land":{"parts":[{"sc":"fx","export":"land","timeMs":0,"layer":"Base","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
@@ -55,6 +58,7 @@ class ColourTest {
         "effects:target":{"fps":20,"frames":[[255,255,255,255,90,0,0,1,0,0,1,0,0],[255,255,255,255,45,0,0,1,0,0,1,0,0]]},
         "effects:filter_hologram_character":{"fps":20,"frames":[[255,255,255,218,0,100,100,1,0,0,1,0,0]]},
         "effects:drop":{"fps":20,"frames":[[255,255,255,102,150,150,150,1,0,0,1.5,0,-10],[255,255,255,255,0,0,0,1,0,0,1,0,-5]]},
+        "effects:tremble":{"fps":20,"frames":[[255,255,255,151,0,0,0,1,0,0,1,0.5,-0.2],[255,255,255,200,0,0,0,1,0,0,1,-0.5,0.2]]},
         "effects:custom":{"fps":20,"frames":[[255,255,255,128,0,0,0,1,0,0,1,0,0]]},
         "effects:filter_damage_down":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,0,4],[255,255,255,255,17,8,0,1,0,0,1,0,2],[255,255,255,255,17,8,0,1,0,0,1,0,1]]},
         "effects:filter_damage_left":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,-4,0],[255,255,255,255,17,8,0,1,0,0,1,-2,0],[255,255,255,255,17,8,0,1,0,0,1,-1,0]]},
@@ -466,5 +470,41 @@ class ColourTest {
     assertThat(List.of(moved.a(), moved.d(), moved.tx(), moved.ty())).containsExactly(2f, 1f, 6f, 4f);
     assertThat(Look.NONE.none()).isTrue();
     assertThat(stretched.none()).isFalse();
+  }
+
+  private static TickFrame dashed(int tick, DashMoment moment, EntityFrame entity) {
+    List<DashFrame> dashes = moment == null ? List.of() : List.of(new DashFrame(entity.id(), moment));
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(entity), false, 1, List.of(), 0, 0, 0, 0, 0, List.of(), List.of(),
+        List.of(), dashes);
+  }
+
+  @Test
+  void a_dash_wind_up_loops_the_rows_dash_filter_colour_and_matrix_until_the_dash_starts() {
+    Effects effects = effects();
+    EntityFrame leaper = troop(4, 0, "Leaper", 1000, 1000);
+    effects.tick(dashed(0, null, leaper), 0);
+    assertThat(effects.look(4, 0)).isNull();
+    effects.tick(dashed(1, DashMoment.WINDUP_STARTED, leaper), 0);
+    Look look = effects.look(4, 0);
+    assertThat(look.mulA()).isEqualTo(151);
+    assertThat(look.tx()).isEqualTo(0.5f);
+    effects.tick(dashed(2, null, leaper), 0);
+    assertThat(effects.look(4, 0).mulA()).isEqualTo(200);
+    effects.tick(dashed(3, DashMoment.STARTED, leaper), 0);
+    assertThat(effects.look(4, 0)).isNull();
+  }
+
+  @Test
+  void a_dash_wind_up_with_no_start_told_ends_where_its_timer_would_run_out() {
+    Effects effects = effects();
+    EntityFrame leaper = troop(4, 0, "Leaper", 1000, 1000);
+    effects.tick(dashed(0, null, leaper), 0);
+    // DashCooldown 200: loaded and stepped on its start (150 left), out on the fourth tick.
+    effects.tick(dashed(1, DashMoment.WINDUP_STARTED, leaper), 0);
+    effects.tick(dashed(3, null, leaper), 0);
+    assertThat(effects.look(4, 0)).isNotNull();
+    effects.tick(dashed(4, null, leaper), 0);
+    assertThat(effects.look(4, 0)).isNull();
   }
 }
