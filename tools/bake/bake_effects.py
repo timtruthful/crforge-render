@@ -58,7 +58,7 @@ COLUMNS = {
         "SpawnEffect", "DeathEffect", "AttackStartEffect", "ProjectileEffect", "DamageEffect", "DamageEffectSpecial",
         "MoveEffect", "ContinuousEffect", "KamikazeEffect", "TargetedHitEffect", "TargetedHitEffectSpecial",
         "TargettedDamageEffect1", "TargettedDamageEffect2", "TargettedDamageEffect3", "LandingEffect",
-        "DestroyAtLimitEffect", "DashStartEffect", "ChargeEffect",
+        "DestroyAtLimitEffect", "DashStartEffect", "ChargeEffect", "DashEffect",
     ),
     "PROJECTILE": ("HitEffect", "TrailEffect", "DeathEffect"),
     "AEO": ("ScaledEffect", "LoopingEffect", "OneShotEffect"),
@@ -346,6 +346,13 @@ def row_value(rows, bake_state, name):
             clone = row.get("CustomCloneFilter")
             if isinstance(clone, str) and clone and bake_state.filter(FILTER_FILE, clone, name):
                 entry["cloneFilter"] = clone
+            # The row's DashFilter loops on the unit, its matrix too, while the dash wind-up timer
+            # runs (16.402.20's character graphics; docs/findings/dash-leap.md). The wind-up's
+            # length, DashCooldown, bounds a wind-up the battle does not tell the end of.
+            dash_filter = row.get("DashFilter")
+            if isinstance(dash_filter, str) and dash_filter and bake_state.filter(FILTER_FILE, dash_filter, name):
+                entry["dashFilter"] = dash_filter
+                entry["dashCooldownMs"] = number(row, "DashCooldown")
             deploy = row.get("DeployBaseAnimExportName")
             if isinstance(deploy, str) and deploy and bake_state.filter(FILTER_FILE, deploy, name):
                 entry["deployFilter"] = deploy

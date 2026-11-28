@@ -206,11 +206,12 @@ class RowTest(unittest.TestCase):
         self.assertEqual(value["columns"], {"LandingEffect": "boom", "DestroyAtLimitEffect": "boom"})
         self.assertIsNone(bake_effects.row_value(table, state, "Other"))
 
-    def test_a_unit_keeps_its_dash_start_and_charge_effects(self):
+    def test_a_unit_keeps_its_dash_start_dash_and_charge_effects(self):
         rows = {("CHARACTER", "Knight"): {"DashStartEffect": "boom", "ChargeEffect": "boom", "DashEffect": "boom"}}
         table, state = self.state(rows)
         value = bake_effects.row_value(table, state, "Knight")["CHARACTER"]
-        self.assertEqual(value["columns"], {"DashStartEffect": "boom", "ChargeEffect": "boom"})
+        # DashEffect is held while the unit dashes (docs/findings/dash-leap.md).
+        self.assertEqual(value["columns"], {"DashStartEffect": "boom", "ChargeEffect": "boom", "DashEffect": "boom"})
 
     def test_a_buff_keeps_its_hit_clock_damage_and_remove_scale(self):
         rows = {
@@ -252,6 +253,18 @@ class RowTest(unittest.TestCase):
         self.assertEqual(bake_effects.row_value(table, state, "Rider"), animator)
         self.assertIsNone(bake_effects.row_value(table, state, "Hut"))
         self.assertIn({"where": "Hut", "filter": "missing", "file": "sc/effects.sc", "why": "no such filter clip"}, state.gaps)
+
+    def test_a_dashing_unit_keeps_its_dash_filter_and_wind_up_length(self):
+        rows = {
+            ("CHARACTER", "Leaper"): {"DashFilter": "custom", "DashCooldown": 900},
+            ("CHARACTER", "Lost"): {"DashFilter": "missing", "DashCooldown": 900},
+        }
+        table, state = self.state(rows)
+        self.assertEqual(
+            bake_effects.row_value(table, state, "Leaper"),
+            {"CHARACTER": {"dashFilter": "custom", "dashCooldownMs": 900}},
+        )
+        self.assertIsNone(bake_effects.row_value(table, state, "Lost"))
 
     def test_a_buff_with_only_a_filter_is_kept(self):
         table, state = self.state({("BUFF", "Freeze"): {"FilterFile": "sc/effects.sc", "FilterExportName": "f"}})

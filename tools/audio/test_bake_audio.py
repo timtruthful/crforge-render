@@ -333,6 +333,25 @@ class Tables(unittest.TestCase):
             keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
         self.assertEqual([m for m in moments if m.startswith("pathfindvisible")], ["pathfindvisible\tGuard"])
 
+    def test_a_dashers_wind_up_and_dash_effect_and_a_visual_hit_speed_are_listed(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Leaper]\nDashCooldown = 900\nDashEffect = "dashing"\n'
+            '[CHARACTER.Inferno]\nVisualHitSpeed = 1200\nVariableDamageTime1 = 2000\nAttackStartEffect = "start"\n'
+            '[CHARACTER.Plain]\nVisualHitSpeed = 1200\nAttackStartEffect = "start"\n',
+            rows,
+        )
+        effects = {
+            "dashing": {"RenderableComponents": [{"Sound": "soundbanks/b/dashing"}]},
+            "start": {"RenderableComponents": [{"Sound": "soundbanks/b/start"}]},
+        }
+        with mock.patch.object(bake, "clips_of", return_value=("-", "-")):
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        self.assertIn("dash\tLeaper\t900", moments)
+        self.assertTrue(any(m.startswith("moment\tLeaper\tDashEffect\t") for m in moments))
+        # A one-step row is not timed by its VisualHitSpeed; the variable damage makes two steps, Hittime.
+        self.assertEqual([m for m in moments if m.startswith("attacktiming")], ["attacktiming\tInferno\t1200\t1"])
+
     def test_a_limit_effect_needs_destroy_at_limit_and_landing_is_kept(self):
         rows = {}
         bake.read_rows(

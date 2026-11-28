@@ -15,6 +15,8 @@ import java.util.function.ToIntFunction;
 import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.BattleStart;
+import org.crforge.presentation.DashFrame;
+import org.crforge.presentation.DashMoment;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
@@ -1339,5 +1341,82 @@ class SceneTest {
     assertThat(units.ghost("Hut", 0, 9000, 6000, 3, 1f).clip()).isEqualTo("b");
     assertThat(units.ghost("Frost", 0, 9000, 6000, 3, 1f)).isNull();
     assertThat(units.ghost("Nobody", 0, 9000, 6000, 3, 1f)).isNull();
+  }
+  /** A Mega Knight-like row: idle, run and a jump1 whose 85 frames carry the dash labels. */
+  private static Scene.Units leaper(int jumpHeight) {
+    String sc =
+        SC.replace("\"q\":9,", "\"q\":9,\"m_jump1_1\":10,\"m_idle1_1\":1,\"m_run1_1\":2,")
+            .replace(
+                "\"9\":{",
+                "\"10\":{\"fps\":60,\"labels\":{\"charge_start\":0,\"charge_end\":13,"
+                    + "\"jump_start\":14,\"jump_end\":53,\"recover_start\":54,\"recover_end\":84},"
+                    + "\"children\":[],\"blend\":[],\"frames\":[[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[]]},\"9\":{");
+    ScArt art = ScArt.parse(sc);
+    ArtLibrary library =
+        new ArtLibrary() {
+          @Override
+          public ScArt art(String file) {
+            return art;
+          }
+
+          @Override
+          public byte[] atlas(String file) {
+            throw new UnsupportedOperationException();
+          }
+        };
+    String roster =
+        "{\"rows\":{\"Archer\":{\"kind\":\"CHARACTER\",\"sc\":\"s\",\"blue\":\"m\",\"red\":\"m\","
+            + "\"hitSpeedMs\":1700,\"loadTimeMs\":1200,"
+            + "\"dash\":{\"cooldownMs\":900,\"constantTimeMs\":800,\"landingTimeMs\":300,\"jumpHeight\":"
+            + jumpHeight + "},"
+            + "\"blueClips\":{\"tokens\":{\"idle1\":[1],\"run1\":[1],\"jump1\":[1]}},"
+            + "\"redClips\":{\"tokens\":{\"idle1\":[1],\"run1\":[1],\"jump1\":[1]}}}}}";
+    return new Scene.Units(Roster.parse(roster), library);
+  }
+
+  private static TickFrame dashTick(int tick, EntityState state, DashMoment... moments) {
+    List<DashFrame> dashes = new ArrayList<>();
+    for (DashMoment moment : moments) {
+      dashes.add(new DashFrame(7, moment));
+    }
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(unit(7, 0, 0, 0, state)), false, 0, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), dashes);
+  }
+
+  private static Scene.Sprite shown(Scene.Units units, TickFrame frame) {
+    units.tick(frame, 0);
+    return first(null, frame, 1f, units);
+  }
+
+  @Test
+  @DisplayName("a dash shows the run variant by its labels: charge in the wind-up, jump in flight, recover after")
+  void aDashShowsTheVariantByItsLabels() {
+    Scene.Units units = leaper(3000);
+    assertThat(shown(units, dashTick(100, EntityState.MOVING)).clip()).isEqualTo("m_run1_1");
+    // The wind-up: loaded with 900 and stepped once on its start, so 50 of 900 have run.
+    Scene.Sprite windUp = shown(units, dashTick(101, EntityState.MOVING, DashMoment.WINDUP_STARTED));
+    assertThat(windUp.clip()).isEqualTo("m_jump1_1");
+    assertThat(windUp.frame()).isEqualTo(13 * 50 / 900);
+    assertThat(shown(units, dashTick(117, EntityState.MOVING)).frame()).isEqualTo(13 * 850 / 900);
+    // The flight: DashConstantTime whole on the start's tick, 50 less each tick after.
+    Scene.Sprite start = shown(units, dashTick(118, EntityState.DASHING, DashMoment.STARTED));
+    assertThat(start.clip()).isEqualTo("m_jump1_1");
+    assertThat(start.frame()).isEqualTo(14);
+    assertThat(shown(units, dashTick(126, EntityState.DASHING)).frame()).isEqualTo(14 + 400 * 39 / 800);
+    // The landing hold: 100 of 300 on the landing's tick.
+    assertThat(shown(units, dashTick(134, EntityState.DASHING, DashMoment.LANDED)).frame()).isEqualTo(54 + 30 * 100 / 300);
+    assertThat(shown(units, dashTick(137, EntityState.DASHING)).frame()).isEqualTo(54 + 30 * 250 / 300);
+    assertThat(shown(units, dashTick(138, EntityState.MOVING)).clip()).isEqualTo("m_run1_1");
+  }
+
+  @Test
+  @DisplayName("a wind-up shows idle for a row without JumpHeight, and ends where its timer would run out")
+  void aWindUpWithoutJumpHeightShowsIdle() {
+    Scene.Units units = leaper(0);
+    assertThat(shown(units, dashTick(101, EntityState.MOVING, DashMoment.WINDUP_STARTED)).clip()).isEqualTo("m_idle1_1");
+    assertThat(shown(units, dashTick(117, EntityState.MOVING)).clip()).isEqualTo("m_idle1_1");
+    // No dash start told: the timer would have run out on 118.
+    assertThat(shown(units, dashTick(118, EntityState.MOVING)).clip()).isEqualTo("m_run1_1");
   }
 }

@@ -59,4 +59,20 @@ class ClipClockTest {
     // Measured on the committed trace: an Archer's arrow is told 9 ticks after ATTACKING is.
     assertThat(AttackTime.derived(400, 900, 9).timerMs()).isEqualTo(900);
   }
+
+  @Test
+  @DisplayName("a VisualHitSpeed row in a mode runs its clip linearly over the period")
+  void linearOverTheVisualHitSpeed() {
+    assertThat(ClipClock.linearAttackFrame(0, 1200, 36)).isZero();
+    assertThat(ClipClock.linearAttackFrame(600, 1200, 36)).isEqualTo(18);
+    assertThat(ClipClock.linearAttackFrame(1250, 1200, 36)).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("the unwrapped schedule matches the schedule in the first cycle and holds past the clip after")
+  void unwrappedSchedule() {
+    assertThat(ClipClock.unwrappedAttackFrame(899, 900, 1000, 24, 14)).isEqualTo(archer(899));
+    assertThat(ClipClock.unwrappedAttackFrame(900, 900, 1000, 24, 14)).isEqualTo(14);
+    assertThat(ClipClock.unwrappedAttackFrame(5000, 900, 1000, 24, 14)).isEqualTo(23);
+  }
 }

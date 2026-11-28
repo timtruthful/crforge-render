@@ -15,7 +15,7 @@ Assets and tables: client 16.635.7, data 16.635.3. **Code rules: client 16.402.2
 - **Kamikaze.** A unit whose kamikaze attack fired plays its row's `KamikazeEffect` and **no** death effect, a buff's override included.
 - **Beams.** A clip component with a `FlashWidth` and a target is turned to the target and stretched along its x by the distance over that width. Tesla, Electro Wizard and Zappies beams (`TargetedHitEffect`) play on each strike told; the Inferno Tower's, Inferno Dragon's and Mighty Miner's (`TargettedDamageEffect1` to `3`) last while the attack holds, by stage.
 
-**Not established, so still tracked gaps:** buffs' `MarkEffect` (their `HitEffect` and `RemoveEffect` are now drawn: "A buff's moments" in [`effects.md`](effects.md), and `DestroyAtLimitEffect` now plays: `limit` in [`../parity/effects.md`](../parity/effects.md)); the inferno's `FlameEffect` and `DamageLevelTransitionEffect` columns; the deploy, `LoopingFilter` and `DashFilter` filters; `TargetEffectY` and pivot offsets for beams. Each is listed below with what is known.
+**Not established, so still tracked gaps:** buffs' `MarkEffect` (their `HitEffect` and `RemoveEffect` are now drawn: "A buff's moments" in [`effects.md`](effects.md), and `DestroyAtLimitEffect` now plays: `limit` in [`../parity/effects.md`](../parity/effects.md)); the inferno's `FlameEffect` and `DamageLevelTransitionEffect` columns; the deploy and `LoopingFilter` filters (the `DashFilter` is drawn since #170, [`dash-leap.md`](dash-leap.md)); `TargetEffectY` and pivot offsets for beams. Each is listed below with what is known.
 
 Nothing here was rendered on this branch or compared with the real game: the light run of the staging flow carried unit tests only, and staging rendered ([`../validation.md`](../validation.md#the-staging-branch-retired)).
 
@@ -41,7 +41,7 @@ The bake reads each filter clip's first child (the one in the clip's child slot 
 | The projectile graphics update | `filter_hologram_character` for a cloned projectile | Yes | Any entity told as a clone |
 | An effect's `Filter` component | Its own clip, on the effect's owner | As its effect | On the entity the effect is placed at |
 | The character graphics update | The row's `LoopingFilter` | Yes, with the transform flag | **Not drawn**: not asked for here; tracked |
-| The character graphics update | The row's `DashFilter` while dashing | Yes, with the transform flag | **Not drawn**; tracked |
+| The character graphics update | The row's `DashFilter` while the dash wind-up timer runs | Yes, with the transform flag | From the told wind-up's start to the dash's start ([`dash-leap.md`](dash-leap.md), `dash-filter`) |
 | The character graphics update | `filter_new_card` for a new card | Yes | Not a battle look; not drawn |
 
 The clone filter's file is named through a run-time global (**Believed** `sc/effects.sc`, the only file with these exports).
