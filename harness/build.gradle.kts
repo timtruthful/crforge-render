@@ -223,7 +223,7 @@ fun JavaExec.logsOpenAl() {
     }
 }
 
-fun JavaExec.renders(trace: String, golden: String, defaultOut: String) {
+fun JavaExec.renders(trace: String, golden: String, defaultOut: String, update: Boolean = project.hasProperty("crforge.updateGolden")) {
     readsBaked()
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("crforgerender.harness.RenderReplay")
@@ -231,7 +231,10 @@ fun JavaExec.renders(trace: String, golden: String, defaultOut: String) {
     environment("LIBGL_ALWAYS_SOFTWARE", "1")
     systemProperty("java.awt.headless", "true")
     (findProperty("crforge.bottomSide") as String?)?.let { systemProperty("crforgerender.bottomSide", it) }
-    if (project.hasProperty("crforge.updateGolden")) systemProperty("crforgerender.updateGolden", "true")
+    if (update) systemProperty("crforgerender.updateGolden", "true")
+    // Which refreshes are written as PNG (RenderReplay.frames): all by default; every refresh is
+    // painted, read back and hashed whatever this says.
+    (findProperty("crforge.frames") as String?)?.let { systemProperty("crforgerender.frames", it) }
     maxHeapSize = "768m"
     args(
         rootProject.file(trace).path,
@@ -240,85 +243,66 @@ fun JavaExec.renders(trace: String, golden: String, defaultOut: String) {
     )
 }
 
-// Renders the Archer duel to PNG frames.
-tasks.register<JavaExec>("renderSlice") {
-    group = "application"
-    description = "Renders traces/archer-duel.json to PNG frames (needs a GL context)."
-    renders("traces/archer-duel.json", "traces/archer-duel.scenes.sha256", "render")
+/**
+ * Registers a scene gate and its update twin, `<name>Update`, which writes the committed hash as
+ * -Pcrforge.updateGolden does. Each runs in its own fresh JVM, so `<name>Update <name>` in one Gradle
+ * invocation writes the value and then holds it in a second JVM, with one configuration of the
+ * build instead of two (tools/validate/validate.sh --update).
+ */
+fun sceneGate(name: String, what: String, trace: String, golden: String, defaultOut: String) {
+    val update =
+        tasks.register<JavaExec>("${name}Update") {
+            group = "application"
+            description = "Writes the scene hash of $trace, as $name -Pcrforge.updateGolden (needs a GL context)."
+            renders(trace, golden, defaultOut, update = true)
+        }
+    tasks.register<JavaExec>(name) {
+        group = "application"
+        description = what
+        renders(trace, golden, defaultOut)
+        mustRunAfter(update)
+    }
 }
 
+// Renders the Archer duel to PNG frames.
+sceneGate("renderSlice", "Renders traces/archer-duel.json to PNG frames (needs a GL context).", "traces/archer-duel.json", "traces/archer-duel.scenes.sha256", "render")
+
 // Renders the multi-unit battle to PNG frames, with the same gates as renderSlice.
-tasks.register<JavaExec>("renderBattle") {
-    group = "application"
-    description = "Renders traces/roster-battle.json to PNG frames (needs a GL context)."
-    renders("traces/roster-battle.json", "traces/roster-battle.scenes.sha256", "render-battle")
-}
+sceneGate("renderBattle", "Renders traces/roster-battle.json to PNG frames (needs a GL context).", "traces/roster-battle.json", "traces/roster-battle.scenes.sha256", "render-battle")
 
 // Renders the first 3D actor's battle (a MinionGiant meeting a Musketeer and the towers) to PNG
 // frames, with the same gates as renderSlice.
-tasks.register<JavaExec>("renderActor") {
-    group = "application"
-    description = "Renders traces/minion-giant.json to PNG frames (needs a GL context)."
-    renders("traces/minion-giant.json", "traces/minion-giant.scenes.sha256", "render-actor")
-}
+sceneGate("renderActor", "Renders traces/minion-giant.json to PNG frames (needs a GL context).", "traces/minion-giant.json", "traces/minion-giant.scenes.sha256", "render-actor")
 
 // Renders the battle of the 3D forms that followed (an evolved ElectroGiant, the hero IceWizard,
 // Valkyrie and Tombstone's skeletons) to PNG frames, with the same gates.
-tasks.register<JavaExec>("renderForms3d") {
-    group = "application"
-    description = "Renders traces/3d-forms.json to PNG frames (needs a GL context)."
-    renders("traces/3d-forms.json", "traces/3d-forms.scenes.sha256", "render-forms-3d")
-}
+sceneGate("renderForms3d", "Renders traces/3d-forms.json to PNG frames (needs a GL context).", "traces/3d-forms.json", "traces/3d-forms.scenes.sha256", "render-forms-3d")
 
 // Renders the battle of the 3D forms whose attack is an ASM Random state (the Ronin and the hero
 // Goblins) to PNG frames, with the same gates. Like the other 3D gates it reads the committed 3D
 // bake (plugin/baked/3d) and runs no bake of its own.
-tasks.register<JavaExec>("renderRandom3d") {
-    group = "application"
-    description = "Renders traces/3d-random.json to PNG frames (needs a GL context)."
-    renders("traces/3d-random.json", "traces/3d-random.scenes.sha256", "render-random-3d")
-}
+sceneGate("renderRandom3d", "Renders traces/3d-random.json to PNG frames (needs a GL context).", "traces/3d-random.json", "traces/3d-random.scenes.sha256", "render-random-3d")
 
 // Renders the battle of the 3D forms whose attacks the battle's attack sequence index picks (the
 // hero Berserker, through its bear form, and the hero Bowler, with and without its siege) to PNG
 // frames, with the same gates.
-tasks.register<JavaExec>("renderSequences3d") {
-    group = "application"
-    description = "Renders traces/3d-sequences.json to PNG frames (needs a GL context)."
-    renders("traces/3d-sequences.json", "traces/3d-sequences.scenes.sha256", "render-sequences-3d")
-}
+sceneGate("renderSequences3d", "Renders traces/3d-sequences.json to PNG frames (needs a GL context).", "traces/3d-sequences.json", "traces/3d-sequences.scenes.sha256", "render-sequences-3d")
 
 // Renders the battle of the hero Wizard on the ground, whose wings are effect materials, to PNG
 // frames, with the same gates.
-tasks.register<JavaExec>("renderWings3d") {
-    group = "application"
-    description = "Renders traces/3d-wings.json to PNG frames (needs a GL context)."
-    renders("traces/3d-wings.json", "traces/3d-wings.scenes.sha256", "render-wings-3d")
-}
+sceneGate("renderWings3d", "Renders traces/3d-wings.json to PNG frames (needs a GL context).", "traces/3d-wings.json", "traces/3d-wings.scenes.sha256", "render-wings-3d")
 
 // Renders the battle of the hero Knight, whose states are ASM Selectors on EquipState, shown with
 // its shield while the shield is up, to PNG frames, with the same gates.
-tasks.register<JavaExec>("renderShield3d") {
-    group = "application"
-    description = "Renders traces/3d-shield.json to PNG frames (needs a GL context)."
-    renders("traces/3d-shield.json", "traces/3d-shield.scenes.sha256", "render-shield-3d")
-}
+sceneGate("renderShield3d", "Renders traces/3d-shield.json to PNG frames (needs a GL context).", "traces/3d-shield.json", "traces/3d-shield.scenes.sha256", "render-shield-3d")
 
 // Renders the battle of the evolved Angry Barbarians and the hero Barbarian Barrel, whose states are
 // ASM Selectors on PropState, the value the battle sets, to PNG frames, with the same gates.
-tasks.register<JavaExec>("renderProps3d") {
-    group = "application"
-    description = "Renders traces/3d-props.json to PNG frames (needs a GL context)."
-    renders("traces/3d-props.json", "traces/3d-props.scenes.sha256", "render-props-3d")
-}
+sceneGate("renderProps3d", "Renders traces/3d-props.json to PNG frames (needs a GL context).", "traces/3d-props.json", "traces/3d-props.scenes.sha256", "render-props-3d")
 
 // Renders the battle of the hero Electro Wizard, the hero Elite Archer and the hero Mega Minion to
 // PNG frames, with the same gates.
-tasks.register<JavaExec>("renderHeroes3d") {
-    group = "application"
-    description = "Renders traces/3d-heroes.json to PNG frames (needs a GL context)."
-    renders("traces/3d-heroes.json", "traces/3d-heroes.scenes.sha256", "render-heroes-3d")
-}
+sceneGate("renderHeroes3d", "Renders traces/3d-heroes.json to PNG frames (needs a GL context).", "traces/3d-heroes.json", "traces/3d-heroes.scenes.sha256", "render-heroes-3d")
 
 // Writes traces/minion-giant.json, traces/3d-forms.json, traces/3d-random.json,
 // traces/3d-sequences.json, traces/3d-wings.json, traces/3d-shield.json, traces/3d-props.json and
@@ -346,11 +330,7 @@ tasks.register<JavaExec>("renderStills") {
 }
 
 // Plays every sweep battle with the gates on, and reports what the scenes showed.
-tasks.register<JavaExec>("rosterSweep") {
-    group = "application"
-    description = "Checks traces/sweep/ and reports which rows showed art (needs a GL context)."
-    renders("traces/sweep", "traces/sweep.scenes.sha256", "render-sweep")
-}
+sceneGate("rosterSweep", "Checks traces/sweep/ and reports which rows showed art (needs a GL context).", "traces/sweep", "traces/sweep.scenes.sha256", "render-sweep")
 
 // Draws every row alone, and says which drew nothing.
 tasks.register<JavaExec>("rosterSheet") {

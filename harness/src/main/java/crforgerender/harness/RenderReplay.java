@@ -24,6 +24,11 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntPredicate;
 import org.crforge.core.battle.data.GameTables;
 import org.crforge.desktop.presentation.PresentationHost;
@@ -45,7 +50,9 @@ import org.crforge.presentation.PresentContext;
  * value (gate 2). Pixels are hashed and reported, not held to a value, since they depend on the
  * driver (gate 3).
  *
- * <p>Two shapes of run. Given a replay, every refresh is painted and written. Given a folder, its
+ * <p>Two shapes of run. Given a replay, every refresh is painted, read back and hashed, and the
+ * refreshes the system property {@code crforgerender.frames} names are written ({@link #frames}; by
+ * default every one). Given a folder, its
  * replays are a sweep: the gates run on each, a scene is made for every tick, one tick in {@value
  * #SWEEP_PAINT_EVERY} is painted and none written, and what the scenes showed is reported
  * ({@link Coverage}).
@@ -74,6 +81,9 @@ public final class RenderReplay extends ApplicationAdapter {
 
   private Throwable failure;
 
+  /** The refreshes a run of a replay writes as PNG, when it is not a stills run. */
+  private final Frames written = frames(System.getProperty("crforgerender.frames"));
+
   /** The ticks a stills run writes, or null for every one. */
   private final IntPredicate stills = stills(System.getProperty("crforgerender.ticks"));
 
@@ -86,6 +96,50 @@ public final class RenderReplay extends ApplicationAdapter {
       wanted.add(Integer.parseInt(tick.strip()));
     }
     return wanted::contains;
+  }
+
+  /**
+   * Which refreshes a run of a replay writes: every one, or the last refresh of chosen ticks, the
+   * whole tick as a still. What is written changes nothing else: every refresh is still painted,
+   * read back and hashed, and the scenes are made and held to their hash all the same.
+   *
+   * @param every write each tick that is a multiple of this, or 0 for none by that rule
+   * @param ticks the ticks written besides
+   */
+  record Frames(boolean all, int every, Set<Integer> ticks) {
+    boolean writes(int tick, int refresh) {
+      return all
+          || refresh == REFRESHES_A_TICK
+              && (every > 0 && tick % every == 0 || ticks.contains(tick));
+    }
+  }
+
+  /**
+   * The refreshes to write: {@code all} (or nothing given) for every one, else a comma list of
+   * {@code every:N}, the ticks that are multiples of N, and tick numbers, for example {@code
+   * every:10,215}; each such tick is written at its last refresh. {@code none} writes nothing.
+   */
+  static Frames frames(String spec) {
+    if (spec == null || spec.isBlank() || spec.strip().equals("all")) {
+      return new Frames(true, 0, Set.of());
+    }
+    int every = 0;
+    Set<Integer> ticks = new HashSet<>();
+    for (String part : spec.split(",")) {
+      String item = part.strip();
+      if (item.equals("none")) {
+        continue;
+      }
+      if (item.startsWith("every:")) {
+        every = Integer.parseInt(item.substring("every:".length()));
+        if (every <= 0) {
+          throw new IllegalArgumentException("crforgerender.frames: every:N needs N > 0, not " + item);
+        }
+      } else {
+        ticks.add(Integer.parseInt(item));
+      }
+    }
+    return new Frames(false, every, Set.copyOf(ticks));
   }
 
   private RenderReplay(Path replayPath, Path out, Path golden, int bottomSide) {
@@ -133,7 +187,10 @@ public final class RenderReplay extends ApplicationAdapter {
     FrameBuffer target = new FrameBuffer(Pixmap.Format.RGBA8888, WIDTH, HEIGHT, false);
     int[] refreshes = {0};
     int lastTick;
-    try (OutputStream sceneFile = Files.newOutputStream(out.resolve("scenes.txt"))) {
+    // Hashing and writing a refresh's pixels, most of a run's time when every refresh is written,
+    // happen on other threads (Readback), the hash in order, while the next refreshes are painted.
+    try (OutputStream sceneFile = Files.newOutputStream(out.resolve("scenes.txt"));
+        Readback readback = new Readback()) {
       lastTick =
           run(
               replayPath,
@@ -145,9 +202,9 @@ public final class RenderReplay extends ApplicationAdapter {
                   return;
                 }
                 Pixmap image = read();
-                pixels.update(image.getPixels().duplicate());
-                PixmapIO.writePNG(frameFile(tick, refresh), image, 1, false);
-                image.dispose();
+                FileHandle file =
+                    stills != null || written.writes(tick, refresh) ? frameFile(tick, refresh) : null;
+                readback.submit(image, pixels, file);
                 refreshes[0]++;
               },
               () -> {
@@ -158,6 +215,7 @@ public final class RenderReplay extends ApplicationAdapter {
                 }
                 scenes.clear();
               });
+      readback.finish();
     }
     target.dispose();
 
@@ -243,6 +301,104 @@ public final class RenderReplay extends ApplicationAdapter {
     System.out.print(lines);
     if (bottomSide == 0) {
       checkGolden(scenesSha);
+    }
+  }
+
+  /**
+   * Hashes and writes the refreshes read back, off the thread that paints: one thread hashes them in
+   * the order given, and {@value #WRITERS} more encode the PNGs, with at most {@value #PENDING}
+   * refreshes, each holding its own image, waiting. The first failure is rethrown by {@link #finish}
+   * or the next {@link #submit}.
+   */
+  private static final class Readback implements AutoCloseable {
+    static final int WRITERS = 2;
+
+    static final int PENDING = 2 * WRITERS + 2;
+
+    private final ExecutorService hasher = Executors.newSingleThreadExecutor(Readback::daemon);
+
+    private final ExecutorService writers = Executors.newFixedThreadPool(WRITERS, Readback::daemon);
+
+    private final Semaphore room = new Semaphore(PENDING);
+
+    private final AtomicReference<Throwable> failure = new AtomicReference<>();
+
+    private static Thread daemon(Runnable work) {
+      Thread t = new Thread(work, "render-readback");
+      t.setDaemon(true);
+      return t;
+    }
+
+    /** Hashes the image into the digest, writes it to the file unless that is null, disposes it. */
+    void submit(Pixmap image, MessageDigest pixels, FileHandle file) throws IOException {
+      rethrow();
+      room.acquireUninterruptibly();
+      hasher.execute(
+          () -> {
+            boolean handed = false;
+            try {
+              if (failure.get() == null) {
+                pixels.update(image.getPixels().duplicate());
+                if (file != null) {
+                  writers.execute(() -> write(image, file));
+                  handed = true;
+                }
+              }
+            } catch (Throwable t) {
+              failure.compareAndSet(null, t);
+            } finally {
+              if (!handed) {
+                image.dispose();
+                room.release();
+              }
+            }
+          });
+    }
+
+    private void write(Pixmap image, FileHandle file) {
+      try {
+        if (failure.get() == null) {
+          PixmapIO.writePNG(file, image, 1, false);
+        }
+      } catch (Throwable t) {
+        failure.compareAndSet(null, t);
+      } finally {
+        image.dispose();
+        room.release();
+      }
+    }
+
+    /** Waits for every refresh given to be hashed and written. */
+    void finish() throws IOException {
+      // The hasher hands the writers their work, so it finishes first.
+      await(hasher);
+      await(writers);
+      rethrow();
+    }
+
+    private static void await(ExecutorService service) throws IOException {
+      service.shutdown();
+      try {
+        if (!service.awaitTermination(1, TimeUnit.HOURS)) {
+          throw new IOException("the readback threads did not finish");
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IOException("interrupted waiting for the readback threads", e);
+      }
+    }
+
+    private void rethrow() throws IOException {
+      Throwable t = failure.get();
+      if (t != null) {
+        throw new IOException("hashing or writing a refresh failed", t);
+      }
+    }
+
+    @Override
+    public void close() {
+      hasher.shutdownNow();
+      writers.shutdownNow();
     }
   }
 

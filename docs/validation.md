@@ -26,19 +26,29 @@ Its test step is the change's one validation:
    once in a fresh JVM against its committed value, and looks at the stills.
 
 ```
-tools/validate/validate.sh [--update] [--out DIR] ITEM...
+tools/validate/validate.sh [--update] [--out DIR] [--frames SPEC] ITEM...
 ```
 
 | Item | What it runs |
 |---|---|
-| `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`, `renderHeroes3d` | That scene gate: the battle gate on every tick, the scenes held to `traces/<trace>.scenes.sha256`, the frames written to `DIR/<task>/frames/` |
+| `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`, `renderHeroes3d` | That scene gate: the battle gate on every tick, the scenes held to `traces/<trace>.scenes.sha256`, its stills written to `DIR/<task>/frames/` (`--frames`, below) |
 | `cues:<name>[,...]` | `:harness:audioReplay -Pcrforge.only=<names>`: those traces' cue logs (`traces/<name>.cues.txt`), or a sweep folder's hash (`sweep` for `traces/sweep.cues.sha256`); no other trace is played |
 | `sim` | `:harness:simTraces` twice, in fresh JVMs; the two files must be equal |
 | `bake:<bake>[,...]` | `rehearse.py --only`: those bakes must reproduce their committed baseline entry. Needs the raw package (below) |
 | `full` | The full validation (below) |
 
 Without `--update` a gate runs once and must give the committed value. With `--update` it writes
-the value (`-Pcrforge.updateGolden`) and then runs again without the flag in a fresh JVM.
+the value (`-Pcrforge.updateGolden`) and then runs again without the flag in a fresh JVM. A scene
+gate's two runs are one Gradle invocation, `:harness:<gate>Update :harness:<gate>`, each task in its
+own fresh JVM, so the build is configured and checked up to date once instead of twice.
+
+A scene gate paints, reads back and hashes every refresh of its battle, but writes as PNG only the
+refreshes `--frames` names (`-Pcrforge.frames`): by default `every:10`, each tenth tick at its last
+refresh, the whole tick as a still, and `all`, every refresh, under `full`, since
+`tools/render/make_*.py` read every refresh. `SPEC` is `all`, `none`, or a comma list of `every:N`
+and tick numbers (`every:10,215,216` adds the ticks a change is about). What is written changes
+nothing a gate holds or reports: the scenes, their hash, the pixel hash and the summary are the
+same, and each still kept is byte for byte the one a full run writes (measured below).
 
 ### What the author runs, and what the pull request commits
 
@@ -93,11 +103,54 @@ confirms each in a fresh JVM: the regeneration #175 tracks. Review and commit wh
 renders and clips under `docs/renders/` are made from the frames by `tools/render/make_*.py`; #175
 regenerates them too.
 
-The scene gates are the slow part: each paints and writes every refresh of its battle (three a
-tick). In the staging run of 2026-11-14 a scene gate run took 4 to 12 minutes, about 1.9 hours for
-the update and confirm runs of the eight gates there were then, against about 25 seconds for each
-`simTraces` run and for the cue gate on every trace. What dominates a scene gate run, and how to cut it, is
-[#176](https://github.com/timtruthful/crforge-render/issues/176).
+The scene gates are the slow part: each paints, reads back and hashes every refresh of its battle
+(three a tick). In the staging run of 2026-11-14, when each also wrote every refresh, a scene gate
+run took 4 to 12 minutes, about 1.9 hours for the update and confirm runs of the eight gates there
+were then, against about 25 seconds for each `simTraces` run and for the cue gate on every trace.
+
+### What a scene gate's time goes to
+
+Measured on `renderSlice` (641 ticks, 1923 refreshes, 720x1280, software GL) on 2026-11-28, with
+three other workers building on the same 8 cores (load average 7 to 14), so each figure is one run
+and moves with the load ([#176](https://github.com/timtruthful/crforge-render/issues/176)):
+
+- **Where the time went** when every refresh was written, timed inside the run with a `glFinish`
+  before each read: PNG encoding 252 s (`PixmapIO.writePNG`, compression 1), the pixel SHA-256 32 s,
+  painting 73 s (34 s issuing the frame, 40 s for software GL to finish it), the framebuffer read
+  7 s, the battle's steps 2 s. Painting is a fifth of the run; writing the PNGs is two thirds.
+- **What changed:** the single-trace gates write the stills `--frames` names, and the pixel hash
+  and the PNG encoding run on other threads while the next refreshes are painted (one thread
+  hashes, in order; two encode).
+- **Before and after**, the JVM's run (Gradle's own part, about 15 s when nothing is to compile, is
+  apart), at a load average of 12 to 16:
+
+  | Run | Before (`main` `7c329ba`) | After |
+  |---|---|---|
+  | The gate as the test step runs it (`every:10` after; 65 stills) | 364 s (whole command 396 s) | 88 s (104 s) |
+  | `--frames all`, every refresh written (`full`, #175) | 364 s | 191 s |
+  | `--update`, update then confirm | two Gradle invocations, each a run like the first row (not timed) | one invocation, both runs: 182 s, with a compile |
+
+  The scenes, the scene hash, the pixel hash and `summary.txt` were the same in every run; the 65
+  stills of the `every:10` run and all 1923 frames of the `all` runs were byte for byte `main`'s.
+- **Gradle's locks:** an `--info` run of the gate logged no wait for a lock, and Gradle's part of a
+  run with nothing to compile was about 15 s, so lock waits cost these runs little or nothing. The
+  figure that suggested them, 7m42s of wall time against 1m21s of user CPU for `:harness:test
+  --tests AudioReplayTest`, is not evidence of waiting if it was taken on `./gradlew`: that leaves
+  out the CPU of the JVMs Gradle forks (timed that way here, a 6m44s render showed 3 s of user CPU).
+  How it was taken is not recorded, so that run's gap stays unexplained; the shared cores' load
+  (average 7 to 16 during these runs) is the slowing seen here.
+
+What is left of a gate's time is painting in software GL (about 73 s of `renderSlice`), which every
+refresh still needs for the pixel hash.
+
+`rosterSweep` is unchanged: it writes no PNG, and plays 25 battles of about 90,000 ticks in all,
+making every tick's scene and painting, reading back and hashing one tick in eight. Its run took
+1127 s on 2026-11-28 (load 10 to 13). Hashing its pixels on another thread, as the other gates now
+do, gave 1036 s, within what the load moves, and another pixel hash with the same scenes: the plugin
+reads the wall clock for some of what it paints (the deploy-area overlay's fade and the hand card's
+raise, `System.nanoTime`), so whether the sweep's pixel hash is the same from run to run on `main`
+is not established, and the sweep was left as it was. Where its time goes, and that question, are
+[#185](https://github.com/timtruthful/crforge-render/issues/185).
 
 ## The bake's Python and the raw package
 

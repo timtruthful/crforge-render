@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The render, sound and bake gates, run for what a change touches (docs/validation.md).
 #
-#   tools/validate/validate.sh [--update] [--out DIR] ITEM...
+#   tools/validate/validate.sh [--update] [--out DIR] [--frames SPEC] ITEM...
 #
 # ITEM is one of:
 #   renderSlice renderBattle rosterSweep renderActor renderForms3d renderRandom3d
@@ -18,9 +18,15 @@
 #                       sim, the cue gate on every trace, then the status report
 #
 # Without --update each scene and cue gate runs once and holds the committed value: one fresh JVM
-# that must give what was committed. With --update each writes its value (-Pcrforge.updateGolden),
-# then runs again in a fresh JVM without the flag, so the new value is held twice: the same output
-# twice. Review and commit what --update rewrote; a PR rewrites only what it touches.
+# that must give what was committed. With --update each writes its value (-Pcrforge.updateGolden;
+# a scene gate's <task>Update), then runs again in a fresh JVM without the flag, so the new value is
+# held twice: the same output twice. A scene gate's two runs share one Gradle invocation, each in
+# its own JVM. Review and commit what --update rewrote; a PR rewrites only what it touches.
+#
+# A scene gate paints, reads back and hashes every refresh, but writes as PNG only the refreshes
+# --frames names (-Pcrforge.frames): by default every:10, each tenth tick at its last refresh, and
+# `all` (every refresh, what tools/render/make_*.py read) under `full`. SPEC is `all`, `none`, or a
+# comma list of every:N and tick numbers, for example every:10,215,216.
 #
 # One Gradle job at a time. Each gate's frames, scenes and summary land in DIR/<task>/ (a new
 # temporary folder unless --out or CRFORGE_VALIDATE_OUT names one): look at the stills there. Every
@@ -45,15 +51,17 @@ SCENE_GATES=(
   renderHeroes3d:traces/3d-heroes.json
 )
 
-usage() { sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 update=0
 out="${CRFORGE_VALIDATE_OUT:-}"
+frames=
 items=()
 while [ $# -gt 0 ]; do
   case $1 in
     --update) update=1 ;;
     --out) [ $# -ge 2 ] || usage; out=$2; shift ;;
+    --frames) [ $# -ge 2 ] || usage; frames=$2; shift ;;
     -h|--help) usage ;;
     -*) echo "validate: unknown option $1" >&2; usage ;;
     *) items+=("$1") ;;
@@ -82,6 +90,15 @@ for item in "${items[@]}"; do
       plan+=("$item") ;;
   esac
 done
+
+if [ -z "$frames" ]; then
+  frames=every:10
+  [ $full = 1 ] && frames=all
+fi
+case $frames in
+  all|none|every:[1-9]*|[0-9]*) ;;
+  *) echo "validate: --frames takes all, none, or a comma list of every:N and ticks, not $frames" >&2; usage ;;
+esac
 
 export JAVA_HOME="${JAVA_HOME:-/home/user/tools/jdk-21.0.12.1+1}"
 export CRFORGE_FORK="${CRFORGE_FORK:-/home/user/firstmate/projects/crforge-fork}"
@@ -214,9 +231,11 @@ for item in "${plan[@]}"; do
       trace=$(scene_trace "$item")
       name=$(basename "${trace%.json}")
       if [ $update = 1 ]; then
-        run "$name-$item-update" "$trace" "$item: writing the scene hash of $trace failed" ":harness:$item" -Pcrforge.renderOut="$out/$item" "${flag[@]}"
-      fi
-      run "$name-$item" "$trace" "$item: the scenes of $trace do not hold their committed hash in a fresh JVM" ":harness:$item" -Pcrforge.renderOut="$out/$item" ;;
+        # <task>Update writes the hash, then <task> holds it in a second fresh JVM, in one invocation.
+        run "$name-$item-update" "$trace" "$item: writing the scene hash of $trace, or holding it in a fresh JVM after, failed" ":harness:${item}Update" ":harness:$item" -Pcrforge.renderOut="$out/$item" -Pcrforge.frames="$frames"
+      else
+        run "$name-$item" "$trace" "$item: the scenes of $trace do not hold their committed hash in a fresh JVM" ":harness:$item" -Pcrforge.renderOut="$out/$item" -Pcrforge.frames="$frames"
+      fi ;;
   esac
 done
 
