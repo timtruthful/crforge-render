@@ -67,6 +67,18 @@ final class Roster {
     static final Attack NONE = new Attack(List.of(), 0, 0, 0, false, 0);
   }
 
+  /**
+   * The columns client 16.402.20's character graphics update times a dash's clips by
+   * (docs/findings/dash-leap.md): the wind-up runs {@code DashCooldown}, the flight {@code
+   * DashConstantTime}, the landing hold {@code DashLandingTime}, and a row with {@code JumpHeight}
+   * shows its run variant through the wind-up.
+   */
+  record Dash(int cooldownMs, int constantTimeMs, int landingTimeMs, int jumpHeight) {
+
+    /** A row that does not dash or jump. */
+    static final Dash NONE = new Dash(0, 0, 0, 0);
+  }
+
   /** A location's shadow columns, and the global for how far their edge spreads. */
   record ShadowLook(int r, int g, int b, int a, int offsetX, int offsetY, int blurDistance) {}
 
@@ -109,7 +121,8 @@ final class Roster {
       Hide hiding,
       Attack attack,
       boolean ingamePathfindVisible,
-      List<EffectParts> effects) {
+      List<EffectParts> effects,
+      Dash dash) {
 
     boolean hasOwnArt() {
       return sc != null;
@@ -188,7 +201,19 @@ final class Roster {
         hiding(value.get("hiding")),
         attack(value.get("attack")),
         value.getBoolean("ingamePathfindVisible", false),
-        List.copyOf(effects));
+        List.copyOf(effects),
+        dash(value.get("dash")));
+  }
+
+  private static Dash dash(JsonValue value) {
+    if (value == null) {
+      return Dash.NONE;
+    }
+    return new Dash(
+        value.getInt("cooldownMs", 0),
+        value.getInt("constantTimeMs", 0),
+        value.getInt("landingTimeMs", 0),
+        value.getInt("jumpHeight", 0));
   }
 
   /** Null for a row that does not hide. */

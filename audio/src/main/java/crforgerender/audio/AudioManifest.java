@@ -94,6 +94,11 @@ public final class AudioManifest {
   private final Map<String, String> plays;
 
   private final Set<String> mirrors;
+  /** Each row's first-step VisualHitSpeed and whether its mode is set, by name (attackTiming). */
+  private final Map<String, int[]> attackTimings = new HashMap<>();
+
+  /** Each dashing row's DashCooldown, its wind-up's length, by name. */
+  private final Map<String, Integer> dashCooldowns = new HashMap<>();
 
   private AudioManifest(
       String version,
@@ -148,6 +153,8 @@ public final class AudioManifest {
     Map<String, BuffHit> hits = new HashMap<>();
     Map<String, String> plays = new HashMap<>();
     Set<String> mirrors = new HashSet<>();
+    Map<String, int[]> attackTimings = new HashMap<>();
+    Map<String, Integer> dashCooldowns = new HashMap<>();
     try (BufferedReader lines = new BufferedReader(text)) {
       String line;
       while ((line = lines.readLine()) != null) {
@@ -167,6 +174,9 @@ public final class AudioManifest {
           case "override" -> overrides.add(f[1]);
           case "kamikaze" -> kamikazes.add(f[1]);
           case "pathfindvisible" -> pathfindVisible.add(f[1]);
+          case "attacktiming" ->
+              attackTimings.put(f[1], new int[] {Integer.parseInt(f[2]), Integer.parseInt(f[3])});
+          case "dash" -> dashCooldowns.put(f[1], Integer.parseInt(f[2]));
           case "hit" ->
               hits.put(
                   f[1],
@@ -226,10 +236,14 @@ public final class AudioManifest {
       }
       events.put(event.getKey(), new Event(event.getValue(), loops.get(event.getKey()), List.copyOf(built)));
     }
-    return new AudioManifest(
-        version, rows, moments, globals, events, Set.copyOf(overrides), Set.copyOf(kamikazes),
-        Set.copyOf(pathfindVisible), Map.copyOf(hits), Map.copyOf(plays),
-        Set.copyOf(mirrors));
+    AudioManifest manifest =
+        new AudioManifest(
+            version, rows, moments, globals, events, Set.copyOf(overrides), Set.copyOf(kamikazes),
+            Set.copyOf(pathfindVisible), Map.copyOf(hits), Map.copyOf(plays),
+            Set.copyOf(mirrors));
+    manifest.attackTimings.putAll(attackTimings);
+    manifest.dashCooldowns.putAll(dashCooldowns);
+    return manifest;
   }
 
   private static Row row(String[] f) {
@@ -302,6 +316,26 @@ public final class AudioManifest {
    * Whether a row's run shows while it pathfinds in game (`IngamePathfindVisible`): the client
    * shows idle in INGAME_PATHFIND otherwise (docs/findings/state-clips.md).
    */
+  /**
+   * A row's first attack step's VisualHitSpeed, 0 for none: the period its attack clip, and so its
+   * wind-up, is timed on (docs/findings/attack-clips.md, attack-clips-009).
+   */
+  public int visualHitSpeedMs(String row) {
+    int[] timing = attackTimings.get(row);
+    return timing == null ? 0 : timing[0];
+  }
+
+  /** Whether a row's attack sequence's mode is not None, where its first step has a VisualHitSpeed. */
+  public boolean attackModeSet(String row) {
+    int[] timing = attackTimings.get(row);
+    return timing != null && timing[1] != 0;
+  }
+
+  /** A dashing row's DashCooldown, the length of its dash wind-up; 0 for a row that does not dash. */
+  public int dashCooldownMs(String row) {
+    return dashCooldowns.getOrDefault(row, 0);
+  }
+
   public boolean ingamePathfindVisible(String row) {
     return pathfindVisible.contains(row);
   }

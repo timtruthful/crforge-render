@@ -169,6 +169,21 @@ class IngamePathfindVisible(unittest.TestCase):
         self.assertNotIn("ingamePathfindVisible", self.art({"IngamePathfindVisible": False}))
 
 
+class CharacterDash(unittest.TestCase):
+    """The columns a dash's clips are timed by (docs/findings/dash-leap.md)."""
+
+    def test_a_dashing_row_carries_its_times_and_jump_height(self):
+        row = {"DashCooldown": 900, "DashConstantTime": 800, "DashLandingTime": 300, "JumpHeight": 3000}
+        self.assertEqual(
+            bake_roster.character_dash(row),
+            {"cooldownMs": 900, "constantTimeMs": 800, "landingTimeMs": 300, "jumpHeight": 3000},
+        )
+        self.assertEqual(bake_roster.character_dash({"DashCooldown": 800}), {"cooldownMs": 800})
+
+    def test_a_row_that_does_not_dash_carries_nothing(self):
+        self.assertIsNone(bake_roster.character_dash({"HitSpeed": 900}))
+
+
 class CharacterHiding(unittest.TestCase):
     """The columns of a row that hides while it does not attack (docs/findings/hiding-buildings.md)."""
 
