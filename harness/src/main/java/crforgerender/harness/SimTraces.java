@@ -15,7 +15,8 @@ import org.crforge.desktop.presentation.HostTicks;
  * simulation trace hashed.
  *
  * <p>Writes one line a trace, {@code <path under traces/> ticks 0..<n> sim sha256 <hex>}, to the
- * output file. The staging validation runs it twice, in fresh JVMs, and holds the two files equal:
+ * output file. The validation's {@code sim} item (docs/validation.md) runs it twice, in fresh JVMs,
+ * and holds the two files equal:
  * the same trace gives the same battle run to run. No hash is committed.
  */
 public final class SimTraces {

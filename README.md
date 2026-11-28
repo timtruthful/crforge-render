@@ -25,7 +25,7 @@ The renderer's **processed** assets — the sprites, models, and audio the plugi
 | `plugin/baked/3d/` | the 3D actors | `:plugin:bake3d` |
 | `audio/baked/` | the battle's sound | `:audio:bake` (`tools/audio/bake_audio.py`) |
 
-Each folder is a classpath root holding `crforge-render/<dataVersion>/` (`crforge-render-audio/` for the sound), and the plugin's and sound module's jars carry it. Install git-lfs before cloning (Git for Windows includes it); a clone made without it holds small pointer files instead, and `./run.sh` and `run.bat` say to run `git lfs pull`. A bake regenerates its folder in place from the raw package; `tools/migration/committed.py check` holds every committed file to the bakes' baseline, `tools/migration/outputs.json`, and the staging validation holds the bakes to reproduce that baseline byte for byte ([`docs/staging.md`](docs/staging.md)). A change that moves a bake's output commits the regenerated folder and its baseline entry (`committed.py write --only <bake>`). The 3D bake is committed but not yet in the baseline (`3d-migration` in [`docs/parity/README.md`](docs/parity/README.md)).
+Each folder is a classpath root holding `crforge-render/<dataVersion>/` (`crforge-render-audio/` for the sound), and the plugin's and sound module's jars carry it. Install git-lfs before cloning (Git for Windows includes it); a clone made without it holds small pointer files instead, and `./run.sh` and `run.bat` say to run `git lfs pull`. A bake regenerates its folder in place from the raw package; `tools/migration/committed.py check` holds every committed file to the bakes' baseline, `tools/migration/outputs.json`, and the validation holds a bake to reproduce that baseline byte for byte, for a change that moves it and in the full validation ([`docs/validation.md`](docs/validation.md)). A change that moves a bake's output commits the regenerated folder and its baseline entry (`committed.py write --only <bake>`). The 3D bake is committed but not yet in the baseline (`3d-migration` in [`docs/parity/README.md`](docs/parity/README.md)).
 
 crforge's **game tables** for the version under work are committed too, in plain git, under `tables/<dataVersion>/`: the folder crforge's own build makes from the game's data (`:tables:dataVersionTables` in the fork). The harness and the viewer read them there by default, so a clone needs neither crforge's cache (`~/.crforge/tables`) nor a fetch from the game's CDN.
 
@@ -51,6 +51,7 @@ tools/bake/          bakes the 2D roster's art, the HUD, the effects and the 3D 
 tools/audio/         bakes the battle's sound from the raw package, against a lock
 tools/migration/     re-runs every bake against a per-file baseline, holds the committed assets to it, and joins a version diff to the ledger (docs/migration.md)
 tools/render/        makes the viewable artifacts from harness runs
+tools/validate/      runs the render, sound and bake gates a change touches, or all of them (docs/validation.md)
 tools/status/        prints where the renderer stands: parity rows by state, open issues by milestone, the link checks
 run.sh               one command to watch the build in a window (Linux, WSL)
 run.bat, run.ps1     the same on Windows
@@ -181,7 +182,7 @@ The viewer plays its sound through OpenAL (LWJGL's OpenAL Soft). On Windows Open
 
 ## Contributing
 
-Pull requests go to the `staging` branch with a light check (unit tests only), and staging alone runs the render and sound gates and regenerates the scene hashes before it merges to main: see [`docs/staging.md`](docs/staging.md).
+Each change goes to `main` in its own pull request, through no-mistakes, validated once: the unit tests, plus only the scene gates, cue logs and bakes the change touches, each in a fresh JVM (`tools/validate/validate.sh`). Hashes, cue logs and renders a change leaves outdated are named in its pull request and on [#175](https://github.com/timtruthful/crforge-render/issues/175), the pending full regeneration, which `tools/validate/validate.sh full` runs on demand. The `staging` branch is retired. See [`docs/validation.md`](docs/validation.md).
 
 ## Credits
 

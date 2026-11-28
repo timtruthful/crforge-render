@@ -55,7 +55,7 @@ All on software GL (llvmpipe), against the battle itself. `tools/render/make_are
 | The river on the duel's frames | 6,448 to 11,466 pixels of its band differ between ticks 0, 195, 260, 330, 355 and 640. By eye, lily pads shift and the banks ripple | Known that it moves; not compared with the client |
 | Window pixels | Not run: `window-pixels` stays open | Known |
 
-**This pull request's head is later than those runs.** It is that work rebased onto `staging`, with the audio work, the vision rule for reviews, the HUD's level badges and the Tesla's hiding (#21 to #26), and two fixes the rebase needed: the tower's bar takes its level, and `ScArt.Clip` keeps a five-argument constructor for older callers. On that head only the unit tests ran (`:plugin:test`, `:audio:test`, `:harness:test`): pass. It carries no scene hashes, which `staging` regenerates (`docs/staging.md`), and the renders and summaries under `docs/renders/w22-*` are of `261bbe3`, so they show no level badges.
+**This pull request's head is later than those runs.** It is that work rebased onto `staging`, with the audio work, the vision rule for reviews, the HUD's level badges and the Tesla's hiding (#21 to #26), and two fixes the rebase needed: the tower's bar takes its level, and `ScArt.Clip` keeps a five-argument constructor for older callers. On that head only the unit tests ran (`:plugin:test`, `:audio:test`, `:harness:test`): pass. It carries no scene hashes, which `staging` regenerates (`docs/validation.md`), and the renders and summaries under `docs/renders/w22-*` are of `261bbe3`, so they show no level badges.
 
 ## What was found
 

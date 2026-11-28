@@ -9,7 +9,7 @@ them today, where each runs, and what none of them proves yet. Provenance: `w20-
 "Every committed trace" means `traces/*.json` and every `traces/<folder>/*.json`: today the Archer
 duel, the multi-unit battle, the MinionGiant battle (`minion-giant`, the first 3D actor), the battle of the 3D forms that followed (`3d-forms`), the battle of the Ronin and the hero Goblins, whose attacks are ASM `Random` states (`3d-random`), the battle of the hero Berserker and the hero Bowler, whose attacks the battle's attack sequence index picks (`3d-sequences`), the battle of the hero Wizard on the ground, whose wings are effect materials (`3d-wings`), the battle of the hero Knight, whose states are ASM `Selector`s on `EquipState`, with and without its shield (`3d-shield`), the battle of the evolved Angry Barbarians and the hero Barbarian Barrel, whose states are ASM `Selector`s on `PropState`, the value the battle sets (`3d-props`), and the 25 sweep battles. `SimTracesTest`, `:harness:simTraces` and
 `audioReplay` enumerate `traces/` themselves, so they pick up any new trace. The render gates
-(`renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`) are named trace by trace in `tools/staging/validate.sh`,
+(`renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`) are named trace by trace in `tools/validate/validate.sh`,
 so a new top-level trace is not plugin-gated until it is added there.
 
 ## What "the same battle" means
@@ -33,22 +33,27 @@ same step. The shown battle's lines, hashed, are its **simulation trace**.
 | `SimTracesTest`, the battle half | 1 | The host's tick path ([`HostTicks`](../../harness/src/main/java/org/crforge/desktop/presentation/HostTicks.java)): the world observer and step listener, and each tick's `TickFrame` built and handed on | Every committed trace | `:harness:test`, every PR | None. Needs the game tables; skipped, and reported as skipped, without them |
 | `SimTracesTest`, the repeat half | 2 (simulation) | As above | Every committed trace | `:harness:test`, every PR | None |
 | `SimTracesTest`, the gate's own tests | 1 | A step listener that draws from the battle's RNG; a shown battle stepped ahead | The first committed trace | `:harness:test`, every PR | None |
-| `:harness:simTraces`, twice | 1 and 2 (simulation) | As `SimTracesTest` | Every committed trace | Staging (`tools/staging/validate.sh`): two fresh JVMs, whose hash files must be equal | None |
-| `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d` | 1 | The plugin itself, through crforge's real `PresentationHost`, painting | The duel, the battle, the sweep, the MinionGiant battle, the 3D forms' battle, the Ronin's and hero Goblins' battle, the hero Berserker's and hero Bowler's battle, the hero Wizard's battle, the hero Knight's battle, the evolved Angry Barbarians' and hero Barbarian Barrel's battle: every committed trace | Staging | Yes: GL, the bake (`renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d` and `renderProps3d` the 3D bake too) |
-| The same four, scene hash | 2 (presentation) | The plugin | Every committed trace | Staging: regenerated, then confirmed in a fresh JVM | Yes |
-| `audioReplay` | 1, and 2 (sound) | The plugin's sound (`BattleAudio`) through the host's tick path | Every committed trace | Staging | No; needs the sound bake |
+| `:harness:simTraces`, twice | 1 and 2 (simulation) | As `SimTracesTest` | Every committed trace | `tools/validate/validate.sh sim`: two fresh JVMs, whose hash files must be equal. A PR that touches a trace or the battle gate; the full validation | None |
+| `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d` | 1 | The plugin itself, through crforge's real `PresentationHost`, painting | The duel, the battle, the sweep, the MinionGiant battle, the 3D forms' battle, the Ronin's and hero Goblins' battle, the hero Berserker's and hero Bowler's battle, the hero Wizard's battle, the hero Knight's battle, the evolved Angry Barbarians' and hero Barbarian Barrel's battle: every committed trace | A PR, for the gates it touches; the full validation, for all |  Yes: GL, the bake (`renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d` and `renderProps3d` the 3D bake too) |
+| The same ten, scene hash | 2 (presentation) | The plugin | Every committed trace | A PR, for the gates it touches: the author's `--update` run, then its test step's in a fresh JVM. The full validation, for all | Yes |
+| `audioReplay` | 1, and 2 (sound) | The plugin's sound (`BattleAudio`) through the host's tick path | Every committed trace; `-Pcrforge.only` names some | A PR, for the cue logs it touches (`cues:<trace>`); the full validation, for all | No; needs the sound bake |
 | Pixels and PCM | 3 | — | — | Reported only | `pixel-determinism`, `audio-pcm-determinism`: tracked gaps |
 
-A pull request carries only the rows that run in `:harness:test` ([`../staging.md`](../staging.md)):
-the plugin itself needs the baked art, which a PR does not make. Staging runs all of them.
+Every pull request runs the rows of `:harness:test`, and of the others only those it touches
+([`../validation.md`](../validation.md)). The full validation runs all of them, on demand
+([#175](https://github.com/timtruthful/crforge-render/issues/175)).
 
 ## What remains unproven
 
 Each is also a row of [`README.md`](README.md) or [`audio.md`](audio.md).
 
 - **New traces are not plugin-gated automatically.** The render gates name traces in
-  `tools/staging/validate.sh`; a new top-level trace is not played with the plugin attached until it
+  `tools/validate/validate.sh`; a new top-level trace is not played with the plugin attached until it
   is added there.
+- **Main may hold outdated values.** A pull request runs only the gates it touches, so a scene hash
+  or cue log another change moved without touching it can be outdated on `main` until the full
+  validation regenerates it. Each such value is named on
+  [#175](https://github.com/timtruthful/crforge-render/issues/175); until then its gate would fail.
 - **Not every simulator field.** The comparison reads the conformance schema's fields only. A
   change to state outside them (a buff's timer, a projectile's target, a pathfinding cache) is caught
   only once it moves something the schema reads. This is the same bound crforge's own conformance
@@ -57,9 +62,9 @@ Each is also a row of [`README.md`](README.md) or [`audio.md`](audio.md).
   reference scenarios (`ReplaySmokeRun`, `ReferenceComparison`) are not run with the plugin
   attached: the conformance runner has no presentation seam, and this repository does not edit the
   fork.
-- **On PRs, the host's tick path, not the plugin.** Without the bake the plugin refuses to start, so
-  a PR's gate 1 attaches the host's tick path with a sink that keeps nothing. The plugin's own tick
-  and present code is held to gate 1 on staging only.
+- **In the unit tests, the host's tick path, not the plugin.** `:harness:test` attaches the host's
+  tick path with a sink that keeps nothing. The plugin's own tick and present code is held to gate 1
+  by the scene and cue gates, which a PR runs only for what it touches.
 - **`HostTicks` copies the host's order.** It repeats `PresentationHost.follow`'s sequence because
   the host itself needs a renderer and so a GL context. If the fork's host changes that sequence,
   `HostTicks` does not follow on its own.
@@ -76,7 +81,8 @@ Each is also a row of [`README.md`](README.md) or [`audio.md`](audio.md).
 
 ## Changing an expectation
 
-A scene hash or cue log changes only on staging, after review ([`../staging.md`](../staging.md)).
+A scene hash or cue log changes only in a pull request that touches its gate, after review of its
+frames, or in the full validation ([`../validation.md`](../validation.md)).
 The simulation traces have no committed expectation: the gates hold them equal to the battle alone
 and to themselves, so no change to the renderer can alter them. A new or rewritten trace, a crforge
 change or a game-table bump does, and the gates then hold the new battle the same way.

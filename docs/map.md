@@ -31,7 +31,8 @@ The rules:
 - **Issues are filed sparingly.** The parity list already records every gap. An issue is for a gap that is clearly worth picking next; a small one waits in the list until the important issues are done.
 - **A fidelity issue and its row name each other.** An issue for a gap where the renderer looks or sounds unlike the game carries the `gaps` label and a `Parity:` line naming its rows, and each row names the issue. Bugs and product or engineering issues carry labels and a milestone but no row. The rule's detail: [`parity/README.md`](parity/README.md), "Issues".
 - **Labels** say the area: `rendering`, `effects`, `hud`, `audio`, `assets`, `platform`, and `gaps`, `bug` or `enhancement` for the kind.
-- **The status goes with every pull request into main.** The staging validation runs `tools/status/status.py`, and the pull request from staging into main carries its output ([`staging.md`](staging.md)).
+- **The status is generated on demand.** `tools/status/status.py` is optional per pull request: one that adds, closes or relinks issues or parity rows carries its output, and the full validation prints it ([`validation.md`](validation.md)).
+- **Pending work has an issue.** What a change leaves pending gets an `fm:` issue with labels and a milestone; a scene hash, cue log or render it leaves outdated is named in its pull request and on [#175](https://github.com/timtruthful/crforge-render/issues/175), the pending full regeneration.
 
 ## When a phase is done
 
@@ -85,7 +86,7 @@ Done when every form that needs 3D draws in 3D, none as a stand-in, with its sta
 
 ### Packaging and platform
 
-**Under way.** Using the renderer: the baked assets committed under git-lfs so a clone runs with no game package, a clone that runs on Linux and on Windows, the bakes that regenerate the committed assets, the staging validation and other tooling, and a downloadable plugin that any compatible crforge loads at launch ([#68](https://github.com/timtruthful/crforge-render/issues/68)): built by `:plugin:pluginJar` and run in the fork with `--plugin` on Linux, released as v0.1.0, not yet run on Windows (`plugin-file` in [`parity/README.md`](parity/README.md)).
+**Under way.** Using the renderer: the baked assets committed under git-lfs so a clone runs with no game package, a clone that runs on Linux and on Windows, the bakes that regenerate the committed assets, the validation (`tools/validate/validate.sh`) and other tooling, and a downloadable plugin that any compatible crforge loads at launch ([#68](https://github.com/timtruthful/crforge-render/issues/68)): built by `:plugin:pluginJar` and run in the fork with `--plugin` on Linux, released as v0.1.0, not yet run on Windows (`plugin-file` in [`parity/README.md`](parity/README.md)).
 
 Done when a clone of this repository and the fork runs the viewer with art and sound on Linux and Windows; a single plugin file, attached to a release, runs in a compatible crforge with nothing else from this repository; and every committed asset, 3D included, is held to what its bake reproduces.
 

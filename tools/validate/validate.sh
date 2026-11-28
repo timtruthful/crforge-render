@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# The render, sound and bake gates, run for what a change touches (docs/validation.md).
+#
+#   tools/validate/validate.sh [--update] [--out DIR] ITEM...
+#
+# ITEM is one of:
+#   renderSlice renderBattle rosterSweep renderActor renderForms3d renderRandom3d
+#   renderSequences3d renderWings3d renderShield3d renderProps3d
+#                       a scene gate: the battle gate on every tick, and the scenes held to the
+#                       committed traces/<trace>.scenes.sha256, in a fresh JVM
+#   cues:<name>[,...]   the sound cue gate (audioReplay) for those traces (traces/<name>.json) or
+#                       sweep folders (traces/<name>/), held to their committed cue logs or hash
+#   sim                 every committed trace's simulation trace, twice, in fresh JVMs, held equal
+#   bake:<bake>[,...]   tools/migration/rehearse.py --only: those bakes (roster, hud, effects, audio)
+#                       must reproduce their committed baseline entry; needs the raw package
+#   full                the full validation, on demand (issue #175): the version pins, every bake
+#                       held with rehearse.py --refresh, the committed assets, every scene gate,
+#                       sim, the cue gate on every trace, then the status report
+#
+# Without --update each scene and cue gate runs once and holds the committed value: one fresh JVM
+# that must give what was committed. With --update each writes its value (-Pcrforge.updateGolden),
+# then runs again in a fresh JVM without the flag, so the new value is held twice: the same output
+# twice. Review and commit what --update rewrote; a PR rewrites only what it touches.
+#
+# One Gradle job at a time. Each gate's frames, scenes and summary land in DIR/<task>/ (a new
+# temporary folder unless --out or CRFORGE_VALIDATE_OUT names one): look at the stills there. Every
+# failure is printed as `validate: FAIL [<id>] <file>: <what>`, and the script exits 1 if any gate
+# failed, after running the rest.
+set -u
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+cd "$ROOT" || exit 1
+
+SCENE_GATES=(
+  renderSlice:traces/archer-duel.json
+  renderBattle:traces/roster-battle.json
+  rosterSweep:traces/sweep
+  renderActor:traces/minion-giant.json
+  renderForms3d:traces/3d-forms.json
+  renderRandom3d:traces/3d-random.json
+  renderSequences3d:traces/3d-sequences.json
+  renderWings3d:traces/3d-wings.json
+  renderShield3d:traces/3d-shield.json
+  renderProps3d:traces/3d-props.json
+)
+
+usage() { sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+update=0
+out="${CRFORGE_VALIDATE_OUT:-}"
+items=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    --update) update=1 ;;
+    --out) [ $# -ge 2 ] || usage; out=$2; shift ;;
+    -h|--help) usage ;;
+    -*) echo "validate: unknown option $1" >&2; usage ;;
+    *) items+=("$1") ;;
+  esac
+  shift
+done
+[ ${#items[@]} -gt 0 ] || usage
+
+scene_trace() { # task -> trace, or nothing
+  local g
+  for g in "${SCENE_GATES[@]}"; do [ "${g%%:*}" = "$1" ] && { printf '%s\n' "${g#*:}"; return; }; done
+}
+
+# Expand `full` and refuse unknown items before anything runs.
+full=0 needs_bake=0 plan=()
+for item in "${items[@]}"; do
+  case $item in
+    full)
+      full=1 needs_bake=1
+      for g in "${SCENE_GATES[@]}"; do plan+=("${g%%:*}"); done
+      plan+=(sim cues:) ;;
+    sim|cues:?*) plan+=("$item") ;;
+    bake:?*) needs_bake=1; plan+=("$item") ;;
+    *)
+      [ -n "$(scene_trace "$item")" ] || { echo "validate: unknown item $item" >&2; usage; }
+      plan+=("$item") ;;
+  esac
+done
+
+export JAVA_HOME="${JAVA_HOME:-/home/user/tools/jdk-21.0.12.1+1}"
+export CRFORGE_FORK="${CRFORGE_FORK:-/home/user/firstmate/projects/crforge-fork}"
+[ -n "$out" ] || out=$(mktemp -d)
+mkdir -p "$out"
+echo "validate: output under $out"
+
+# Only the bakes need the raw package and the bake's Python. Run worktrees are disposable and hold
+# no raw package, so both live in a per-user home that outlives them (docs/validation.md, "The bake's
+# Python and the raw package").
+CRFORGE_HOME="${CRFORGE_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/crforge-render}"
+XAPK_NAME="$(sed -n 's/^package=//p' "$ROOT/version.properties")"
+requirements="$ROOT/tools/bake/requirements.txt"
+requirements3d="$ROOT/tools/bake/requirements-3d.txt"
+
+has_bake_modules() { [ -x "$1" ] && "$1" -I -c 'import texture2ddecoder, PIL, zstandard, flatbuffers, numpy, orjson' >/dev/null 2>&1; }
+
+# Makes the bake's environment from the pinned requirements, once per set of pins: the directory is
+# named by the requirements' hash, so a pin change makes a new one rather than reusing a stale one.
+# `.complete` is written last, so an interrupted install is redone, not trusted.
+bake_venv() {
+  local pins venv uv
+  pins=$(cat "$requirements" "$requirements3d" | sha256sum | cut -c1-12) || return 1
+  venv="$CRFORGE_HOME/bake-venv/$pins"
+  if [ -f "$venv/.complete" ] && has_bake_modules "$venv/bin/python"; then
+    printf '%s\n' "$venv/bin/python"; return 0
+  fi
+  echo "validate: installing the pinned bake modules into $venv" >&2
+  mkdir -p "$CRFORGE_HOME/bake-venv" || return 1
+  rm -f "$venv/.complete"
+  uv="$(command -v uv || echo "$HOME/.local/bin/uv")"
+  if [ -x "$uv" ]; then
+    "$uv" venv --quiet --clear "$venv" >&2 &&
+      "$uv" pip install --quiet --python "$venv/bin/python" -r "$requirements" -r "$requirements3d" >&2 || return 1
+  else
+    python3 -m venv --clear "$venv" >&2 &&
+      "$venv/bin/python" -m pip install --quiet -r "$requirements" -r "$requirements3d" >&2 || return 1
+  fi
+  has_bake_modules "$venv/bin/python" || return 1
+  : > "$venv/.complete"
+  printf '%s\n' "$venv/bin/python"
+}
+
+gradle=(./gradlew --no-daemon --console=plain)
+if [ $needs_bake = 1 ]; then
+  if [ -z "${CRFORGE_XAPK:-}" ]; then
+    for candidate in "$ROOT/assets-src/$XAPK_NAME" "$CRFORGE_HOME/assets-src/$XAPK_NAME"; do
+      [ -f "$candidate" ] && { CRFORGE_XAPK=$candidate; break; }
+    done
+    if [ -z "${CRFORGE_XAPK:-}" ]; then
+      echo "validate: the raw game package $XAPK_NAME is in neither $ROOT/assets-src/ nor $CRFORGE_HOME/assets-src/; put it (or a symlink to it) in $CRFORGE_HOME/assets-src/, or set CRFORGE_XAPK to it" >&2
+      exit 1
+    fi
+  elif [ ! -f "$CRFORGE_XAPK" ]; then
+    echo "validate: CRFORGE_XAPK ($CRFORGE_XAPK) is not a file; set CRFORGE_XAPK to the raw game package (.xapk), or unset it to use $CRFORGE_HOME/assets-src/$XAPK_NAME" >&2
+    exit 1
+  fi
+  if [ -n "${CRFORGE_PYTHON:-}" ]; then
+    if ! has_bake_modules "$CRFORGE_PYTHON"; then
+      echo "validate: CRFORGE_PYTHON ($CRFORGE_PYTHON) must be an executable Python that imports texture2ddecoder, PIL, zstandard, flatbuffers, numpy and orjson (a venv with tools/bake/requirements.txt and requirements-3d.txt); fix it, or unset it to let the script make one under $CRFORGE_HOME/bake-venv" >&2
+      exit 1
+    fi
+  elif ! CRFORGE_PYTHON=$(bake_venv); then
+    echo "validate: could not make the bake's Python under $CRFORGE_HOME/bake-venv from tools/bake/requirements.txt and requirements-3d.txt; it needs uv (or python3 with venv and pip), and the network unless their cache already holds the pins. Get uv, or set CRFORGE_PYTHON to a Python with tools/bake/requirements.txt and requirements-3d.txt" >&2
+    exit 1
+  fi
+  echo "validate: bake Python $CRFORGE_PYTHON, package $CRFORGE_XAPK"
+  gradle+=("-Pcrforge.python=$CRFORGE_PYTHON" "-Pcrforge.xapk=$CRFORGE_XAPK")
+fi
+
+failed=0
+finding() { # id, file, description
+  failed=1
+  echo "validate: FAIL [$1] $2: $3" >&2
+}
+
+run() { # id, file, what failed, gradle args...
+  local id=$1 file=$2 what=$3; shift 3
+  echo "validate: ${gradle[*]} $*"
+  "${gradle[@]}" "$@" || finding "$id" "$file" "$what (${gradle[*]} $* failed; see the log above)"
+}
+
+if [ $full = 1 ]; then
+  # The package is the content version.properties names, its client-bound files are the lock's, and
+  # the tables and the fork are for that version (docs/migration.md, "What pins a version").
+  tables="${CRFORGE_TABLES:-$ROOT/tables/$(sed -n 's/^dataVersion=//p' version.properties)}"
+  echo "validate: tools/migration/pins.py check --xapk $CRFORGE_XAPK --tables $tables --fork $CRFORGE_FORK"
+  python3 -I tools/migration/pins.py check --xapk "$CRFORGE_XAPK" --tables "$tables" --fork "$CRFORGE_FORK" \
+    || finding full-pins version.properties "pins: the package, the tables or the fork is not the version version.properties names"
+  # Every bake's output, file by file, against the committed baseline. A bake whose scripts or lock
+  # changed has its entry rewritten here; review outputs.json's diff and commit it.
+  echo "validate: tools/migration/rehearse.py --refresh"
+  python3 -I tools/migration/rehearse.py --xapk "$CRFORGE_XAPK" --python "$CRFORGE_PYTHON" --scratch "$out/rehearse" --refresh \
+    || finding full-bake-outputs tools/migration/outputs.json "rehearse: a bake refused, or its output moved with its scripts, lock and modules unchanged (see $out/rehearse/<bake>.log)"
+  rm -rf "$out/rehearse/work"
+  # What the renders and a clone load is the committed art and sound: each held bake's committed
+  # folder must be its baseline entry, file by file.
+  echo "validate: tools/migration/committed.py check"
+  python3 -I tools/migration/committed.py check \
+    || finding full-committed-assets tools/migration/outputs.json "committed: the baked assets under plugin/baked or audio/baked are not what the bakes produce"
+fi
+
+flag=()
+[ $update = 1 ] && flag=(-Pcrforge.updateGolden)
+for item in "${plan[@]}"; do
+  case $item in
+    sim)
+      # W-20 gate 2 on the simulation, across fresh JVMs; no hash is committed.
+      rm -f "$out/sim-1.txt" "$out/sim-2.txt"
+      run sim-first traces "simTraces: the first run failed" :harness:simTraces -Pcrforge.simOut="$out/sim-1.txt"
+      run sim-second traces "simTraces: the second run failed" :harness:simTraces -Pcrforge.simOut="$out/sim-2.txt"
+      if [ -f "$out/sim-1.txt" ] && [ -f "$out/sim-2.txt" ] && ! cmp -s "$out/sim-1.txt" "$out/sim-2.txt"; then
+        finding sim-repeat traces "simTraces: the same traces gave different simulation traces in two fresh JVMs ($(diff "$out/sim-1.txt" "$out/sim-2.txt" | head -c 400))"
+      fi ;;
+    cues:*)
+      names=${item#cues:} only=()
+      [ -n "$names" ] && only=(-Pcrforge.only="$names")
+      id="cues-${names:-all}"
+      if [ $update = 1 ]; then
+        run "$id-update" traces "audioReplay: writing the cue logs of ${names:-every trace} failed" :harness:audioReplay "${only[@]}" "${flag[@]}"
+      fi
+      run "$id" traces "audioReplay: the cues of ${names:-every trace} do not match their committed logs" :harness:audioReplay "${only[@]}" ;;
+    bake:*)
+      bakes=${item#bake:}
+      echo "validate: tools/migration/rehearse.py --only $bakes"
+      python3 -I tools/migration/rehearse.py --xapk "$CRFORGE_XAPK" --python "$CRFORGE_PYTHON" --scratch "$out/rehearse-${bakes//,/-}" --only "$bakes" \
+        || finding "bake-${bakes//,/-}" tools/migration/outputs.json "rehearse: $bakes did not reproduce its committed baseline entry (see $out/rehearse-${bakes//,/-}/<bake>.log)"
+      rm -rf "$out/rehearse-${bakes//,/-}/work" ;;
+    *)
+      trace=$(scene_trace "$item")
+      name=$(basename "${trace%.json}")
+      if [ $update = 1 ]; then
+        run "$name-$item-update" "$trace" "$item: writing the scene hash of $trace failed" ":harness:$item" -Pcrforge.renderOut="$out/$item" "${flag[@]}"
+      fi
+      run "$name-$item" "$trace" "$item: the scenes of $trace do not hold their committed hash in a fresh JVM" ":harness:$item" -Pcrforge.renderOut="$out/$item" ;;
+  esac
+done
+
+if [ $full = 1 ]; then
+  # Where the renderer stands (docs/map.md): a report, not a gate.
+  echo "validate: tools/status/status.py, to $out/status.md"
+  if python3 -I tools/status/status.py > "$out/status.md"; then
+    cat "$out/status.md"
+  else
+    echo "validate: tools/status/status.py failed; run it again" >&2
+  fi
+fi
+
+if [ $failed = 0 ]; then
+  echo "validate: green (${plan[*]}); stills and scenes are under $out"
+  [ $update = 1 ] && echo "validate: review and commit what was rewritten: git status traces/ tools/migration/outputs.json"
+  exit 0
+fi
+echo "validate: failed; see the FAIL lines above" >&2
+exit 1

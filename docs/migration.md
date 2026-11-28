@@ -17,14 +17,14 @@ root (below).
 
 | Input | Pinned by | Checked by |
 |---|---|---|
-| The version under work | [`version.properties`](../version.properties): `dataVersion`, `contentSha` (CDN form), `package`, `innerApk` | Every lock names the same `dataVersion` ([`tools/migration/pins.py`](../tools/migration/pins.py), run before `:harness:test` and every harness task as `:harness:checkPins`, and by staging) |
-| The package's identity | `contentSha` in `version.properties` | `pins.py check --xapk`: every file the package's own listing names matches it by SHA-1, and the listing in CDN form (VM-08) hashes to `contentSha`. Staging runs it first, on every validation |
+| The version under work | [`version.properties`](../version.properties): `dataVersion`, `contentSha` (CDN form), `package`, `innerApk` | Every lock names the same `dataVersion` ([`tools/migration/pins.py`](../tools/migration/pins.py), run before `:harness:test` and every harness task as `:harness:checkPins`, and by the full validation) |
+| The package's identity | `contentSha` in `version.properties` | `pins.py check --xapk`: every file the package's own listing names matches it by SHA-1, and the listing in CDN form (VM-08) hashes to `contentSha`. The full validation runs it first ([`validation.md`](validation.md)) |
 | The raw package's files that each bake reads | `sources` in [`tools/bake/roster.lock.json`](../tools/bake/roster.lock.json) (626 files), [`hud.lock.json`](../tools/bake/hud.lock.json) (367), [`effects.lock.json`](../tools/bake/effects.lock.json) (402), [`3d.lock.json`](../tools/bake/3d.lock.json) (347): the first 16 hex digits of each file's SHA-256. [`tools/audio/audio.lock.json`](../tools/audio/audio.lock.json) (274): SHA-1 | Each bake, before it writes anything. Another package is refused, naming the files that differ |
-| The files no listing vouches for: the client-bound files (VM-12: 139 `.shader`, `settings.csv`, `level/starting_home.json`, `version.number`), the listing's own three (`fingerprint.json`, `.assetdbhash`, `build.tag`), and `assets.scdb` | [`tools/migration/package.lock.json`](../tools/migration/package.lock.json): 145 files and the database, by the first 16 hex digits of their SHA-256. `.assetdbhash` stands for the database in CDN form, but how it is computed is Unknown (VM-08), so the database is pinned by its own hash | `pins.py check --xapk`, on staging. No bake reads a client-bound file yet |
+| The files no listing vouches for: the client-bound files (VM-12: 139 `.shader`, `settings.csv`, `level/starting_home.json`, `version.number`), the listing's own three (`fingerprint.json`, `.assetdbhash`, `build.tag`), and `assets.scdb` | [`tools/migration/package.lock.json`](../tools/migration/package.lock.json): 145 files and the database, by the first 16 hex digits of their SHA-256. `.assetdbhash` stands for the database in CDN form, but how it is computed is Unknown (VM-08), so the database is pinned by its own hash | `pins.py check --xapk`, in the full validation. No bake reads a client-bound file yet |
 | The 2D forms | `formCounts` in `roster.lock.json` | The roster bake |
 | The sound's output | `output_sha256` in `audio.lock.json` | The audio bake |
-| Every bake's output, file by file | [`tools/migration/outputs.json`](../tools/migration/outputs.json) | Staging's validation, with `rehearse.py --refresh` ([`staging.md`](staging.md)): a bake whose scripts, lock and modules are unchanged must reproduce it, and one whose scripts or lock changed has its entry rewritten for review. Not the 3D bake (`3d-migration`) |
-| The committed baked assets | `plugin/baked/{roster,hud,effects,3d}/crforge-render/<dataVersion>/` and `audio/baked/crforge-render-audio/<dataVersion>/` (git-lfs) | `committed.py check`, in `:harness:test` and on staging: each held bake's committed folder is its `outputs.json` entry, file by file, and its code sha is current. Not the 3D bake (`3d-migration`) |
+| Every bake's output, file by file | [`tools/migration/outputs.json`](../tools/migration/outputs.json) | The full validation, with `rehearse.py --refresh` ([`validation.md`](validation.md)): a bake whose scripts, lock and modules are unchanged must reproduce it, and one whose scripts or lock changed has its entry rewritten for review. A change that moves a bake commits its entry, and its test step holds the bake with `rehearse.py --only` (`bake:<bake>`). Not the 3D bake (`3d-migration`) |
+| The committed baked assets | `plugin/baked/{roster,hud,effects,3d}/crforge-render/<dataVersion>/` and `audio/baked/crforge-render-audio/<dataVersion>/` (git-lfs) | `committed.py check`, in `:harness:test` and in the full validation: each held bake's committed folder is its `outputs.json` entry, file by file, and its code sha is current. Not the 3D bake (`3d-migration`) |
 | The sound decoder | `decoder` in `audio.lock.json`: vgmstream r2168 by SHA-256 | The audio bake, as it fetches it |
 | The 3D bake's glTF converter | `converter` in `3d.lock.json`: gltf-combiner `ca6f0bb` by the SHA-256 of its source archive, with its modules in [`tools/bake/requirements-3d.txt`](../tools/bake/requirements-3d.txt) | The 3D bake, as it fetches it. `rehearse.py` does not run the 3D bake yet (`3d-migration`) |
 | The bake's Python modules | [`tools/bake/requirements.txt`](../tools/bake/requirements.txt), and `environment` in `outputs.json` | `rehearse.py` reports a different environment. Nothing refuses one |
@@ -44,7 +44,7 @@ root (below).
 | `ArtLibrary.ROOT`, `AudioManifest.ROOT`, the harness's `RosterSheet` and `WriteRosterTraces` | `GameVersion.DATA_VERSION` |
 | `harness/build.gradle.kts` | The tables' default folder, and `checkPins` |
 | `tools/bake/bake_roster.py` (and through it the HUD, effects and 3D bakes), `tools/audio/bake_audio.py` | `DATA_VERSION`, written into each lock with its lock-writing flag, and `INNER_APK` |
-| `run.sh`, `tools/staging/validate.sh` | The data version and the package's name |
+| `run.sh`, `tools/validate/validate.sh` | The data version and the package's name |
 
 The Python readers are unit-tested (`VersionReaders` in `tools/migration/test_migration.py`: `pins.read_version`
 and the bake's `read_version`, each against a temporary
@@ -80,7 +80,7 @@ python3 -I tools/migration/test_migration.py
   removed, and says when a bake's scripts or lock changed since the baseline was written. All four
   take about 9 minutes and at most about 0.9 GB of memory. `--write-baseline` writes
   `outputs.json` from the run instead, and `--only` and `--keep` narrow and keep a run.
-  `--refresh` is staging's hold: a bake whose scripts, lock and pinned modules match the
+  `--refresh` is the full validation's hold: a bake whose scripts, lock and pinned modules match the
   baseline's must reproduce it, or the run fails; a bake whose scripts or lock changed has its
   entry rewritten, listing each file that moved, for review in `outputs.json`'s diff.
 - **`ledger.py`** joins a listing to the provenance ledger. A listing is a lock or a content
@@ -104,10 +104,9 @@ Run this on the current version first. A move starts only from a pipeline that r
 1. `python3 -I tools/migration/pins.py check --xapk <package> --tables <tables> --fork <fork>`.
    Every pin must hold.
 2. `python3 -I tools/migration/rehearse.py --xapk <package> --python <bake python> --scratch <dir>`.
-   Every bake must say `identical to the baseline`. Staging refreshes the baseline whenever a merged
-   change moves a bake's scripts or lock, so a difference here means the checkout is ahead of the
-   last staging validation (run it), or, with nothing changed, that the pipeline does not
-   reproduce: stop, and track it.
+   Every bake must say `identical to the baseline`. A change that moves a bake's scripts or lock
+   commits its new entry, so a difference here means, with nothing changed, that the pipeline
+   does not reproduce: stop, and track it.
 3. `python3 -I tools/migration/test_migration.py`, and the bake's own tests (`README.md`).
 4. Delete `<dir>`.
 
@@ -152,9 +151,9 @@ tables build for it, and the fork carries it. A newer version existing does not 
    description. Rehearsed on the unchanged locks: all four diffs are empty, as they should be.
 8. **The output diff.** `rehearse.py` against the old baseline lists every baked file that
    changed, was added or was removed. Look at the changed art and listen to the changed sound.
-   Then `rehearse.py --write-baseline`, and commit `outputs.json`. (Staging's `--refresh` would
-   also rewrite it, since the locks moved; doing it here puts the reviewed diff in the move's own
-   change.) Then run every bake's Gradle task, which writes the new version's committed folders
+   Then `rehearse.py --write-baseline`, and commit `outputs.json`. (The full validation's
+   `--refresh` would also rewrite it, since the locks moved; doing it here puts the reviewed diff in
+   the move's own change.) Then run every bake's Gradle task, which writes the new version's committed folders
    (`crforge-render/<new dataVersion>`), delete the old version's folders, and run
    `committed.py check`: the committed assets must be the new baseline. Commit them under git-lfs.
 9. **The ledger.** Re-check each entry from steps 4 and 7 against the new data. Where it still
@@ -168,11 +167,11 @@ tables build for it, and the fork carries it. A newer version existing does not 
     rehearsed**, as step 9.
 11. **The traces and the gates.** The traces carry the old `content_sha`, and crforge refuses
     them on new tables. Write them again on the new tables (`:harness:writeTrace`,
-    `:harness:writeRosterTraces`). The scene hashes and cue logs then change, and staging owns
-    them: the PR goes to `staging`, whose validation regenerates and confirms them
-    ([`staging.md`](staging.md)). A behaviour change that the bump reveals goes in its own change,
-    after the bump, as crforge does (#734, #737, #748, #749). **Not rehearsed**: renders and scene
-    hashes are staging's.
+    `:harness:writeRosterTraces`). The scene hashes and cue logs then change for every
+    trace, so the bump touches every gate: it runs `tools/validate/validate.sh --update full`, and
+    its pull request's test step holds what that wrote ([`validation.md`](validation.md)). A
+    behaviour change that the bump reveals goes in its own change, after the bump, as crforge does
+    (#734, #737, #748, #749). **Not rehearsed**: no renders or scene hashes were made for it.
 12. **The retirement.** Tag the old version's last commit, `v<old data version>`, so it stays
     buildable, as crforge does (VM-05). **Not rehearsed**: tagging is the captain's call.
 

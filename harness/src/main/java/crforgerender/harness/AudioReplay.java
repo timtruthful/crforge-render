@@ -17,6 +17,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import org.crforge.core.battle.data.GameTables;
 import org.crforge.desktop.battle.BattleSession;
 import org.crforge.desktop.presentation.HostTicks;
@@ -37,6 +39,11 @@ import org.crforge.presentation.BattleStart;
  *
  * <p>With the property {@code crforgerender.mixdown} naming a folder, each single trace's offline mix
  * is also written there, and its hash printed: reported, not held to a value.
+ *
+ * <p>With the property {@code crforgerender.only}, a comma-separated list of names (a trace's file
+ * name without {@code .json}, or a sweep folder's name), only those are played and held, so a change
+ * holds or rewrites the cue logs it touches and no other (docs/validation.md). A name that matches
+ * no trace or folder fails the run rather than hold nothing.
  */
 public final class AudioReplay {
 
@@ -53,25 +60,62 @@ public final class AudioReplay {
     boolean update = Boolean.getBoolean("crforgerender.updateGolden");
     String mixdown = System.getProperty("crforgerender.mixdown");
     System.out.println("audio data " + manifest.version());
+    Set<String> only = only(System.getProperty("crforgerender.only"));
+    List<Path> folders;
+    try (var entries = Files.list(traces)) {
+      folders = entries.filter(Files::isDirectory).sorted().toList();
+    }
+    if (only != null) {
+      Set<String> missing = new TreeSet<>(only);
+      list(traces, ".json").forEach(trace -> missing.remove(stem(trace)));
+      folders.forEach(folder -> missing.remove(folder.getFileName().toString()));
+      if (!missing.isEmpty()) {
+        throw new IllegalArgumentException(
+            "crforgerender.only names no trace or sweep folder in " + traces + ": " + missing);
+      }
+    }
     for (Path trace : list(traces, ".json")) {
+      String stem = stem(trace);
+      if (only != null && !only.contains(stem)) {
+        continue;
+      }
       List<Cue> cues = new ArrayList<>();
       int[] last = {0};
       play(trace, tables, manifest, cues, last);
       CueLog log = new CueLog();
       cues.forEach(log::add);
-      String stem = trace.getFileName().toString().replaceFirst("\\.json$", "");
       System.out.println(stem + ": ticks 0.." + last[0] + ", " + cues.size() + " cues, sha256 " + log.sha256());
       hold(traces.resolve(stem + ".cues.txt"), log, update);
       if (mixdown != null) {
         writeMix(Path.of(mixdown).resolve(stem + ".wav"), cues, last[0]);
       }
     }
-    try (var folders = Files.list(traces)) {
-      for (Path folder : folders.filter(Files::isDirectory).sorted().toList()) {
+    for (Path folder : folders) {
+      if (only == null || only.contains(folder.getFileName().toString())) {
         sweep(folder, traces.resolve(folder.getFileName() + ".cues.sha256"), tables, manifest, update);
       }
     }
-    System.out.println("battle with the audio = battle alone, every tick of every trace");
+    System.out.println(
+        "battle with the audio = battle alone, every tick of "
+            + (only == null ? "every trace" : String.join(", ", only)));
+  }
+
+  private static String stem(Path trace) {
+    return trace.getFileName().toString().replaceFirst("\\.json$", "");
+  }
+
+  /** The names {@code crforgerender.only} lists, or null when it is unset or blank (every trace). */
+  static Set<String> only(String names) {
+    if (names == null || names.isBlank()) {
+      return null;
+    }
+    Set<String> wanted = new TreeSet<>();
+    for (String name : names.split(",")) {
+      if (!name.isBlank()) {
+        wanted.add(name.strip());
+      }
+    }
+    return wanted.isEmpty() ? null : wanted;
   }
 
   private static void sweep(

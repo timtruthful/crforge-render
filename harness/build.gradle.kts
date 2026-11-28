@@ -176,7 +176,8 @@ tasks.test {
 
 // Plays every committed trace with the host's tick path attached, checks the battle against the
 // same battle alone on every tick, and writes each trace's simulation-trace hash to a file. The
-// staging validation runs it twice and holds the two files equal (W-20 gate 2 on the simulation).
+// validation (docs/validation.md, `sim`) runs it twice and holds the two files equal (W-20 gate 2 on
+// the simulation).
 tasks.register<JavaExec>("simTraces") {
     group = "verification"
     description = "Writes every committed trace's simulation-trace hash, the battle gate on (no window)."
@@ -270,11 +271,11 @@ tasks.register<JavaExec>("renderForms3d") {
 }
 
 // Renders the battle of the 3D forms whose attack is an ASM Random state (the Ronin and the hero
-// Goblins) to PNG frames, with the same gates. Needs `bake3d` as well.
+// Goblins) to PNG frames, with the same gates. Like the other 3D gates it reads the committed 3D
+// bake (plugin/baked/3d) and runs no bake of its own.
 tasks.register<JavaExec>("renderRandom3d") {
     group = "application"
-    description = "Renders traces/3d-random.json to PNG frames (needs a GL context, `bake` and `bake3d`)."
-    dependsOn(":plugin:bake3d")
+    description = "Renders traces/3d-random.json to PNG frames (needs a GL context)."
     renders("traces/3d-random.json", "traces/3d-random.scenes.sha256", "render-random-3d")
 }
 
@@ -376,6 +377,7 @@ tasks.register<JavaExec>("runWindow") {
 
 // Plays every replay in traces/ with no window and no audio device, checks that the battle is
 // unchanged and that the cues match the committed logs. -Pcrforge.mixdown=<dir> also writes the mix.
+// -Pcrforge.only=<name>,... plays and holds only those traces or sweep folders (docs/validation.md).
 tasks.register<JavaExec>("audioReplay") {
     group = "application"
     description = "Holds each trace's sound cues to the committed logs (reads the committed sound)."
@@ -385,6 +387,7 @@ tasks.register<JavaExec>("audioReplay") {
     systemProperty("crforge.gameTables", gameTables)
     if (project.hasProperty("crforge.updateGolden")) systemProperty("crforgerender.updateGolden", "true")
     (findProperty("crforge.mixdown") as String?)?.let { systemProperty("crforgerender.mixdown", it) }
+    (findProperty("crforge.only") as String?)?.let { systemProperty("crforgerender.only", it) }
     maxHeapSize = "768m"
     args(rootProject.file("traces").path)
 }

@@ -61,7 +61,7 @@ So the King's clips change only with its activation. That matches `king-activati
 | `:plugin:test`, `:audio:test`, `:harness:test` | Pass (`StageTest` covers a tower troop's top) | Known |
 | One bake of the roster and the effects, to a scratch directory, with `--write-lock` on copies of the locks, before the tower walk took the pancake | Roster: 6 sources added, the three troop `.sc` files and their atlases. Effects: 2, `chr_royal_chef.sc` and its atlas. Every source hash already in the locks is unchanged. Against the bake before this change: no existing output under `sc/` changed, the six towers are in `arena.json` with `KingTower` and `PrincessTower` unchanged, `roster.json` gains the three projectiles, and `KingProjectile`'s `forms` gains `ChefTowerKing`. No new gap in the manifest | Known |
 | The same bakes again with the tower walk, against the committed locks without `--write-lock` | Both accepted. Against the first run, only `roster.json`, `effects.json`, their manifests and the Chef's `sc` files changed: `ChefTower_pancake_projectile` is added, with its art, shadow, trail `royal_chef_pancake_trail` and impact `cannon_hit`. `TowerPrincessProjectile`'s `forms` also lists the other three princess-side towers: their troops' own rows name it as their `Projectile`, and the tower's row names another. Which one the battle fires is the battle's; `forms` only records what reaches a row No new gap | Known |
-| Renders, scene hashes, a viewer | Not run: staging owns them (docs/staging.md) | Not run |
+| Renders, scene hashes, a viewer | Not run: staging owned them (docs/validation.md, "The staging branch, retired") | Not run |
 
 ## What the API would need
 

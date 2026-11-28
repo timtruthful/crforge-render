@@ -6,16 +6,14 @@
 # (README, "Build and run"). The plugin's own tests need only JDK 21 and the fork checkout.
 no_ci: true
 
-# Pull requests target the staging branch and get a light run: review plus the unit tests only.
-# The heavy render, image and cue gates, and the scene hashes under traces/, belong to the
-# staging validation (docs/staging.md), which runs one at a time.
-
-# Feature runs take staging as their base: the rebase, the review diff and the PR all use it, so a
-# review sees only its own change, not the PRs already on staging. The staging-to-main run passes
-# `--base-branch main` explicitly (docs/staging.md). Needs no-mistakes 1.86 or later: 1.84 rebases
-# and opens the PR against pr.base_branch but still scopes the review diff against main.
+# Every pull request targets main and gets one validation, in its test step: the unit tests, then
+# only the scene gates, cue logs and bakes the pull request itself changes or means to change, each
+# in a fresh JVM (docs/validation.md). Committed renders and the scenes a pull request does not
+# touch are not regenerated here; the full validation (tools/validate/validate.sh full) runs on
+# demand, for the pending regeneration (issue #175). There is no command gate: the staging branch
+# and its validation gate are retired.
 pr:
-  base_branch: staging
+  base_branch: main
 commands:
   test: >-
     JAVA_HOME="${JAVA_HOME:-/home/user/tools/jdk-21.0.12.1+1}"
@@ -24,23 +22,50 @@ commands:
     ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs=-Xmx768m
     :plugin:test :audio:test :harness:test
 
-# The full staging validation. Every run reads this file from main, so the gate runs on every
-# branch, but tools/staging/validate.sh exits 0 at once unless the branch is `staging`.
-gates:
-  - name: staging-validation
-    after: test
-    command: tools/staging/validate.sh
-
 test:
   instructions: |
-    Run only the configured test command (the unit tests of :plugin, :audio and :harness). Do not
-    bake, render, regenerate or check scene hashes (traces/*.scenes.sha256), and do not open a
-    viewer or window. Scene hashes are owned by the staging validation (docs/staging.md), not by
-    pull requests. The staging-validation gate is not yours to run: these instructions hold on
-    every branch, staging included.
+    This step is the pull request's one validation (docs/validation.md). After the configured unit
+    tests, run the targeted gates below, one Gradle job at a time, and nothing else. Never run
+    `tools/validate/validate.sh full`, never regenerate docs/renders, never open a viewer or
+    window, and never run a gate the pull request does not touch.
 
-# Generated output that no reviewer can meaningfully read, rewritten by the bakes and the staging
-# validation: baked asset trees, committed game tables, committed renders, binary media and the
+    1. Work out what the pull request touches, from its diff against main and its intent and
+       description:
+       - a scene gate is touched when the diff changes its committed hash
+         (traces/<trace>.scenes.sha256) or its trace (traces/<trace>.json, or traces/sweep/ for
+         rosterSweep), or the intent or description says the change is meant to alter what that
+         battle shows. The gates and their traces: renderSlice archer-duel, renderBattle
+         roster-battle, rosterSweep sweep, renderActor minion-giant, renderForms3d 3d-forms,
+         renderRandom3d 3d-random, renderSequences3d 3d-sequences, renderWings3d 3d-wings,
+         renderShield3d 3d-shield, renderProps3d 3d-props. A change to a gate's Gradle task or to
+         tools/validate/validate.sh touches that gate;
+       - a cue log is touched when the diff changes traces/<trace>.cues.txt or
+         traces/sweep.cues.sha256, or the trace, or the intent says the sound of that battle
+         changes;
+       - `sim` is touched when the diff changes any trace, the battle gate (Lockstep, SimTrace,
+         HostTicks, SimTraces) or the fork or tables pins;
+       - a bake is touched when the diff changes its scripts, its lock or its committed output
+         (plugin/baked/<bake>, audio/baked, or its tools/migration/outputs.json entry): roster, hud,
+         effects, audio. The 3D bake has no baseline yet and is not held.
+    2. Run them with tools/validate/validate.sh, without --update, for example
+       `tools/validate/validate.sh --out <tmp> renderBattle cues:roster-battle`. Each scene and
+       cue gate runs once in a fresh JVM and must give the committed value; the author's own
+       --update run that wrote it is the first of the two runs, so the pair holds the output the
+       same twice. A bake item needs the raw package (CRFORGE_XAPK or
+       ~/.local/share/crforge-render/assets-src/); without it, report the bake untested.
+    3. Look at a few stills of each scene gate you ran (<tmp>/<task>/frames/, chosen at ticks the
+       intent or description names, or spread over the battle) and say whether they show what the
+       intent claims.
+    4. A touched gate whose committed value does not hold is a failure. A gate the change makes
+       outdated but does not touch is not run: the pull request must name it in its description
+       and on issue #175, the pending full regeneration; report any the description does not name
+       that the diff plainly makes outdated (for example a change to shared drawing code with no
+       gate named at all).
+    If nothing beyond the unit tests is touched (docs, tooling, unit-tested code with no effect on
+    a battle's scenes or sound), say so and run nothing more.
+
+# Generated output that no reviewer can meaningfully read, rewritten by the bakes and the gates'
+# --update runs: baked asset trees, committed game tables, committed renders, binary media and the
 # regenerated trace outputs. Trace inputs (traces/*.json), lock files, docs prose, code and tests
 # stay reviewable. Matching: "*" never crosses "/"; "dir/**" covers the whole subtree; a pattern
 # without a slash matches by basename at any depth.

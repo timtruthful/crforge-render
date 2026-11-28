@@ -18,12 +18,12 @@ Exit 0 when every bake ran and matched the baseline, 1 on any difference or refu
 are held to the locks by the bakes themselves, which refuse another package before writing.
 --write-baseline writes outputs.json from this run instead of comparing, after a reviewed move.
 
---refresh is the staging validation's hold (docs/staging.md). A bake whose scripts, lock or modules
-are what the baseline records must reproduce it file by file, or the run fails: the pipeline does
-not reproduce. A bake whose scripts, lock or modules changed since has its entry rewritten from
-this run, and each output file that moved is listed: a change that moves a bake's output refreshes
-the baseline on staging, where the move is reviewed in outputs.json's diff and committed with the
-scene hashes, as pull requests do not bake.
+--refresh is the full validation's hold (tools/validate/validate.sh full, docs/validation.md). A
+bake whose scripts, lock or modules are what the baseline records must reproduce it file by file,
+or the run fails: the pipeline does not reproduce. A bake whose scripts, lock or modules changed
+since has its entry rewritten from this run, and each output file that moved is listed, for review
+in outputs.json's diff. A change that moves a bake's output commits it and its entry itself
+(committed.py write); --only, without --refresh, then holds that bake to reproduce it.
 
 Run it as python3 -I. It reads no game file itself.
 """

@@ -17,7 +17,7 @@ Assets and tables: client 16.635.7, data 16.635.3. **Code rules: client 16.402.2
 
 **Not established, so still tracked gaps:** buffs' `MarkEffect` (their `HitEffect` and `RemoveEffect` are now drawn: "A buff's moments" in [`effects.md`](effects.md), and `DestroyAtLimitEffect` now plays: `limit` in [`../parity/effects.md`](../parity/effects.md)); the inferno's `FlameEffect` and `DamageLevelTransitionEffect` columns; the deploy, `LoopingFilter` and `DashFilter` filters; `TargetEffectY` and pivot offsets for beams. Each is listed below with what is known.
 
-Nothing here was rendered on this branch or compared with the real game: the light run of [`../staging.md`](../staging.md) carries unit tests only, and staging renders.
+Nothing here was rendered on this branch or compared with the real game: the light run of the staging flow carried unit tests only, and staging rendered ([`../validation.md`](../validation.md#the-staging-branch-retired)).
 
 ## The filter object (Known, code 16.402.20)
 

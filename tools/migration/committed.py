@@ -15,8 +15,9 @@ form (a clone that skipped the LFS download) is held by the SHA-256 its pointer 
 content's, so `check` needs no download.
 
 `write` is for a change that moves a bake's output: run the bake's Gradle task (which regenerates
-its committed folder), then `committed.py write --only <bake>`, and commit both. The staging
-validation's rehearse.py then holds the bake to reproduce the new entry byte for byte.
+its committed folder), then `committed.py write --only <bake>`, and commit both. rehearse.py then
+holds the bake to reproduce the new entry byte for byte, in that change's validation and in the
+full one (docs/validation.md).
 
 The 3D bake (plugin/baked/3d) is committed but not in the baseline yet (`3d-migration` in
 docs/parity/README.md), so neither command holds it.
