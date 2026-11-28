@@ -37,7 +37,8 @@ test:
          battle shows. The gates and their traces: renderSlice archer-duel, renderBattle
          roster-battle, rosterSweep sweep, renderActor minion-giant, renderForms3d 3d-forms,
          renderRandom3d 3d-random, renderSequences3d 3d-sequences, renderWings3d 3d-wings,
-         renderShield3d 3d-shield, renderProps3d 3d-props, renderHeroes3d 3d-heroes. A change to a gate's Gradle task or to
+         renderShield3d 3d-shield, renderProps3d 3d-props, renderHeroes3d 3d-heroes,
+         renderDarkPrince3d 3d-darkprince. A change to a gate's Gradle task or to
          tools/validate/validate.sh touches that gate;
        - a cue log is touched when the diff changes traces/<trace>.cues.txt or
          traces/sweep.cues.sha256, or the trace, or the intent says the sound of that battle

@@ -26,6 +26,7 @@ from bake_3d import (
     environment,
     face_direction,
     ktx2_level0,
+    mount_points,
     normalized,
     prefab_parts,
     read_clip,
@@ -574,6 +575,17 @@ class Scenes(unittest.TestCase):
         with self.assertRaises(Refused):
             prefab_parts(self.prefab(rot=[0, 0, 90]))
 
+    def test_mount_points_name_their_bone_and_rider(self):
+        # The mounted hero Dark Prince's model node hangs the rhino on mountbone_s (component 5022).
+        self.assertEqual(mount_points(self.prefab()), [])
+        prefab = self.prefab()
+        prefab["data"]["children"][0]["components"].append(
+            {"objectType": 5022, "MountPoints": [{"BoneName": "mountbone_s", "Rider": "sc3d/rhino_battle | u"}]}
+        )
+        self.assertEqual(mount_points(prefab), [{"bone": "mountbone_s", "rider": "sc3d/rhino_battle"}])
+        # A mount point is not drawn, but the model node is read as before.
+        self.assertEqual(prefab_parts(prefab)["model"], "m")
+
     def test_reachable_states_are_baked_with_their_loop_and_markers(self):
         asm = {
             "DefaultState": "Idle",
@@ -662,17 +674,25 @@ class Scenes(unittest.TestCase):
         with self.assertRaises(Refused):
             asm_states(asm, REMAPPING)
 
-    def test_a_hide_mesh_event_with_no_end_frame_in_a_clip_with_another_start_frame_is_refused(self):
-        for event, start_frame in (
-            # The Dark Prince's Skill_NoShield: no Frame in a clip that starts at frame 10.
-            ({"Event": "HideMesh", "GeometryNames": ["Weapon2_LOD1"], "HideMesh": True}, 10),
-            # No held hide in a clip with a StartFrame is in the data; the plugin does not start there.
-            ({"Event": "HideMesh", "GeometryNames": ["Weapon2_LOD1"], "HideMesh": True, "Frame": 20}, 10),
-        ):
-            asm = self.hiding(event)
-            asm["States"][1]["StartFrame"] = start_frame
-            with self.assertRaises(Refused):
-                asm_states(asm, REMAPPING)
+    def test_a_hide_mesh_event_with_no_end_frame_before_its_clips_start_frame_hides_the_whole_state(self):
+        # The Dark Prince's Skill_NoShield: no Frame in a clip that starts at frame 10. An entry at
+        # frame 0, as the plugin enters every state, fires it on the player's first update whatever
+        # the seek's flag, as an event at the clip's first frame.
+        event = {"Event": "HideMesh", "GeometryNames": ["Weapon2_LOD1"], "HideMesh": True}
+        asm = self.hiding(event)
+        asm["States"][1]["StartFrame"] = 10
+        states = asm_states(asm, REMAPPING)
+        self.assertEqual(states["Attack"]["hides"], [{"part": "Weapon2_LOD1", "from": 0, "to": None}])
+        check_hides(states, {"mesh": {"parts": [{"name": "Weapon2_LOD1"}]}}, {"i": {"frames": 60}, "a": {"frames": 30}})
+        self.assertEqual(states["Attack"]["hides"], [{"part": "Weapon2_LOD1", "from": 0, "to": 30}])
+
+    def test_a_held_hide_in_a_clip_with_a_start_frame_is_refused(self):
+        # No held hide in a clip with a StartFrame is in the data; the plugin does not start there.
+        event = {"Event": "HideMesh", "GeometryNames": ["Weapon2_LOD1"], "HideMesh": True, "Frame": 20}
+        asm = self.hiding(event)
+        asm["States"][1]["StartFrame"] = 10
+        with self.assertRaises(Refused):
+            asm_states(asm, REMAPPING)
 
     def test_a_hide_mesh_event_that_does_not_hide_or_runs_backwards_is_refused(self):
         for event in (

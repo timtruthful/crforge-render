@@ -304,9 +304,13 @@ sceneGate("renderProps3d", "Renders traces/3d-props.json to PNG frames (needs a 
 // PNG frames, with the same gates.
 sceneGate("renderHeroes3d", "Renders traces/3d-heroes.json to PNG frames (needs a GL context).", "traces/3d-heroes.json", "traces/3d-heroes.scenes.sha256", "render-heroes-3d")
 
+// Renders the battle of the hero Dark Prince, which gets off its rhino, on foot without its shield,
+// to PNG frames, with the same gates.
+sceneGate("renderDarkPrince3d", "Renders traces/3d-darkprince.json to PNG frames (needs a GL context).", "traces/3d-darkprince.json", "traces/3d-darkprince.scenes.sha256", "render-darkprince-3d")
+
 // Writes traces/minion-giant.json, traces/3d-forms.json, traces/3d-random.json,
-// traces/3d-sequences.json, traces/3d-wings.json, traces/3d-shield.json, traces/3d-props.json and
-// traces/3d-heroes.json anew: the 3D actors' fixed replays.
+// traces/3d-sequences.json, traces/3d-wings.json, traces/3d-shield.json, traces/3d-props.json,
+// traces/3d-heroes.json and traces/3d-darkprince.json anew: the 3D actors' fixed replays.
 tasks.register<JavaExec>("writeActorTrace") {
     group = "application"
     description = "Plays the scripted 3D actor battles on the battle core and writes them as replays."

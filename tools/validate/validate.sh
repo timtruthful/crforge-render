@@ -6,6 +6,7 @@
 # ITEM is one of:
 #   renderSlice renderBattle rosterSweep renderActor renderForms3d renderRandom3d
 #   renderSequences3d renderWings3d renderShield3d renderProps3d renderHeroes3d
+#   renderDarkPrince3d
 #                       a scene gate: the battle gate on every tick, and the scenes held to the
 #                       committed traces/<trace>.scenes.sha256, in a fresh JVM
 #   rosterSweep:<battle>[,...]
@@ -53,9 +54,10 @@ SCENE_GATES=(
   renderShield3d:traces/3d-shield.json
   renderProps3d:traces/3d-props.json
   renderHeroes3d:traces/3d-heroes.json
+  renderDarkPrince3d:traces/3d-darkprince.json
 )
 
-usage() { sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,39p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 update=0
 out="${CRFORGE_VALIDATE_OUT:-}"

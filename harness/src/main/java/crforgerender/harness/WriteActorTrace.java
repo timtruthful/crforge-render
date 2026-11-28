@@ -55,6 +55,10 @@ import org.crforge.desktop.battle.BattleSession;
  *       Wizard's ability once it fights; side 1 plays its hero Mega Minion, a flyer, and a Knight
  *       in the left lane. The Mega Minion's ability is not tapped: the battle core refuses it with
  *       no champion found for its hand-over (docs/findings/3d-more-actors.md).
+ *   <li>{@code 3d-darkprince.json} (docs/findings/3d-more-actors.md): side 0 plays its hero Dark
+ *       Prince in the left lane, mounted, and taps its ability as it rides: the hero gets off, on
+ *       foot without its shield, and its rhino is spawned where it stood. Side 1 plays a Musketeer
+ *       and a Knight to meet them.
  * </ul>
  *
  * <p>A side's plays are given in order, each as soon as its tick has come, its card is in the hand
@@ -318,7 +322,33 @@ public final class WriteActorTrace {
               Play.ability(0, "ElectroWizard", 400)),
           1000);
 
-  static final List<Script> SCRIPTS = List.of(MINION_GIANT, FORMS, RANDOM, SEQUENCES, WINGS, SHIELD, PROPS, HEROES);
+  /** Side 0: the Dark Prince in a hero slot. */
+  private static final List<String> DARK_PRINCE_DECK_0 =
+      List.of("DarkPrince", "Archer", "Skeletons", "IceSpirits", "Bats", "Knight", "Arrows", "Fireball");
+
+  private static final int[] DARK_PRINCE_SLOTS_0 = {MatchSide.HERO_SLOT, 0, 0, 0, 0, 0, 0, 0};
+
+  private static final List<String> DARK_PRINCE_DECK_1 =
+      List.of("Knight", "Archer", "Skeletons", "IceSpirits", "Musketeer", "Arrows", "Zap", "Fireball");
+
+  static final Script DARK_PRINCE =
+      new Script(
+          "3d-darkprince.json",
+          DARK_PRINCE_DECK_0,
+          DARK_PRINCE_SLOTS_0,
+          DARK_PRINCE_DECK_1,
+          new int[DARK_PRINCE_DECK_1.size()],
+          List.of(
+              new Play(0, "DarkPrince", 0, LEFT_LANE_X, 9000),
+              new Play(1, "Musketeer", 200, LEFT_LANE_X, 23500),
+              // As it rides: its ability, which gets the hero off on foot, without its shield, and
+              // spawns its rhino where it stood (docs/findings/3d-more-actors.md).
+              Play.ability(0, "DarkPrince", 300),
+              new Play(1, "Knight", 400, LEFT_LANE_X, 22000)),
+          1000);
+
+  static final List<Script> SCRIPTS =
+      List.of(MINION_GIANT, FORMS, RANDOM, SEQUENCES, WINGS, SHIELD, PROPS, HEROES, DARK_PRINCE);
 
   private static final String ARENA = "Arena1";
 

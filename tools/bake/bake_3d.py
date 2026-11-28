@@ -64,8 +64,10 @@ from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, attack_order, nu
 # overrides lay a normal map over the embedded material, three of them with suffix-named sides, then
 # the evolved Angry Barbarians and the hero Barbarian Barrel, whose states are Selectors on PropState,
 # the value the battle sets, then the hero Electro Wizard, whose ability attacks have no release
-# marker, so the client never switches to them
-# (docs/findings/3d-more-actors.md).
+# marker, so the client never switches to them, then the hero Dark Prince on foot and its mount,
+# which its ability makes, the prince's states hiding its shield from before their clips' start
+# (docs/findings/3d-more-actors.md). The mounted hero Dark Prince (`DarkPrinceHero`) bakes too but is
+# left out: its rhino is a rider on a mount point (mount_points), which the plugin does not draw.
 # Every other 3D form is refused by a gate here or is left out for a reason that page lists.
 ACTORS = (
     "MinionGiant",
@@ -95,6 +97,8 @@ ACTORS = (
     "BarbLogBarbarianHero",
     "BarbLogBarbarianHeroNaked",
     "ElectroWizardHero",
+    "DarkPrinceHero_Walking",
+    "DarkPrinceHero_Mount",
 )
 
 GLOBALS = "assets/csv_client/client_globals.csv"
@@ -122,6 +126,9 @@ MODEL_COMPONENT = 5001
 ASM_COMPONENT = 5003
 LIGHT_COMPONENT = 5007
 CAMERA_COMPONENT = 5011
+# A model node's mount points: each names a bone and a prefab (its `Rider`) the client hangs there
+# (the hero Dark Prince's rhino, the hero Berserker's bear mask). Not drawn (mount_points).
+MOUNT_COMPONENT = 5022
 
 # KTX2 (Khronos KTX 2.0 specification, section 3): identifier, then nine uint32 fields, then the
 # index, then one (offset, length, uncompressed length) triple of uint64 per level.
@@ -516,6 +523,24 @@ def prefab_parts(prefab):
     return part
 
 
+def mount_points(prefab):
+    """Each mount point of a prefab's nodes: the bone it names and the prefab hung there, in tree
+    order. The plugin does not draw a rider: the bake lists each as not drawn, and an actor whose
+    rider is its body is left out of ACTORS (docs/findings/3d-more-actors.md, "Mount points")."""
+    found = []
+
+    def walk(node):
+        for component in node.get("components", []):
+            if component.get("objectType") == MOUNT_COMPONENT:
+                for point in component.get("MountPoints", []):
+                    found.append({"bone": point.get("BoneName", ""), "rider": asset_name(point.get("Rider", ""))})
+        for child in node.get("children", []):
+            walk(child)
+
+    walk(prefab["data"])
+    return found
+
+
 def asm_states(asm, remapping):
     """The ASM's states the battle can reach through the remapping, by name.
 
@@ -644,9 +669,11 @@ def hide_events(state, event, start_frame=0):
     hero Balloon's skeleton's `Deploy`. One without an end frame that hides later in the clip (the
     hero Elite Archer's attacks) is `held`: hidden from `Frame` to the clip's end and, once the
     frame has reached `Frame`, through the state's next entries until the actor shows another state,
-    which the plugin carries from entry to entry. One with no end frame in a clip with a
-    `StartFrame` other than its `Frame` is refused (its `Frame` before it on the Dark Prince's
-    `Skill_NoShield` and mounted `Dash` states), as is an event whose `HideMesh` is not true (it
+    which the plugin carries from entry to entry. One with no end frame before its clip's `StartFrame`
+    (the Dark Prince's `Skill_NoShield` and mounted `Dash` states) also hides for the whole state:
+    the client fires it on the first update of an entry at frame 0, as the plugin enters every state,
+    and on an entry further in only where the seek's flag is set. A held hide in a clip with a
+    `StartFrame` (none in the data) is refused, as is an event whose `HideMesh` is not true (it
     shows its parts) or that names no geometry."""
     names = event.get("GeometryNames") or []
     if event.get("HideMesh") is not True:
@@ -661,7 +688,10 @@ def hide_events(state, event, start_frame=0):
         if end != int(end) or not start < end:
             raise Refused("ASM state %s hides %s over frames %s to %s" % (state, names, start, end))
         end = int(end)
-    elif start == start_frame:
+    elif start <= start_frame:
+        # At the clip's first frame, or before it (the Dark Prince's Skill_NoShield and mounted Dash
+        # states): an entry at frame 0, as the plugin enters every state, fires it on the ASM
+        # player's first update whatever the seek's flag (findings, "How a state is entered").
         end = None
     elif start > start_frame == 0:
         # Written only on such a hide, so the other actors' bytes stay. In a clip with a StartFrame
@@ -1320,7 +1350,8 @@ def bake_actor(context, name, gaps):
     if not row.get("PrefabAsset"):
         raise Refused("%s has no PrefabAsset" % name)
     prefab_path = row["PrefabAsset"]
-    part = prefab_parts(scene(prefab_path))
+    prefab = scene(prefab_path)
+    part = prefab_parts(prefab)
     overrides = []
     for override in part.get("overrides", []):
         resolved = resolve_rmat(file_of(override["material"]), read)
@@ -1402,6 +1433,8 @@ def bake_actor(context, name, gaps):
     for state in sorted(states):
         for event in states[state]["unbakedEvents"]:
             gaps.append({"actor": name, "state": state, "event": event, "why": "not drawn or played from the ASM"})
+    for point in mount_points(prefab):
+        gaps.append({"actor": name, "mountPoint": point["bone"], "rider": point["rider"], "why": "not drawn: the plugin hangs no rider on a mount point"})
     check_rates(states, clips)
     check_hides(states, model, clips)
     forward, pairs, face_source = face_direction(model)
