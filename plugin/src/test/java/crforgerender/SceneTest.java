@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
 import java.util.StringJoiner;
+import java.util.TreeMap;
 import java.util.function.ToIntFunction;
 import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.AttackFrame;
@@ -479,6 +480,37 @@ class SceneTest {
     // The carrier is the one the last tick told: once it leaves, its rider is let go.
     units.tick(tick(4, rider), 0);
     assertThat(units.buffFactor(rider)).isEqualTo(1f);
+  }
+
+  @Test
+  @DisplayName("a carried character sorts at its carrier's place, up the chain, not past a lost carrier")
+  void carriedSortsWithCarrier() {
+    Scene.Units units = units();
+    EntityFrame carrier = unit(1, 0, 100, 1000, EntityState.STANDING);
+    EntityFrame rider = carriedBy(unit(2, 0, 200, 5000, EntityState.STANDING), 1);
+    EntityFrame other = unit(3, 0, 300, 3000, EntityState.STANDING);
+    TickFrame frame = tick(3, rider, other, carrier);
+    units.tick(frame, 0);
+    List<Float> xs =
+        Scene.of(null, frame, 1f, units, 0).items().stream()
+            .filter(item -> item.sprite() != null)
+            .map(item -> item.sprite().x())
+            .distinct()
+            .toList();
+    // Further first: the other unit, then the carrier and its rider at the carrier's place.
+    assertThat(xs).containsExactly(300f, 100f, 200f);
+    Map<Integer, EntityFrame> told = new TreeMap<>();
+    EntityFrame onRider = carriedBy(unit(4, 0, 0, 0, EntityState.STANDING), 2);
+    EntityFrame lost = carriedBy(unit(5, 0, 0, 0, EntityState.STANDING), 77);
+    EntityFrame dart = projectile("Dart", 0, 0, 0, 0, 0, 0);
+    EntityFrame onDart = carriedBy(unit(8, 0, 0, 0, EntityState.STANDING), dart.id());
+    for (EntityFrame entity : List.of(carrier, rider, onRider, lost, dart, onDart)) {
+      told.put(entity.id(), entity);
+    }
+    assertThat(Scene.sortHolder(rider, told)).isSameAs(carrier);
+    assertThat(Scene.sortHolder(onRider, told)).isSameAs(carrier);
+    assertThat(Scene.sortHolder(lost, told)).isSameAs(lost);
+    assertThat(Scene.sortHolder(onDart, told)).isSameAs(onDart);
   }
 
   private static EntityFrame carriedBy(EntityFrame entity, int carrierId) {

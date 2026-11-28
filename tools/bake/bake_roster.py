@@ -87,9 +87,16 @@ NO_INDEX = 0xFFFF
 # block's side by pixel type. Any other type is refused.
 ASTC_BLOCK = {186: 4, 190: 6, 194: 8, 204: 4, 208: 6, 212: 8}
 PRECISION = {2: 20.0, 3: 1024.0}  # SC2 Precision: Twip, Optimized; others are 1
-# Blend values the plugin draws: 0, 1 and 2 are normal, 3 multiply, 4 screen and 8 add. Others are
-# unexplained (docs/findings/sc-decode-prototype.md), and a clip holding one is left out.
-BLEND_KNOWN = (0, 1, 2, 3, 4, 8)
+# Blend values the plugin draws, by client 16.402.20's child setup (docs/findings/effects-colour.md,
+# "How the client blends 2D art"): the low six bits pick a stage mode from a 16-entry table, bit 0x40
+# hides the child, and bit 0x80 is not read. A value whose low six bits are past the table, where the
+# client reads past it, is left out with its clip.
+BLEND_TABLE_SIZE = 16
+
+
+def blend_known(value):
+    """Whether the plugin draws a child blend value as the client does."""
+    return (value & 0x3F) < BLEND_TABLE_SIZE
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 FLOAT_DECIMALS = 4
 IDENTITY_MATRIX = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
@@ -694,7 +701,7 @@ class ScFile:
         if clip["grid"]:
             return "a scaling grid in clip %d" % clip_id, clips, shapes
         for blend in clip["blend"]:
-            if blend not in BLEND_KNOWN:
+            if not blend_known(blend):
                 return "blend %d in clip %d" % (blend, clip_id), clips, shapes
         used, at = set(), clip["offset"]
         for count, _ in clip["frames"]:

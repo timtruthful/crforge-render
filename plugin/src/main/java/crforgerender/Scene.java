@@ -1370,15 +1370,25 @@ final class Scene {
       }
     }
     List<EntityFrame> ordered = new ArrayList<>(latest.entities());
+    Map<Integer, EntityFrame> told = new TreeMap<>();
+    for (EntityFrame entity : ordered) {
+      told.put(entity.id(), entity);
+    }
+    Map<Integer, EntityFrame> sortsAt = new TreeMap<>();
+    for (EntityFrame entity : ordered) {
+      sortsAt.put(entity.id(), sortHolder(entity, told));
+    }
     // Further from the viewer first, and what flies over what walks. A stand-in for the client's
-    // order: docs/parity/README.md, z-order.
+    // order: docs/parity/README.md, z-order. A carried character sorts at its carrier's place.
     ordered.sort(
         (p, q) -> {
-          if (p.air() != q.air()) {
-            return p.air() ? 1 : -1;
+          EntityFrame pk = sortsAt.get(p.id());
+          EntityFrame qk = sortsAt.get(q.id());
+          if (pk.air() != qk.air()) {
+            return pk.air() ? 1 : -1;
           }
           int byDepth =
-              bottomSide == 0 ? Integer.compare(q.y(), p.y()) : Integer.compare(p.y(), q.y());
+              bottomSide == 0 ? Integer.compare(qk.y(), pk.y()) : Integer.compare(pk.y(), qk.y());
           return byDepth != 0 ? byDepth : Integer.compare(p.id(), q.id());
         });
     Paint paint = new Paint();
@@ -1391,8 +1401,9 @@ final class Scene {
     int nextDeco = 0;
     for (EntityFrame entity : ordered) {
       // The decos go among what walks, by the same depth: what flies is over them.
+      EntityFrame key = sortsAt.get(entity.id());
       while (nextDeco < decos.size()
-          && (entity.air() || isFurther(decos.get(nextDeco).y(), entity.y(), bottomSide))) {
+          && (key.air() || isFurther(decos.get(nextDeco).y(), key.y(), bottomSide))) {
         paint.add(OBJECT, decos.get(nextDeco++));
       }
       if (stage != null && stage.ruined(entity)) {
@@ -1484,6 +1495,33 @@ final class Scene {
   static boolean isCharacter(EntityFrame entity) {
     EntityKind kind = entity.kind();
     return kind == EntityKind.TROOP || kind == EntityKind.BUILDING || kind == EntityKind.TOWER;
+  }
+
+  /**
+   * The entity whose place a character is sorted at: the end of its chain of carriers. 16.402.20 places
+   * each of a character's parts with a sort key, the screen height of its ground point, by which a
+   * sub-layer orders its children ({@code FUN_00951b84}, {@code FUN_00956a88}); for a character whose
+   * logic holds a holder ({@code +0x180}) with the character graphics, the key is the holder's own
+   * (docs/findings/unit-art-scale.md, "A carried character sorts with its holder"). A carrier that is a
+   * projectile or an area effect, or that the tick did not tell, ends the chain, as in {@code
+   * Units.buffFactor}.
+   */
+  static EntityFrame sortHolder(EntityFrame entity, Map<Integer, EntityFrame> told) {
+    EntityFrame key = entity;
+    if (key.kind() == EntityKind.PROJECTILE || key.kind() == EntityKind.AREA_EFFECT) {
+      return key;
+    }
+    Set<Integer> seen = new TreeSet<>();
+    while (seen.add(key.id()) && key.carrierId() != EntityFrame.NO_CARRIER) {
+      EntityFrame holder = told.get(key.carrierId());
+      if (holder == null
+          || holder.kind() == EntityKind.PROJECTILE
+          || holder.kind() == EntityKind.AREA_EFFECT) {
+        break;
+      }
+      key = holder;
+    }
+    return key;
   }
 
   /** Whether a point on the arena's length is as far from the viewer as another, or further. */

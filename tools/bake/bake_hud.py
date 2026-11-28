@@ -43,7 +43,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bake_roster import (  # noqa: E402
-    BLEND_KNOWN,
+    blend_known,
     IDENTITY_COLOR,
     IDENTITY_MATRIX,
     NO_INDEX,
@@ -225,7 +225,7 @@ class HudFile:
         if clip["grid"]:
             return "a scaling grid in clip %d" % clip_id
         for blend in clip["blend"]:
-            if blend not in BLEND_KNOWN:
+            if not blend_known(blend):
                 return "blend %d in clip %d" % (blend, clip_id)
         for slot in self._used_slots(clip):
             if self.child_name(clip, slot) in self.skip:

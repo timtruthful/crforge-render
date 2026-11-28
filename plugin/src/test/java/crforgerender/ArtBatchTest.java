@@ -23,6 +23,27 @@ class ArtBatchTest {
   }
 
   @Test
+  void a_values_low_six_bits_pick_the_mode_and_bit_0x40_hides_the_child() {
+    assertThat(ArtBatch.stageMode(64 | 8)).as("additive, hidden").isEqualTo(1);
+    assertThat(ArtBatch.stageMode(128 | 3)).as("bit 0x80 is not read").isEqualTo(2);
+    assertThat(ArtBatch.hidden(64)).isTrue();
+    assertThat(ArtBatch.hidden(64 | 12)).isTrue();
+    assertThat(ArtBatch.hidden(8)).isFalse();
+    assertThat(ArtBatch.hidden(0)).isFalse();
+    assertThat(ArtBatch.hidden(ArtBatch.PREMULTIPLIED)).isFalse();
+  }
+
+  @Test
+  void a_child_is_drawn_in_its_own_mode_ored_with_its_parents() {
+    assertThat(ArtBatch.inherit(0, 8)).as("additive under normal").isEqualTo(1);
+    assertThat(ArtBatch.inherit(1, 0)).as("normal under additive").isEqualTo(1);
+    assertThat(ArtBatch.inherit(3, 8)).as("additive under screen draws screen").isEqualTo(3);
+    assertThat(ArtBatch.inherit(1, 3)).as("multiply under additive draws screen").isEqualTo(3);
+    assertThat(ArtBatch.inherit(4, 8)).as("additive under opaque").isEqualTo(5);
+    assertThat(ArtBatch.inherit(4, 3)).as("multiply under opaque").isEqualTo(6);
+  }
+
+  @Test
   void each_stage_mode_lays_premultiplied_colour_by_the_pipeline_builders_factors() {
     assertThat(ArtBatch.blendFactors(0))
         .containsExactly(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -33,5 +54,9 @@ class ArtBatchTest {
     assertThat(ArtBatch.blendFactors(3))
         .containsExactly(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_COLOR, GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_COLOR);
     assertThat(ArtBatch.blendFactors(4)).as("blending off").isNull();
+    assertThat(ArtBatch.blendFactors(5))
+        .containsExactly(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    assertThat(ArtBatch.blendFactors(6)).as("the builder's default").isEqualTo(ArtBatch.blendFactors(0));
+    assertThat(ArtBatch.blendFactors(7)).as("the builder's default").isEqualTo(ArtBatch.blendFactors(0));
   }
 }

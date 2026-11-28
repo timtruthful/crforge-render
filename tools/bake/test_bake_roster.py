@@ -581,5 +581,15 @@ class UnitTurret(unittest.TestCase):
         self.assertNotIn("projectile", entry)
 
 
+class Blends(unittest.TestCase):
+    def test_a_value_is_drawn_when_its_low_six_bits_are_in_the_clients_table(self):
+        for value in (0, 1, 3, 4, 8, 12, 15, 64, 64 | 8, 128 | 3):
+            self.assertTrue(bake_roster.blend_known(value), value)
+
+    def test_a_value_past_the_table_is_left_out(self):
+        for value in (16, 63, 64 | 16, 255):
+            self.assertFalse(bake_roster.blend_known(value), value)
+
+
 if __name__ == "__main__":
     unittest.main()

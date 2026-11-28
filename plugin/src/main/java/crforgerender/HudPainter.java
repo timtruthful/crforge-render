@@ -473,7 +473,7 @@ final class HudPainter {
       int frame,
       float[] parent,
       int[] parentColor,
-      int parentBlend,
+      int parentMode,
       int time,
       String clipName,
       Values values,
@@ -487,7 +487,7 @@ final class HudPainter {
       int slot = placed[i];
       int object = clip.children()[slot];
       String name = art.childName(id, slot);
-      if (values.hidden(name)) {
+      if (values.hidden(name) || ArtBatch.hidden(clip.blend(slot))) {
         continue;
       }
       float[] local = new float[6];
@@ -495,7 +495,7 @@ final class HudPainter {
       values.place(art, id, clipName, name, local);
       float[] m = SceneRenderer.compose(parent, local, 0);
       int[] color = SceneRenderer.compose(parentColor, art.colors, placed[i + 2] * 7);
-      int blend = clip.blend(slot) != 0 ? clip.blend(slot) : parentBlend;
+      int blend = ArtBatch.inherit(parentMode, clip.blend(slot));
       List<ScArt.Strip> strips = art.shapes.get(object);
       ScArt.TextField field = art.texts.get(object);
       if (strips != null) {

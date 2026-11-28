@@ -103,13 +103,13 @@ final class ArtBatch implements AutoCloseable {
   private int blend = -1;
 
   /**
-   * Not a clip's blend value: an image whose colour is already premultiplied by its alpha, laid as a
+   * Not a stage mode: an image whose colour is already premultiplied by its alpha, laid as a
    * clip's normal blend is (a 3D actor's offscreen image, {@link ActorPainter}).
    */
   static final int PREMULTIPLIED = -2;
 
   /**
-   * Not a clip's blend value: an image whose colour is not premultiplied, which the shader premultiplies
+   * Not a stage mode: an image whose colour is not premultiplied, which the shader premultiplies
    * before laying it as a clip's normal blend is (the HUD bake's glyph atlases, white on clear).
    */
   static final int STRAIGHT = -3;
@@ -117,9 +117,20 @@ final class ArtBatch implements AutoCloseable {
   /**
    * The stage blend mode each {@code .sc} blend value's low six bits take, 16.402.20's table at {@code
    * 0x4404e8} read by the movie clip's child setup ({@code FUN_0133ee08} into {@code FUN_0133cbf0}): 0
-   * normal, 1 additive, 2 multiply, 3 screen, 4 opaque. It has 16 entries.
+   * normal, 1 additive, 2 multiply, 3 screen, 4 opaque. It has 16 entries. A mode is the three bits
+   * {@code 0x380} of a display object's flags shifted down by 7, which the sprite's render ORs with its
+   * parent's as it draws each child ({@code FUN_01352f60}), so a mode a child takes is its own OR the
+   * modes of the clips holding it ({@link #inherit}).
    */
   private static final int[] STAGE_MODES = {0, 0, 0, 2, 3, 0, 0, 0, 1, 0, 0, 0, 4, 0, 0, 4};
+
+  /**
+   * The bit of a {@code .sc} blend value that hides its child: the child setup ({@code FUN_0133ee08})
+   * sets the child's visible byte ({@code +0x8}, 1 from the display object's constructor {@code
+   * FUN_0133c4d4}) to whether this bit is clear, and the sprite's render ({@code FUN_01352f60}) skips a
+   * child whose byte is 0.
+   */
+  static final int HIDDEN = 0x40;
 
   ArtBatch() {
     if (!artShader.isCompiled()) {
@@ -152,19 +163,24 @@ final class ArtBatch implements AutoCloseable {
     texture = null;
   }
 
-  /** Draws one strip of points: world x and y, packed multiply and add, u and v. */
-  void strip(Texture atlas, int blendValue, float[] points, int count) {
+  /**
+   * Draws one strip of points: world x and y, packed multiply and add, u and v.
+   *
+   * @param mode the stage mode it is drawn in ({@link #inherit}), or {@link #PREMULTIPLIED} or {@link
+   *     #STRAIGHT}
+   */
+  void strip(Texture atlas, int mode, float[] points, int count) {
     if (count < 3) {
       return;
     }
     if (atlas != texture
-        || blendValue != blend
+        || mode != blend
         || vertexCount + count > MAX_VERTICES
         || indexCount + (count - 2) * 3 > indices.length) {
       flush();
       texture = atlas;
-      blend = blendValue;
-      applyBlend(blendValue);
+      blend = mode;
+      applyBlend(mode);
     }
     System.arraycopy(points, 0, vertices, vertexCount * FLOATS_A_VERTEX, count * FLOATS_A_VERTEX);
     for (int i = 0; i < count - 2; i++) {
@@ -175,16 +191,43 @@ final class ArtBatch implements AutoCloseable {
     vertexCount += count;
   }
 
-  /** The stage blend mode of a clip's blend value, or of one of this batch's own values (normal). */
+  /**
+   * The stage blend mode of a clip's blend value, by its low six bits; normal for one of this batch's own
+   * values, and for low bits past the table, which the bake refuses (the client reads past it).
+   */
   static int stageMode(int value) {
-    return value >= 0 && value < STAGE_MODES.length ? STAGE_MODES[value] : 0;
+    if (value < 0) {
+      return 0;
+    }
+    int low = value & 0x3f;
+    return low < STAGE_MODES.length ? STAGE_MODES[low] : 0;
+  }
+
+  /** Whether a clip's blend value hides its child ({@link #HIDDEN}). */
+  static boolean hidden(int value) {
+    return value >= 0 && (value & HIDDEN) != 0;
   }
 
   /**
-   * The GL blend of a stage mode, as 16.402.20's stage pipeline builder ({@code FUN_0135ba4c}) sets it,
-   * colour then alpha: normal {@code ONE, ONE_MINUS_SRC_ALPHA}; additive {@code ONE, ONE} and alpha
-   * {@code ZERO, ONE}; multiply {@code DST_COLOR, ONE_MINUS_SRC_ALPHA}; screen {@code ONE,
-   * ONE_MINUS_SRC_COLOR}; opaque with blending off. Each adds.
+   * The stage mode a child is drawn in: its own value's mode ORed with the mode its parent is drawn in,
+   * as the sprite's render ORs the child's flags {@code & 0xbff} with the parent's ({@code FUN_01352f60}).
+   * So a normal child takes its parent's mode, and two other modes combine bit by bit: an additive child
+   * of a screen clip is drawn screen, an additive child of an opaque clip takes mode 5.
+   */
+  static int inherit(int parentMode, int value) {
+    return parentMode | stageMode(value);
+  }
+
+  /**
+   * The GL blend of a stage mode, as 16.402.20's stage pipeline builder ({@code FUN_0135ba4c}) sets it from
+   * the mode's bits ({@code & 0x380}), colour then alpha: normal {@code ONE, ONE_MINUS_SRC_ALPHA};
+   * additive {@code ONE, ONE} and alpha {@code ZERO, ONE}; multiply {@code DST_COLOR,
+   * ONE_MINUS_SRC_ALPHA}; screen {@code ONE, ONE_MINUS_SRC_COLOR}; opaque with blending off; mode 5,
+   * which only an OR of an additive and an opaque mode reaches, {@code SRC_ALPHA, ONE_MINUS_SRC_ALPHA};
+   * modes 6 and 7 the builder's default, normal. Each adds. The GL layer takes the builder's pair as
+   * colour then alpha: the GL pipeline's constructor ({@code FUN_01586240}) copies the descriptor whole,
+   * 0x120 bytes on, so its fields {@code +0x174} to {@code +0x180} are the builder's source colour,
+   * source alpha, destination colour and destination alpha.
    *
    * @return source and destination colour, then alpha, factors; null for blending off
    */
@@ -198,6 +241,9 @@ final class ArtBatch implements AutoCloseable {
         GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_COLOR, GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_COLOR
       };
       case 4 -> null;
+      case 5 -> new int[] {
+        GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA
+      };
       default -> new int[] {
         GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA
       };
@@ -205,17 +251,17 @@ final class ArtBatch implements AutoCloseable {
   }
 
   /**
-   * Sets the blend for a clip's blend value by the client's stage (docs/findings/effects-colour.md, "How
-   * the client blends 2D art"). The bake leaves out any clip holding a value it has not checked.
+   * Sets the blend for a stage mode by the client's stage (docs/findings/effects-colour.md, "How the
+   * client blends 2D art"), or for one of this batch's own values, laid as normal.
    */
-  private void applyBlend(int value) {
+  private void applyBlend(int mode) {
     if (shader == maskShader) {
       Gdx.gl.glEnable(GL20.GL_BLEND);
       Gdx.gl.glBlendFunc(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
       return;
     }
-    shader.setUniformf("u_straight", value == STRAIGHT ? 1f : 0f);
-    int[] factors = blendFactors(stageMode(value));
+    shader.setUniformf("u_straight", mode == STRAIGHT ? 1f : 0f);
+    int[] factors = blendFactors(Math.max(mode, 0));
     if (factors == null) {
       Gdx.gl.glDisable(GL20.GL_BLEND);
       return;

@@ -500,7 +500,7 @@ final class SceneRenderer implements AutoCloseable {
       int timeMs,
       float[] parent,
       int[] parentColor,
-      int parentBlend,
+      int parentMode,
       boolean syncChildren,
       int depth) {
     ScArt.Clip clip = art.clips.get(id);
@@ -510,10 +510,13 @@ final class SceneRenderer implements AutoCloseable {
     int[] placed = clip.frames()[frame];
     for (int i = 0; i < placed.length; i += 3) {
       int slot = placed[i];
+      if (ArtBatch.hidden(clip.blend(slot))) {
+        continue;
+      }
       int object = clip.children()[slot];
       float[] m = compose(parent, art.matrices, placed[i + 1] * 6);
       int[] color = compose(parentColor, art.colors, placed[i + 2] * 7);
-      int blend = clip.blend(slot) != 0 ? clip.blend(slot) : parentBlend;
+      int blend = ArtBatch.inherit(parentMode, clip.blend(slot));
       if (pose != null && pose.rulerSc() != null && depth == 0 && slot == clip.named("king_dummy")) {
         // The ruler stands in the child's place, at the frame the tower shows.
         ScArt ruler = library.art(pose.rulerSc());
