@@ -329,8 +329,19 @@ tasks.register<JavaExec>("renderStills") {
     systemProperty("crforgerender.ticks", (findProperty("crforge.ticks") as String?) ?: "0")
 }
 
-// Plays every sweep battle with the gates on, and reports what the scenes showed.
+// Plays every sweep battle with the gates on, and reports what the scenes showed. Each battle's scenes
+// are a line of traces/sweep.scenes.sha256; -Pcrforge.battles=sweep-03,sweep-11 plays and holds only
+// those battles (the update twin refuses it: an update writes every line).
 sceneGate("rosterSweep", "Checks traces/sweep/ and reports which rows showed art (needs a GL context).", "traces/sweep", "traces/sweep.scenes.sha256", "render-sweep")
+// A sweep battle draws more atlases than the plugin holds by default (sweep-01: 40 atlases, 944 MB
+// as RGBA, against 720 MB), so with the default it decodes the same ones again and again. The sweep
+// holds 2 GB of them; what is held changes no pixel (docs/validation.md).
+tasks.matching { it.name == "rosterSweep" || it.name == "rosterSweepUpdate" }.configureEach {
+    (this as JavaExec).systemProperty("crforgerender.atlasMegabytes", "2048")
+}
+tasks.named<JavaExec>("rosterSweep") {
+    (findProperty("crforge.battles") as String?)?.let { systemProperty("crforgerender.battles", it) }
+}
 
 // Draws every row alone, and says which drew nothing.
 tasks.register<JavaExec>("rosterSheet") {

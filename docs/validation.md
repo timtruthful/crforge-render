@@ -32,6 +32,7 @@ tools/validate/validate.sh [--update] [--out DIR] [--frames SPEC] ITEM...
 | Item | What it runs |
 |---|---|
 | `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`, `renderHeroes3d` | That scene gate: the battle gate on every tick, the scenes held to `traces/<trace>.scenes.sha256`, its stills written to `DIR/<task>/frames/` (`--frames`, below) |
+| `rosterSweep:<battle>[,...]` | The sweep gate on only those battles of `traces/sweep/` (`rosterSweep:sweep-03,sweep-11`, `-Pcrforge.battles`), each held to its own line of `traces/sweep.scenes.sha256`. Not with `--update`, which writes every line and so plays every battle |
 | `cues:<name>[,...]` | `:harness:audioReplay -Pcrforge.only=<names>`: those traces' cue logs (`traces/<name>.cues.txt`), or a sweep folder's hash (`sweep` for `traces/sweep.cues.sha256`); no other trace is played |
 | `sim` | `:harness:simTraces` twice, in fresh JVMs; the two files must be equal |
 | `bake:<bake>[,...]` | `rehearse.py --only`: those bakes must reproduce their committed baseline entry. Needs the raw package (below) |
@@ -59,6 +60,12 @@ rewritten hash or cue log. The pull request's test step then holds that value in
 author's run and the test step's are the two runs that hold the output the same twice, so neither
 side repeats the other's work. Do not run `full`, or regenerate `docs/renders/`, before or after
 the pull request.
+
+The sweep's hash, `traces/sweep.scenes.sha256`, is one line per battle (`<sha256>  sweep-NN.json`),
+and its `--update` plays every battle. A battle whose line the update left as it was has given the
+same scenes twice already, the committed run's and the author's, so the test step confirms only the
+battles whose lines the diff changes (`rosterSweep:<those battles>`), unless the diff also changes
+`traces/sweep/` or the gate's code, when it runs the whole sweep (`.no-mistakes.yaml`).
 
 A pull request updates the committed hash or cue log **only of the gates it touches**. Updating a
 touched gate also brings in any older change that had left it outdated; say so in the pull request,
@@ -143,14 +150,52 @@ and moves with the load ([#176](https://github.com/timtruthful/crforge-render/is
 What is left of a gate's time is painting in software GL (about 73 s of `renderSlice`), which every
 refresh still needs for the pixel hash.
 
-`rosterSweep` is unchanged: it writes no PNG, and plays 25 battles of about 90,000 ticks in all,
-making every tick's scene and painting, reading back and hashing one tick in eight. Its run took
-1127 s on 2026-11-28 (load 10 to 13). Hashing its pixels on another thread, as the other gates now
-do, gave 1036 s, within what the load moves, and another pixel hash with the same scenes: the plugin
-reads the wall clock for some of what it paints (the deploy-area overlay's fade and the hand card's
-raise, `System.nanoTime`), so whether the sweep's pixel hash is the same from run to run on `main`
-is not established, and the sweep was left as it was. Where its time goes, and that question, are
-[#185](https://github.com/timtruthful/crforge-render/issues/185).
+### What the roster sweep's time goes to
+
+`rosterSweep` writes no PNG. It plays 25 battles, 91,324 ticks in all, makes every tick's scene and
+paints, reads back and hashes one tick in eight (11,429 paints), at one refresh a tick
+([#185](https://github.com/timtruthful/crforge-render/issues/185), measured 2026-11-28 and -29 on the
+same 8 shared cores, load average 4 to 15, so each figure is one run and moves with the load):
+
+- **Where the time went** on `main` (`5d85783`), timed inside the run with a `glFinish` after each
+  paint, 888 s in all: painting 546 s, the pixel SHA-256 150 s, each battle's setup (the tables, the
+  plugin's bakes) 43 s, the scenes of the unpainted ticks 37 s, the framebuffer read 35 s, the two
+  battles' steps 39 s (the shown one 31 s, with the plugin's tick), the comparison of their lines
+  6 s, the scenes' hash and the coverage 29 s.
+- **Inside the painting**, a Java Flight Recorder profile of two battles: half the painting thread's
+  native samples were decoding atlas PNGs (`SceneRenderer.texture`), all through each battle, not
+  only at its start. `sweep-01` loaded 63 atlases: 40 distinct ones, 944 MB as RGBA against the 720 MB
+  the plugin holds, so it let the least recently drawn go and decoded them again. 8 of the 40 were the
+  effects bake's byte-for-byte copies of roster atlases under another name (`fx_chr_..._0.png`),
+  227 MB decoded and held twice.
+- **The pixel hash did not repeat.** Two runs on `main` gave the same scenes and different pixel
+  hashes, `b684ac36…` and `0e1df5ba…`: the deploy-area overlay's fades and hold and a hand card's
+  raise read the wall clock, so an offline run's pixels depended on its speed.
+- **What changed**, none of it in what the gate holds: the offline clock times those fades, 50 ms a
+  tick (`SubTickClock.nanos`); the plugin keeps one texture per atlas content, whatever name it is
+  baked under; the sweep holds 2 GB of atlases (`crforgerender.atlasMegabytes`, set by the sweep's
+  Gradle tasks only; the window and the other gates keep 720 MB); the sweep loads the tables once and
+  hashes the pixels on another thread, in order, as the other gates do; and its scenes are held battle
+  by battle, one line each in `traces/sweep.scenes.sha256`.
+- **Before and after**, the gate as the test step runs it:
+
+  | Run | Before (`main` `5d85783`) | After |
+  |---|---|---|
+  | The whole sweep, the JVM's run (the whole command) | about 935 s (18m13s, with a compile), load 4 to 11 | 686 s (11m43s), load 8 to 11 |
+  | Peak resident memory of the run | not measured | 1.73 GB |
+  | Two battles, `rosterSweep:sweep-01,sweep-15` (whole command) | not possible: every battle or none | 1m40s |
+
+  The 25 battles' scenes, in order, hash to `ac42a266…` before and after, so the scenes are `main`'s.
+  With the fixed clock, four fresh-JVM runs of the whole sweep (the update and its confirming run at
+  720 MB held, one at 2 GB, and the last with one texture per atlas content) gave the same pixel
+  hash, `f293d1eb…`. Moving the pixel hash and the tables alone did not move the time at load 12
+  (about 16.5 min for each of the update's two runs): the cores were busy, so the other thread found
+  no free one. Holding more atlases, and each once, is what cut the run, by cutting the decoding.
+
+What is left is mostly painting in software GL (the framebuffer read waits for it), and each
+battle's first decode of the atlases it draws: each battle starts a new plugin, so the HUD's and
+the arena's atlases are decoded again 25 times. Options that would cut more are on
+[#204](https://github.com/timtruthful/crforge-render/issues/204).
 
 ## The bake's Python and the raw package
 

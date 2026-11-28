@@ -35,7 +35,7 @@ same step. The shown battle's lines, hashed, are its **simulation trace**.
 | `SimTracesTest`, the gate's own tests | 1 | A step listener that draws from the battle's RNG; a shown battle stepped ahead | The first committed trace | `:harness:test`, every PR | None |
 | `:harness:simTraces`, twice | 1 and 2 (simulation) | As `SimTracesTest` | Every committed trace | `tools/validate/validate.sh sim`: two fresh JVMs, whose hash files must be equal. A PR that touches a trace or the battle gate; the full validation | None |
 | `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`, `renderHeroes3d` | 1 | The plugin itself, through crforge's real `PresentationHost`, painting | The duel, the battle, the sweep, the MinionGiant battle, the 3D forms' battle, the Ronin's and hero Goblins' battle, the hero Berserker's and hero Bowler's battle, the hero Wizard's battle, the hero Knight's battle, the evolved Angry Barbarians' and hero Barbarian Barrel's battle, the hero Electro Wizard's, Elite Archer's and Mega Minion's battle: every committed trace | A PR, for the gates it touches; the full validation, for all |  Yes: GL, the bake (`renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d` and `renderHeroes3d` the 3D bake too) |
-| The same eleven, scene hash | 2 (presentation) | The plugin | Every committed trace | A PR, for the gates it touches: the author's `--update` run, then its test step's in a fresh JVM. The full validation, for all | Yes |
+| The same eleven, scene hash | 2 (presentation) | The plugin | Every committed trace; the sweep's hash is one line per battle | A PR, for the gates it touches: the author's `--update` run, then its test step's in a fresh JVM (for the sweep, the battles whose lines the PR changed: an update plays every battle, so a line it left unchanged was given twice). The full validation, for all | Yes |
 | `audioReplay` | 1, and 2 (sound) | The plugin's sound (`BattleAudio`) through the host's tick path | Every committed trace; `-Pcrforge.only` names some | A PR, for the cue logs it touches (`cues:<trace>`); the full validation, for all | No; needs the sound bake |
 | Pixels and PCM | 3 | — | — | Reported only | `pixel-determinism`, `audio-pcm-determinism`: tracked gaps |
 
@@ -70,6 +70,8 @@ Each is also a row of [`README.md`](README.md) or [`audio.md`](audio.md).
   `HostTicks` does not follow on its own.
 - **One view, one refresh schedule.** Scene hashes are held for the bottom side 0 only, at 3
   refreshes a tick (1 in the sweep). `-Pcrforge.bottomSide=1` runs the battle gate but holds no hash.
+  The offline clock times the plugin's timed fades (the deploy-area overlay, a hand card's raise) at
+  50 ms a tick; the window's wall clock is not exercised (`sub-tick-time`).
 - **The scene text stands for the draw commands.** Gate 2 hashes what the plugin decided to draw, not
   the GL calls made from it; the calls' output is pixels, reported only (gate 3).
 - **The window is not gated.** Step back, restart, speed changes and the wall clock's sub-tick time

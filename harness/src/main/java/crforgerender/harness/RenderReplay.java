@@ -22,8 +22,11 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
@@ -42,7 +45,8 @@ import org.crforge.presentation.PresentContext;
  * the plugin paints with libGDX into a framebuffer, read back to PNG.
  *
  * <p>The window is hidden; only its OpenGL context is used. A fixed clock replaces the wall clock:
- * {@value #REFRESHES_A_TICK} refreshes a tick, as a 60 Hz display shows a 20 ticks/s battle.
+ * {@value #REFRESHES_A_TICK} refreshes a tick, as a 60 Hz display shows a 20 ticks/s battle, and
+ * the plugin's timed fades follow the ticks, not the run's speed ({@link FixedClock}).
  *
  * <p>Checks, each stopping the run when it fails: the battle with the plugin attached matches the
  * same battle with none, tick by tick, in crforge's conformance observation (W-20 gate 1, {@link
@@ -55,7 +59,9 @@ import org.crforge.presentation.PresentContext;
  * default every one). Given a folder, its
  * replays are a sweep: the gates run on each, a scene is made for every tick, one tick in {@value
  * #SWEEP_PAINT_EVERY} is painted and none written, and what the scenes showed is reported
- * ({@link Coverage}).
+ * ({@link Coverage}). Each replay's scenes are held to their own committed hash, a line of the
+ * golden file, so the system property {@code crforgerender.battles} can name some replays to play
+ * and hold ({@link #battles}); an update plays every one.
  *
  * <p>Given a replay and the system property {@code crforgerender.ticks}, a list of ticks, it is a
  * stills run: the battle gate still runs on every tick, but only those ticks are painted and
@@ -194,6 +200,7 @@ public final class RenderReplay extends ApplicationAdapter {
       lastTick =
           run(
               replayPath,
+              GameTables.loadConfigured(),
               clock,
               REFRESHES_A_TICK,
               target,
@@ -246,49 +253,75 @@ public final class RenderReplay extends ApplicationAdapter {
 
   private void sweep() throws IOException, NoSuchAlgorithmException {
     Files.createDirectories(out);
-    List<Path> replays;
+    List<Path> all;
     try (var files = Files.list(replayPath)) {
-      replays = files.filter(file -> file.toString().endsWith(".json")).sorted().toList();
+      all = files.filter(file -> file.toString().endsWith(".json")).sorted().toList();
+    }
+    List<Path> replays = battles(all, System.getProperty("crforgerender.battles"));
+    boolean every = replays.size() == all.size();
+    if (!every && Boolean.getBoolean("crforgerender.updateGolden")) {
+      throw new IllegalArgumentException(
+          "an update writes every battle's scene hash, so it plays every battle: drop crforgerender.battles");
     }
     FixedClock clock = new FixedClock();
     clock.alpha = 1;
     Coverage coverage = new Coverage();
-    MessageDigest scenesHash = MessageDigest.getInstance("SHA-256");
     MessageDigest pixels = MessageDigest.getInstance("SHA-256");
+    // Every scene of the battles played, in order: the one hash the sweep held before its lines.
+    MessageDigest allScenes = MessageDigest.getInstance("SHA-256");
     FrameBuffer target = new FrameBuffer(Pixmap.Format.RGBA8888, WIDTH, HEIGHT, false);
+    // The battles share one load of the tables, which no battle changes (Lockstep's two already do).
+    GameTables tables = GameTables.loadConfigured();
     StringBuilder lines = new StringBuilder();
-    for (Path replay : replays) {
-      List<String> scenes = new ArrayList<>();
-      CrForgeRenderPlugin.offline(clock, scenes::add, tick -> tick % SWEEP_PAINT_EVERY == 0);
-      int last =
-          run(
-              replay,
-              clock,
-              1,
-              target,
-              (tick, refresh) -> {
-                if (tick % SWEEP_PAINT_EVERY == 0) {
-                  Pixmap image = read();
-                  pixels.update(image.getPixels().duplicate());
-                  image.dispose();
-                }
-              },
-              () -> {
-                for (String scene : scenes) {
-                  scenesHash.update(scene.getBytes(StandardCharsets.UTF_8));
-                  coverage.read(scene);
-                }
-                scenes.clear();
-              });
-      lines.append(replay.getFileName()).append(": ticks 0..").append(last).append('\n');
-      System.out.println(replay.getFileName() + ": ticks 0.." + last);
+    Map<String, String> scenesShas = new LinkedHashMap<>();
+    // The pixel hash runs on another thread, in the order painted, as a single replay's does.
+    try (Readback readback = new Readback()) {
+      for (Path replay : replays) {
+        List<String> scenes = new ArrayList<>();
+        MessageDigest scenesHash = MessageDigest.getInstance("SHA-256");
+        CrForgeRenderPlugin.offline(clock, scenes::add, tick -> tick % SWEEP_PAINT_EVERY == 0);
+        int last =
+            run(
+                replay,
+                tables,
+                clock,
+                1,
+                target,
+                (tick, refresh) -> {
+                  if (tick % SWEEP_PAINT_EVERY == 0) {
+                    readback.submit(read(), pixels, null);
+                  }
+                },
+                () -> {
+                  for (String scene : scenes) {
+                    byte[] bytes = scene.getBytes(StandardCharsets.UTF_8);
+                    scenesHash.update(bytes);
+                    allScenes.update(bytes);
+                    coverage.read(scene);
+                  }
+                  scenes.clear();
+                });
+        String name = replay.getFileName().toString();
+        String sha = HexFormat.of().formatHex(scenesHash.digest());
+        scenesShas.put(name, sha);
+        String line = name + ": ticks 0.." + last + ", scenes sha256 " + sha;
+        lines.append(line).append('\n');
+        System.out.println(line);
+      }
+      readback.finish();
     }
     target.dispose();
-    String scenesSha = HexFormat.of().formatHex(scenesHash.digest());
     lines
-        .append("battle with the plugin = battle alone, every tick of every replay\n")
-        .append("scenes sha256 ")
-        .append(scenesSha)
+        .append(
+            every
+                ? "battle with the plugin = battle alone, every tick of every replay\n"
+                : "battle with the plugin = battle alone, every tick of these "
+                    + replays.size()
+                    + " of the "
+                    + all.size()
+                    + " replays\n")
+        .append("scenes sha256 (these replays in order) ")
+        .append(HexFormat.of().formatHex(allScenes.digest()))
         .append("\npixels sha256 (one tick in ")
         .append(SWEEP_PAINT_EVERY)
         .append(") ")
@@ -300,8 +333,85 @@ public final class RenderReplay extends ApplicationAdapter {
     Files.writeString(out.resolve("coverage.tsv"), coverage.table());
     System.out.print(lines);
     if (bottomSide == 0) {
-      checkGolden(scenesSha);
+      checkSweepGolden(scenesShas, every);
     }
+  }
+
+  /**
+   * The sweep's replays to play: every one, or those a comma list names ({@code sweep-03} or {@code
+   * sweep-03.json}), in the folder's order. A name with no replay is refused.
+   */
+  static List<Path> battles(List<Path> all, String names) {
+    if (names == null || names.isBlank()) {
+      return all;
+    }
+    Set<String> wanted = new HashSet<>();
+    for (String name : names.split(",")) {
+      String file = name.strip();
+      if (!file.isEmpty()) {
+        wanted.add(file.endsWith(".json") ? file : file + ".json");
+      }
+    }
+    List<Path> chosen =
+        all.stream().filter(path -> wanted.remove(path.getFileName().toString())).toList();
+    if (!wanted.isEmpty()) {
+      throw new IllegalArgumentException("crforgerender.battles names no sweep replay: " + new TreeSet<>(wanted));
+    }
+    return chosen;
+  }
+
+  /**
+   * Holds the sweep's scenes to its committed hashes, one line a replay as {@code sha256sum} writes
+   * them ({@code <sha256>  <file>}), or writes them on an update. A run of every replay must give
+   * every committed line and no other; a run of some must give each of theirs.
+   */
+  private void checkSweepGolden(Map<String, String> scenesShas, boolean every) throws IOException {
+    if (Boolean.getBoolean("crforgerender.updateGolden")) {
+      StringBuilder file = new StringBuilder();
+      scenesShas.forEach((name, sha) -> file.append(sha).append("  ").append(name).append('\n'));
+      Files.writeString(golden, file.toString());
+      return;
+    }
+    if (!Files.exists(golden)) {
+      throw new IllegalStateException(
+          "no committed scene hashes at " + golden + ": review a run, then -Pcrforge.updateGolden");
+    }
+    Map<String, String> committed = sweepGolden(Files.readString(golden));
+    List<String> wrong = new ArrayList<>();
+    scenesShas.forEach(
+        (name, sha) -> {
+          String expected = committed.get(name);
+          if (!sha.equals(expected)) {
+            wrong.add(name + " " + sha + ", committed " + (expected == null ? "none" : expected));
+          }
+        });
+    if (every) {
+      for (String name : committed.keySet()) {
+        if (!scenesShas.containsKey(name)) {
+          wrong.add(name + " is committed but is no replay of the sweep");
+        }
+      }
+    }
+    if (!wrong.isEmpty()) {
+      throw new IllegalStateException(
+          "the scenes changed: " + String.join("; ", wrong) + ". Review, then update");
+    }
+  }
+
+  /** The committed sweep hashes, by replay file, from {@code <sha256>  <file>} lines. */
+  static Map<String, String> sweepGolden(String text) {
+    Map<String, String> hashes = new LinkedHashMap<>();
+    for (String line : text.split("\n")) {
+      if (line.isBlank()) {
+        continue;
+      }
+      String[] parts = line.strip().split("\\s+");
+      if (parts.length != 2 || parts[0].length() != 64) {
+        throw new IllegalStateException("not a line of <sha256>  <file>: " + line);
+      }
+      hashes.put(parts[1], parts[0]);
+    }
+    return hashes;
   }
 
   /**
@@ -418,13 +528,14 @@ public final class RenderReplay extends ApplicationAdapter {
    */
   private int run(
       Path replayFile,
+      GameTables tables,
       FixedClock clock,
       int refreshesATick,
       FrameBuffer target,
       Refresh onRefresh,
       AfterTick afterTick)
       throws IOException {
-    Lockstep battles = new Lockstep(replayFile, GameTables.loadConfigured());
+    Lockstep battles = new Lockstep(replayFile, tables);
     ReplayPlayer shown = battles.shown();
     PresentationHost host = PresentationHost.discover(new BattleRenderer());
     PresentContext context = new PresentContext(0, 0, WIDTH, HEIGHT, bottomSide);
@@ -505,16 +616,30 @@ public final class RenderReplay extends ApplicationAdapter {
         out.resolve("frames").resolve(String.format("t%04d-%d.png", tick, refresh)).toFile());
   }
 
-  /** The clock of an offline run. */
-  private static final class FixedClock implements SubTickClock {
+  /**
+   * The clock of an offline run: the share of the tick is set, and the time is the ticks told and
+   * that share, 50 ms a tick, so the plugin's timed fades follow the battle, not the run's speed.
+   */
+  static final class FixedClock implements SubTickClock {
+    static final long TICK_NANOS = 50_000_000L;
+
     float alpha;
 
+    private long ticks;
+
     @Override
-    public void ticked() {}
+    public void ticked() {
+      ticks++;
+    }
 
     @Override
     public float alpha() {
       return alpha;
+    }
+
+    @Override
+    public long nanos() {
+      return ticks * TICK_NANOS + Math.round(alpha * TICK_NANOS);
     }
   }
 }

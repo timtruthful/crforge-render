@@ -6,6 +6,7 @@ import com.badlogic.gdx.math.Matrix4;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.PresentContext;
@@ -106,7 +107,7 @@ final class HudPainter {
    * How far each hand card stands raised towards the arena: the client's move for a selected card, in
    * the panel's units (docs/parity/README.md, hand-input).
    */
-  private final CardRaise raised = new CardRaise(System::nanoTime);
+  private final CardRaise raised;
 
   private final ArtLibrary library;
 
@@ -167,7 +168,14 @@ final class HudPainter {
     }
   }
 
-  HudPainter(ArtLibrary library, ArtBatch batch, Function<ScArt.Atlas, Texture> textures, HudData data) {
+  /** @param nanos the refreshes' clock, for a hand card's raise ({@link SubTickClock#nanos}) */
+  HudPainter(
+      ArtLibrary library,
+      ArtBatch batch,
+      Function<ScArt.Atlas, Texture> textures,
+      HudData data,
+      LongSupplier nanos) {
+    raised = new CardRaise(nanos);
     this.library = library;
     this.batch = batch;
     this.textures = textures;

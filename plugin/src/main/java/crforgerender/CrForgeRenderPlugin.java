@@ -94,12 +94,12 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   /** The client's show flag for the overlay and its hold, kept from refresh to refresh as the client keeps them. */
   private final OverlayFlag overlayFlag = new OverlayFlag();
 
-  /** When the last refresh came, by the wall clock, for the overlay's fades; 0 before one. */
+  /** When the last refresh came, by the clock's {@link SubTickClock#nanos}, for the overlay's fades; 0 before one. */
   private long lastPresentNanos;
 
   /**
    * The last tap on the arena with no card selected: its y on the stage, and when it came up by the
-   * wall clock, 0 for none. The client's floater for it restarts at a new one, its text the same.
+   * clock's {@link SubTickClock#nanos}, 0 for none. The client's floater for it restarts at a new one, its text the same.
    */
   private float noCardTapY;
 
@@ -250,7 +250,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     SceneRenderer.Playing playing = playing(context, camera, scene.tick());
     if (paintTick == null || paintTick.test(scene.tick())) {
       if (renderer == null) {
-        renderer = new SceneRenderer(library, hudData, roster.shadowLook, actorRows);
+        renderer = new SceneRenderer(library, hudData, roster.shadowLook, actorRows, clock::nanos);
       }
       renderer.paint(scene, hud == null ? null : hud.at(subTick), camera, selectedSide, selectedSlot, playing);
     }
@@ -265,7 +265,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
    * the client's drag alpha.
    */
   private SceneRenderer.Playing playing(PresentContext context, ArenaCamera camera, int tick) {
-    long now = System.nanoTime();
+    long now = clock.nanos();
     float seconds = lastPresentNanos == 0 ? 0 : (now - lastPresentNanos) / 1e9f;
     lastPresentNanos = now;
     viewWidth = context.viewportWidth();
@@ -448,7 +448,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     float[] tap = handInput.noCardTap();
     if (tap != null) {
       noCardTapY = (viewHeight - tap[1]) / HudPainter.pixelsPerUnit(viewWidth, viewHeight);
-      noCardTapNanos = System.nanoTime();
+      noCardTapNanos = clock.nanos();
     }
     return command;
   }

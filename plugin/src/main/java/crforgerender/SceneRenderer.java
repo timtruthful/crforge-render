@@ -9,11 +9,16 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
 import crforgerender.effects.Look;
 import crforgerender.effects.Reach;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongSupplier;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.PresentContext;
 
@@ -48,6 +53,14 @@ final class SceneRenderer implements AutoCloseable {
    */
   static final long ATLAS_BYTES_HELD = 720L * 1024 * 1024;
 
+  /**
+   * The bytes held, {@link #ATLAS_BYTES_HELD} unless the system property {@code
+   * crforgerender.atlasMegabytes} names another. What is held changes no pixel, only how often an
+   * atlas let go is decoded again: the roster sweep, whose battles draw more than the default holds,
+   * sets it so as not to decode the same atlases over and over (docs/validation.md).
+   */
+  private final long atlasBytesHeld = Long.getLong("crforgerender.atlasMegabytes", ATLAS_BYTES_HELD >> 20) << 20;
+
   private static final int MAX_NESTING = 16;
 
   /** How far above its entity a bar sits, in game units, before the art's lift and the row's offset. */
@@ -67,7 +80,15 @@ final class SceneRenderer implements AutoCloseable {
 
   private final ShadowPass shadows;
 
+  /** The atlases on the graphics side, by their content ({@link #contentKey}), least recently drawn first. */
   private final Map<String, Texture> atlases = new LinkedHashMap<>(16, 0.75f, true);
+
+  /**
+   * Each atlas file's content key, by file name. The effects bake carries some of the roster bake's
+   * atlases again under another name ({@code fx_chr_lumberjack_evolution_0.png} is {@code
+   * chr_lumberjack_evolution_0.png}, byte for byte), and one texture serves both names.
+   */
+  private final Map<String, String> contents = new HashMap<>();
 
   private long atlasBytes;
 
@@ -93,16 +114,21 @@ final class SceneRenderer implements AutoCloseable {
   private boolean drawnHud;
 
   SceneRenderer(ArtLibrary library, HudData hud, Roster.ShadowLook shadowLook) {
-    this(library, hud, shadowLook, Map.of());
+    this(library, hud, shadowLook, Map.of(), System::nanoTime);
   }
 
+  /** @param nanos the refreshes' clock, for the HUD's timed moves ({@link SubTickClock#nanos}) */
   SceneRenderer(
-      ArtLibrary library, HudData hud, Roster.ShadowLook shadowLook, Map<String, Actor3d> actors) {
+      ArtLibrary library,
+      HudData hud,
+      Roster.ShadowLook shadowLook,
+      Map<String, Actor3d> actors,
+      LongSupplier nanos) {
     this.library = library;
     this.actors = Map.copyOf(actors);
     actorPainter = new ActorPainter(library);
     hudData = hud;
-    hudPainter = new HudPainter(library, batch, this::texture, hud);
+    hudPainter = new HudPainter(library, batch, this::texture, hud, nanos);
     shadows = new ShadowPass(shadowLook);
   }
 
@@ -626,23 +652,41 @@ final class SceneRenderer implements AutoCloseable {
   }
 
   private Texture texture(ScArt.Atlas atlas) {
-    Texture texture = atlases.get(atlas.file());
+    byte[] png = null;
+    String key = contents.get(atlas.file());
+    if (key == null) {
+      png = library.atlas(atlas.file());
+      key = contentKey(png);
+      contents.put(atlas.file(), key);
+    }
+    Texture texture = atlases.get(key);
     if (texture == null) {
-      byte[] png = library.atlas(atlas.file());
+      if (png == null) {
+        png = library.atlas(atlas.file());
+      }
       Pixmap pixmap = new Pixmap(png, 0, png.length);
       texture = new Texture(pixmap);
       texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
       pixmap.dispose();
-      atlases.put(atlas.file(), texture);
+      atlases.put(key, texture);
       atlasBytes += 4L * texture.getWidth() * texture.getHeight();
     }
     return texture;
   }
 
+  /** What identifies an atlas's content: the SHA-256 of its file's bytes. */
+  static String contentKey(byte[] file) {
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(file));
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
   /** Lets go of the least recently drawn atlases, between paints. A later draw loads them again. */
   private void release() {
     Iterator<Map.Entry<String, Texture>> eldest = atlases.entrySet().iterator();
-    while (atlasBytes > ATLAS_BYTES_HELD && eldest.hasNext()) {
+    while (atlasBytes > atlasBytesHeld && eldest.hasNext()) {
       Texture texture = eldest.next().getValue();
       atlasBytes -= 4L * texture.getWidth() * texture.getHeight();
       texture.dispose();
