@@ -388,7 +388,7 @@ def buff_scales(rows):
 
     16.402.20's buff list on a character's graphics multiplies its body by Scale / 100 of each buff it
     holds, unless the row names both a FilterFile and a FilterExportName: those scale through the filter
-    instead, which is not drawn (`placement-scale` in docs/parity/README.md). A row with no Scale is
+    instead (filter_scales; `placement-scale` in docs/parity/README.md). A row with no Scale is
     left out, as the client skips a Scale of 0.
     """
     scales = {}
@@ -402,6 +402,57 @@ def buff_scales(rows):
             if scale and not filtered:
                 scales[name] = scale
     return scales
+
+
+def filter_scales(rows, bake_state):
+    """Each buff row's Scale that grows its carrier through its filter, by name
+    (docs/findings/unit-art-scale.md, "A buff with a filter scales through it").
+
+    16.402.20's buff graphics object (FUN_00934f74) sets its carrier's registered parts to
+    1 + min(v * 0.0025, 1) * (Scale - 100) / 100 while its filter runs, for a buff row whose Scale is set
+    and that names both a FilterFile and a FilterExportName. The setter (FUN_0092ef6c) acts only while the
+    filter clip has a child, so a row is kept only when its filter is baked and every frame of the filter
+    clip places one; a filter with an empty frame is a gap. Only the filters the reached rows took are
+    looked at: a buff no reached row names draws nothing.
+    """
+    scales = {}
+    for name in sorted(rows.by_name):
+        for section, key in rows.by_name[name]:
+            if section != "BUFF":
+                continue
+            row = rows.merged((section, key))
+            scale = number(row, "Scale")
+            file_name, export = row.get("FilterFile"), row.get("FilterExportName")
+            if not scale or not file_name or not export:
+                continue
+            sc_name = sc_path(file_name)
+            filter_key = "%s:%s" % (sc_name[3:-3], export)
+            if bake_state.filters.get(filter_key) is None:
+                continue
+            sc = bake_state.load_sc(sc_name).sc
+            clip = sc["clips"][sc["exports"][export]]
+            if any(count == 0 for count, _ in clip["frames"]):
+                bake_state.gaps.append(
+                    {"where": name, "filter": export, "file": sc_name, "why": "a frame with no child: the growth's gate"}
+                )
+                continue
+            scales[name] = scale
+    return scales
+
+
+def body_node_rows(rows, names):
+    """The reached character and building rows that draw their body without directional clips: no
+    UseAnimator on the last row of their AttachedCharacter chain. 16.402.20's character graphics put such
+    a row's clip in its body node (+0x138), whose own scale is the row's Scale times the buff chain, while
+    a row with UseAnimator gets directional clips that carry that scale themselves, under the gfx's own
+    node (FUN_00936e58, FUN_0094a7f8, FUN_0093d2e0). A filter's growth sets both nodes' scale, so it
+    multiplies the second and replaces the first (docs/findings/unit-art-scale.md)."""
+    found = set()
+    for name in names:
+        for section, key in rows.by_name.get(name, ()):
+            if section in ("CHARACTER", "BUILDING") and not uses_animator(rows, rows.merged((section, key))):
+                found.add(name)
+    return sorted(found)
 
 
 def bake(args):
@@ -434,7 +485,8 @@ def run_bake(args, apk):
     if not state.filter(FILTER_FILE, CLONE_FILTER, "clone"):
         raise Refused("no clone filter %s in %s" % (CLONE_FILTER, FILTER_FILE))
     table = {}
-    for name in reached_rows(rows, apk):
+    reached = reached_rows(rows, apk)
+    for name in reached:
         value = row_value(rows, state, name)
         if value:
             table[name] = value
@@ -497,6 +549,8 @@ def run_bake(args, apk):
             "filterFile": FILTER_FILE[3:-3],
             "cloneFilter": CLONE_FILTER,
             "buffScales": buff_scales(rows),
+            "filterScales": filter_scales(rows, state),
+            "bodyNodeRows": body_node_rows(rows, reached),
         },
         compact=True,
     )

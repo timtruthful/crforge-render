@@ -78,13 +78,20 @@ final class HudPainter {
   private static final int FLAG_OUTLINE = 2;
 
   /**
-   * The share of its box a card icon drawn without its card display fills, a chosen size: the next
-   * card's, and a card whose display the bake has no frame for.
+   * The share of its box a card icon drawn without its card display fills, a chosen size: a card whose
+   * display the bake has no frame for.
    */
   private static final float CARD_FILL = 0.94f;
 
   /** The frame clip a card display draws with no card (16.402.20, {@code FUN_00a0acc8}). */
   private static final String EMPTY_FRAME = "card_item_frame";
+
+  /**
+   * How many times {@link #EMPTY_FRAME}'s height the next card's box holds: the hand's set-up scales
+   * the next card's display to the {@code nextCard1} box's height over 1.34 times the frame's measured
+   * height (16.402.20, the code at {@code 0x009dab50} with {@code FUN_00a0a6bc}).
+   */
+  static final float NEXT_DISPLAY_SPAN = 1.34f;
 
   /** The share of an arriving card's way spent reaching past its slot (16.402.20: 1/3). */
   private static final float ARRIVAL_REACH = 1 / 3f;
@@ -699,7 +706,7 @@ final class HudPainter {
     if (bounds == null) {
       return null;
     }
-    float[] display = inHand ? displayFit(icon, left, top, right, bottom) : null;
+    float[] display = displayFit(icon, left, top, right, bottom, inHand);
     float[] image = data.cardImage();
     if (display != null && image != null) {
       float[] inDisplay = iconInDisplay(bounds, image);
@@ -731,15 +738,19 @@ final class HudPainter {
   }
 
   /**
-   * Where a hand card's display stands in its cell, for a card whose display draws a frame clip: its
-   * origin at the cell's middle, scaled so that {@link #EMPTY_FRAME}'s height is the cell's; or null for
-   * a card with no frame clip, which keeps its icon fitted to the cell. The client places each card item
-   * at the middle of its quarter of the {@code cardArea} box, scaled to the box's height over the item's
-   * as the hand is set up (16.402.20, {@code hud-033}); the item's height there is Believed its display's
-   * with no card yet, whose frame is {@code card_item_frame} ({@code FUN_00a0acc8}), so every card takes
-   * one scale and a taller frame (legendary, champion) reaches past its cell.
+   * Where a card's display stands in its box, for a card whose display draws a frame clip: its origin at
+   * the box's middle, scaled so that {@link #EMPTY_FRAME}'s height is the box's for a hand card and
+   * {@link #NEXT_DISPLAY_SPAN} times smaller for the next card; or null for a card with no frame clip,
+   * which keeps its icon fitted to its box. As the hand is set up (16.402.20, the code at {@code
+   * 0x009dab50}), the client places each card item at the middle of its quarter of the {@code cardArea}
+   * box, scaled to the box's height over the item's measured height; the item is made with an empty
+   * card descriptor ({@code FUN_009b25e8}), so its display holds {@code card_item_frame} alone then
+   * ({@code FUN_00a0ab14}, {@code FUN_00a0acc8}), Believed the only child that reaches past it. It
+   * places the next card's display at the middle of the {@code nextCard1} box, scaled to the box's
+   * height over 1.34 times {@code card_item_frame}'s measured height ({@code FUN_00a0a6bc}). So every
+   * card takes its box's one scale, and a taller frame (legendary, champion) reaches past its box.
    */
-  private float[] displayFit(HudData.Icon icon, float left, float top, float right, float bottom) {
+  private float[] displayFit(HudData.Icon icon, float left, float top, float right, float bottom, boolean inHand) {
     if (icon.frame().isEmpty() || data.cardImage() == null) {
       return null;
     }
@@ -750,8 +761,21 @@ final class HudPainter {
     if (own == null || bounds == null || bounds[3] <= bounds[1]) {
       return null;
     }
-    float scale = (bottom - top) / (bounds[3] - bounds[1]);
+    float scale = displayScale(bottom - top, bounds[3] - bounds[1], inHand);
     return new float[] {scale, 0, 0, scale, (left + right) / 2, (top + bottom) / 2};
+  }
+
+  /**
+   * A card display's scale in its box (16.402.20, the hand's set-up at {@code 0x009dab50}): the box's
+   * height over the empty frame's for a hand card, over {@link #NEXT_DISPLAY_SPAN} times it for the next.
+   *
+   * @param boxHeight the box's height
+   * @param frameHeight {@link #EMPTY_FRAME}'s height
+   * @param inHand whether the display is a hand card's, else the next card's
+   * @return the scale
+   */
+  static float displayScale(float boxHeight, float frameHeight, boolean inHand) {
+    return boxHeight / frameHeight / (inHand ? 1 : NEXT_DISPLAY_SPAN);
   }
 
   /**
@@ -807,11 +831,11 @@ final class HudPainter {
     Integer id = art.exports.get(icon.export());
     float[] placed = SceneRenderer.compose(m, fitted, 0);
     clip(art, id, 0, placed, faded(cardTint(card, inHand), alpha), 0, 0, "", new Values() {}, 0);
-    float[] display = inHand ? displayFit(icon, left, top, right, bottom) : null;
+    float[] display = displayFit(icon, left, top, right, bottom, inHand);
     if (display != null && !card.evolved()) {
       // The frame clip goes over the icon, which the display adds beneath it. A card whose next play
       // is evolved takes its evolved form's frame in the client, which holds a mask the bake does not
-      // draw: it keeps no frame (hand-input).
+      // draw: it keeps no frame (hand-input). The next card's display is the same class, never selected.
       ScArt ui = library.art(UI);
       int frameId = ui.exports.get(icon.frame());
       ScArt.Clip frame = ui.clips.get(frameId);

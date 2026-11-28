@@ -141,6 +141,12 @@ public final class EffectTable {
   /** Each buff's Scale its carrier's body takes, by row: docs/findings/unit-art-scale.md. */
   private final Map<String, Integer> buffScales = new HashMap<>();
 
+  /** Each buff's Scale its carrier grows to through its filter, by row: docs/findings/unit-art-scale.md. */
+  private final Map<String, Integer> filterScales = new HashMap<>();
+
+  /** The rows whose body clip is in their body node, with no directional clips (no UseAnimator). */
+  private final Set<String> bodyNodeRows = new HashSet<>();
+
   /** The file the client's own filters are in, and its clone look. */
   private final String filterFile;
 
@@ -159,6 +165,18 @@ public final class EffectTable {
     if (scales != null) {
       for (JsonValue value : scales) {
         buffScales.put(value.name(), value.asInt());
+      }
+    }
+    JsonValue growths = root.get("filterScales");
+    if (growths != null) {
+      for (JsonValue value : growths) {
+        filterScales.put(value.name(), value.asInt());
+      }
+    }
+    JsonValue bodyNodes = root.get("bodyNodeRows");
+    if (bodyNodes != null) {
+      for (JsonValue value : bodyNodes) {
+        bodyNodeRows.add(value.asString());
       }
     }
     Set<String> ruins = new HashSet<>();
@@ -299,6 +317,29 @@ public final class EffectTable {
    */
   public int buffScalePercent(String buff) {
     return buffScales.getOrDefault(buff, 0);
+  }
+
+  /**
+   * The Scale a buff grows its carrier to through its filter, or 0 for a buff that does not: 16.402.20's
+   * buff graphics object, for a row that names a filter and a Scale (docs/findings/unit-art-scale.md, "A
+   * buff with a filter scales through it").
+   *
+   * @param buff the buff's row
+   * @return its Scale, or 0
+   */
+  public int filterScalePercent(String buff) {
+    return filterScales.getOrDefault(buff, 0);
+  }
+
+  /**
+   * Whether a row draws its body in its body node, with no directional clips (no UseAnimator): the
+   * filter's growth replaces that node's scale in 16.402.20, where it multiplies a directional clip's.
+   *
+   * @param row the character or building row
+   * @return true for such a row
+   */
+  public boolean drawsInBodyNode(String row) {
+    return bodyNodeRows.contains(row);
   }
 
   /** A filter by its key, or null. */

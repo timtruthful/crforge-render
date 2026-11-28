@@ -458,6 +458,51 @@ class SceneTest {
   }
 
   @Test
+  @DisplayName("a filter buff grows by the smaller of its time left and spent, eased over the tick, the last one winning")
+  void filterGrowthRule() {
+    ToIntFunction<String> scales = buff -> buff.equals("Grow") ? 130 : buff.equals("Shrink") ? 80 : 0;
+    // 100 ms in: a quarter of the 400 ms ramp, so 1 + 0.25 * 0.3.
+    List<StatusFrame> early = List.of(new StatusFrame("Grow", 4900, 5000, 0));
+    assertThat(Scene.Units.filterGrowth(early, null, 1f, scales)).isCloseTo(1.075f, within(1e-6f));
+    // Not told before: eased from 0 by the frame's share.
+    assertThat(Scene.Units.filterGrowth(early, null, 0.5f, scales)).isCloseTo(1.0375f, within(1e-6f));
+    // Told before at 50 ms in: half-way between 50 and 100 ms.
+    List<StatusFrame> before = List.of(new StatusFrame("Grow", 4950, 5000, 0));
+    assertThat(Scene.Units.filterGrowth(early, before, 0.5f, scales)).isCloseTo(1 + 0.0025f * 75 * 0.3f, within(1e-6f));
+    // Past the ramp and before the last 400 ms: full growth; the last 400 ms shrink back.
+    assertThat(Scene.Units.filterGrowth(List.of(new StatusFrame("Grow", 2000, 5000, 0)), null, 1f, scales))
+        .isCloseTo(1.3f, within(1e-6f));
+    assertThat(Scene.Units.filterGrowth(List.of(new StatusFrame("Grow", 200, 5000, 0)), null, 1f, scales))
+        .isCloseTo(1.15f, within(1e-6f));
+    // The last filter buff told sets the nodes last; a buff with no filter Scale sets nothing.
+    List<StatusFrame> both =
+        List.of(new StatusFrame("Grow", 2000, 5000, 0), new StatusFrame("Shrink", 2000, 5000, 0), new StatusFrame("Rage", 10, 5000, 0));
+    assertThat(Scene.Units.filterGrowth(both, null, 1f, scales)).isCloseTo(0.8f, within(1e-6f));
+    // A buff that never runs out gives no growth by the same formula; none at all gives 1.
+    assertThat(Scene.Units.filterGrowth(List.of(new StatusFrame("Grow", -1, -1, 0)), null, 1f, scales)).isEqualTo(1f);
+    assertThat(Scene.Units.filterGrowth(List.of(), null, 1f, scales)).isEqualTo(1f);
+  }
+
+  @Test
+  @DisplayName("a filter buff grows a directional body over its Scale, not its shadow, and not a body-node row")
+  void filterGrowthOnTheBody() {
+    ToIntFunction<String> growths = buff -> buff.equals("Grow") ? 130 : 0;
+    Scene.Units units =
+        new Scene.Units(Roster.parse(ROSTER), LIBRARY, buff -> 0, growths, row -> row.equals("Hut"));
+    EntityFrame grown =
+        withStatusFrames(unit(1, 0, 0, 0, EntityState.STANDING), new StatusFrame("Grow", 2000, 5000, 0));
+    TickFrame frame = tick(3, grown);
+    units.tick(frame, 0);
+    assertThat(first(null, frame, 1f, units).scale()).isCloseTo(40f * 0.87f * 1.3f, within(1e-4f));
+    EntityFrame hut =
+        withStatusFrames(
+            entity(9, EntityKind.BUILDING, "Hut", 0, 0, 0, EntityState.STANDING, 0, 0), new StatusFrame("Grow", 2000, 5000, 0));
+    TickFrame huts = tick(3, hut);
+    units.tick(huts, 0);
+    assertThat(first(null, huts, 1f, units).scale()).isEqualTo(40f);
+  }
+
+  @Test
   @DisplayName("an attached character takes its carrier's buff factor up the chain, not past a lost carrier")
   void carrierBuffScale() {
     ToIntFunction<String> scales = buff -> buff.equals("Pulse") ? 80 : 0;
@@ -534,6 +579,15 @@ class SceneTest {
         entity.king(), entity.state(), entity.deploying(), entity.hidden(), entity.hasTarget(),
         entity.targetX(), entity.targetY(), entity.headingX(), entity.headingY(), entity.aimX(),
         entity.aimY(), entity.height(), statuses, false, entity.level());
+  }
+
+  private static EntityFrame withStatusFrames(EntityFrame entity, StatusFrame... statuses) {
+    return new EntityFrame(
+        entity.id(), entity.kind(), entity.side(), entity.name(), entity.x(), entity.y(), entity.radius(),
+        entity.hitPoints(), entity.maxHitPoints(), entity.shield(), entity.maxShield(), entity.air(),
+        entity.king(), entity.state(), entity.deploying(), entity.hidden(), entity.hasTarget(),
+        entity.targetX(), entity.targetY(), entity.headingX(), entity.headingY(), entity.aimX(),
+        entity.aimY(), entity.height(), List.of(statuses), false, entity.level());
   }
 
   private static EntityFrame projectile(String name, int side, int x, int y, int aimX, int aimY, int height) {
