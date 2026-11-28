@@ -10,6 +10,8 @@ import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.MakerFrame;
+import org.crforge.presentation.MakerKind;
 import org.crforge.presentation.StatusFrame;
 import org.crforge.presentation.StrikeFrame;
 import org.crforge.presentation.TickFrame;
@@ -37,7 +39,13 @@ class ColourTest {
         "Inferno":{"BUILDING":{"columns":{"TargettedDamageEffect1":"b1","TargettedDamageEffect2":"b2","TargettedDamageEffect3":"b3"},
           "numbers":{"LoadTime":1200,"VariableDamageTime1":2000,"VariableDamageTime2":2000}}},
         "Tesla":{"BUILDING":{"columns":{"AttackStartEffect":"beam"}}},
-        "Zapper":{"CHARACTER":{"columns":{"DamageEffect":"flash"}}}},
+        "Zapper":{"CHARACTER":{"columns":{"DamageEffect":"flash"}}},
+        "Golem":{"CHARACTER":{"deployFilter":"drop","deathSpawnDeployFilter":"fall"}},
+        "Hound":{"CHARACTER":{"deployFilter":"fall"}},
+        "Pup":{"CHARACTER":{"deployFilter":"drop","useAnimator":true}},
+        "Ram":{"CHARACTER":{"deployFilter":"drop","useAnimator":true,"spawnDeployFilter":"fall"}},
+        "Yard":{"AEO":{"spawnDeployFilter":"fall"}},
+        "Statue":{"CHARACTER":{"columns":{"SpawnEffect":"die"},"useAnimator":true}}},
        "effects":{
         "die":{"parts":[{"sc":"fx","export":"die","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "land":{"parts":[{"sc":"fx","export":"land","timeMs":0,"layer":"Base","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
@@ -56,6 +64,7 @@ class ColourTest {
         "effects:filter_hologram_character":{"fps":20,"frames":[[255,255,255,218,0,100,100,1,0,0,1,0,0]]},
         "effects:drop":{"fps":20,"frames":[[255,255,255,102,150,150,150,1,0,0,1.5,0,-10],[255,255,255,255,0,0,0,1,0,0,1,0,-5]]},
         "effects:custom":{"fps":20,"frames":[[255,255,255,128,0,0,0,1,0,0,1,0,0]]},
+        "effects:fall":{"fps":20,"frames":[[255,255,255,128,0,0,0,1,0,0,1,0,-20]]},
         "effects:filter_damage_down":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,0,4],[255,255,255,255,17,8,0,1,0,0,1,0,2],[255,255,255,255,17,8,0,1,0,0,1,0,1]]},
         "effects:filter_damage_left":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,-4,0],[255,255,255,255,17,8,0,1,0,0,1,-2,0],[255,255,255,255,17,8,0,1,0,0,1,-1,0]]},
         "effects:filter_damage_up":{"fps":20,"frames":[[255,255,255,255,17,8,0,1,0,0,1,0,-4],[255,255,255,255,17,8,0,1,0,0,1,0,-2],[255,255,255,255,17,8,0,1,0,0,1,0,-1]]},
@@ -144,6 +153,74 @@ class ColourTest {
 
   private static EntityFrame deploying(int id, String name) {
     return unit(id, EntityKind.TROOP, 0, name, 1, 1, EntityState.DEPLOYING, List.of(), false, false, 0, 0);
+  }
+
+  /** A unit as told with the maker the API names for it. */
+  private static EntityFrame made(EntityFrame e, MakerKind kind, String maker) {
+    return new EntityFrame(
+        e.id(), e.kind(), e.side(), e.name(), e.x(), e.y(), e.radius(), e.hitPoints(), e.maxHitPoints(), e.shield(),
+        e.maxShield(), e.air(), e.king(), e.state(), e.deploying(), e.hidden(), e.hasTarget(), e.targetX(),
+        e.targetY(), e.headingX(), e.headingY(), e.aimX(), e.aimY(), e.height(), e.statuses(), e.isClone(), e.level(),
+        e.attack(), e.chargeProgress(), e.charging(), e.forcedAnimation(), e.carrierId(), e.animationParameters(),
+        new MakerFrame(99, maker, kind, 0, 1));
+  }
+
+  private static final Look DROP = new Look(255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 1.5f, 0, -10);
+
+  private static final Look CUSTOM = new Look(255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 1, 0, -20);
+
+  @Test
+  void a_death_spawn_drops_its_units_with_the_dying_row_s_death_spawn_clip_else_its_own_drop_clip() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    effects.tick(
+        tick(
+            1,
+            made(deploying(1, "Pup"), MakerKind.DEATH_SPAWN, "Golem"),
+            made(deploying(2, "Pup"), MakerKind.DEATH_SPAWN, "Hound"),
+            made(deploying(3, "Pup"), MakerKind.DEATH_SPAWN, "Knight")),
+        0);
+    // Golem names its DeathSpawnDeployBaseAnim; Hound has none and names its own drop clip.
+    assertThat(effects.look(1, 0)).isEqualTo(CUSTOM);
+    assertThat(effects.look(2, 0)).isEqualTo(CUSTOM);
+    assertThat(effects.look(3, 0)).isEqualTo(DROP);
+  }
+
+  @Test
+  void a_made_row_s_own_spawn_clip_comes_first_and_an_area_s_spawner_names_its_own() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    effects.tick(
+        tick(
+            1,
+            made(deploying(1, "Ram"), MakerKind.DEATH_SPAWN, "Golem"),
+            made(deploying(2, "Ram"), MakerKind.SPAWN, "Knight"),
+            made(deploying(3, "Pup"), MakerKind.SPAWN, "Yard"),
+            made(deploying(4, "Ram"), MakerKind.RIDER, "Knight"),
+            made(deploying(5, "Pup"), MakerKind.ACTION, "Golem")),
+        0);
+    assertThat(effects.look(1, 0)).isEqualTo(CUSTOM);
+    assertThat(effects.look(2, 0)).isEqualTo(CUSTOM);
+    assertThat(effects.look(3, 0)).isEqualTo(CUSTOM);
+    // A maker whose routine was not read leaves the unit its own row's clip.
+    assertThat(effects.look(4, 0)).isEqualTo(DROP);
+    assertThat(effects.look(5, 0)).isEqualTo(DROP);
+  }
+
+  @Test
+  void a_use_animator_row_with_no_drop_clip_holds_its_spawn_effect_to_its_mark_and_drops_nothing() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    effects.marks(java.util.Map.of(1, 100));
+    effects.tick(tick(1, deploying(1, "Statue")), 0);
+    effects.marks(java.util.Map.of());
+    assertThat(effects.drops().started()).containsExactly(1);
+    assertThat(clips(effects)).isEmpty();
+    effects.tick(tick(2, deploying(1, "Statue")), 0);
+    effects.tick(tick(3, deploying(1, "Statue")), 0);
+    assertThat(effects.drops().released()).containsExactly(new DropHolds.Release(1, ""));
+    assertThat(clips(effects)).containsExactly("die");
+    assertThat(effects.look(1, 0)).isNull();
   }
 
   @Test

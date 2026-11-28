@@ -7,7 +7,7 @@
   "url": "https://github.com/vgmstream/vgmstream/releases/download/r2168/vgmstream-linux.zip",
   "version": "r2168"
  },
- "output_sha256": "6f02286cbd16f1d0bdedd0626f9a9c9fa6f6cbf1d209a0cb28e3cf7eeae136fc",
+ "output_sha256": "1688dcdf1170ada344ab72dd1a0c313031d01a7ad3495f9b378573c29fa35673",
  "sources": {
   "csv_client/client_globals.csv": "0f278b5980eb8cea7e2852216221c098cfdb11bf",
   "csv_client/music.csv": "aa44321b9730a3a726c1289b0347d07a0aec9e50",

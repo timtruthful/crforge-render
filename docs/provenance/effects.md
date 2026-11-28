@@ -155,6 +155,17 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - confidence: Known on 16.402.20 for the two spawns, their order, the point and no owner. **Believed**: the version by the playing side (no difference on 16.635.3); that the spawn draws before the units the play makes, whose graphics are made after it; a Mirror with no card told before it spawns only its own. No committed trace plays Lightning or Mirror.
 - notes: `card-play-effect`. The Graveyard's `Spell_graveyard_cast` (issue #173) is sound only.
 
+### effects-area-hit: an area's `HitEffect` on each hit pass
+- decision: each `AreaHitPassFrame` the API tells spawns its area row's `HitEffect` at the pass's point, owned by the area as told that tick, else as told the tick before, in that side's version, at scale 1, kept to the area while it is told, every part drawn (no art of the area's draws it). A pass of an area never told spawns nothing. The effects bake keeps an area row's `HitEffect` with its other effect columns.
+- source:
+    - libg: the area update [`FUN_0107a34c`] plays the row's `HitEffect` (`+0xd8`) on the area's own graphics (`+0x58`, virtual `+0x80`) once per hit pass, after the pass's targets, whether or not it hit anything (`audio-037` in [`audio.md`](audio.md))
+    - crforge: fork `b35ce03e` (PR #18, presentation API 1.5): `TickFrame.areaHitPasses`, as `audio-039`
+    - table: the 6 rows of `audio-037`
+- version: rule 16.402.20; fork `4146b0c1`; data 16.635.3
+- method: `EffectsTest.an_area_s_hit_effect_plays_on_each_hit_pass_told_even_as_its_area_leaves`, `test_bake_effects.py`; the effects bake on the package.
+- confidence: Known for the moment and the effect. Not read: what the area graphics' virtual `+0x80` scales or attaches the run by; it is spawned here as a death effect is, at scale 1. The effects bake reaches 4 of the 6 rows (`IceSpiritsAOE_EV1`, `SkeletonBalloonEvoDummyAeO_DEATH` and `_EXTRA`, `Wizard_EV1_ShieldLostExplosion`); its walk of the 2D forms does not reach `LoveBuffAOE` or the base `SkeletonBalloonEvoDummyAeO`, which therefore draw nothing on a pass while the sound bake's walk reaches the latter.
+- notes: `area-particles` in [`../parity/effects.md`](../parity/effects.md), issue #200.
+
 ### effects-particles: particle motion, size, opacity and frame
 - decision: the rules in the findings' table. A particle's direction is its own angle draw plus the emitter's base angle, always, and plus its owner's facing only when the row sets `ParticleAngleRelativeToParent`: a projectile owner's own angle, else the unit's facing. The base angle is the spawn call's angle argument: 0 for a unit's death, the hit's direction for `DamageEffect`, the flight's delta for a projectile's `HitEffect` or `DeathEffect`, the attacker's heading for `ProjectileEffect`. Graphics-side spawns take 0 (`spawn-angle`).
 - source:

@@ -61,7 +61,9 @@ COLUMNS = {
         "DestroyAtLimitEffect", "DashStartEffect", "ChargeEffect",
     ),
     "PROJECTILE": ("HitEffect", "TrailEffect", "DeathEffect"),
-    "AEO": ("ScaledEffect", "LoopingEffect", "OneShotEffect"),
+    # An area's HitEffect plays on each of its hit passes (16.402.20's area update; the fork's
+    # TickFrame.areaHitPasses; docs/provenance/effects.md, effects-area-hit).
+    "AEO": ("ScaledEffect", "LoopingEffect", "OneShotEffect", "HitEffect"),
     "BUFF": ("ContinuousEffect", "PreContinuousEffect", "MarkEffect", "Effect", "HitEffect", "TopEffect", "RemoveEffect", "DeathEffectOverride"),
 }
 COLUMNS["BUILDING"] = COLUMNS["CHARACTER"]
@@ -75,6 +77,12 @@ SPELL_EFFECT = "Effect"
 # row leaves at its spawn limit (16.402.20's spawn routine; docs/parity/effects.md, limit), as the
 # audio bake keeps it.
 FLAGGED = {"DestroyAtLimitEffect": "DestroyAtLimit"}
+# The drop clips a maker names for the units it makes, by 16.402.20's makers (docs/findings/deploy.md,
+# "Who names a made unit's clip"): a character's or building's SpawnDeployBaseAnim, which the batch maker
+# names for a unit of that row, and its DeathSpawnDeployBaseAnim, which its death spawn names; an area's
+# SpawnDeployBaseAnim, which its own spawner names.
+SPAWN_FILTER = "SpawnDeployBaseAnim"
+MAKER_FILTERS = ((SPAWN_FILTER, "spawnDeployFilter"), ("DeathSpawnDeployBaseAnim", "deathSpawnDeployFilter"))
 # A buff's numbers its effects read (docs/findings/effects.md, "Status effects"): the hit clock and
 # its damage gate for HitEffect, and RemoveEffect's scale.
 BUFF_NUMBERS = (
@@ -331,6 +339,10 @@ def row_value(rows, bake_state, name):
             entry["columns"] = found
         if section == "PROJECTILE" and number(row, "ProjectileRange"):
             entry["flyingBody"] = True
+        if section == "AEO":
+            clip = row.get(SPAWN_FILTER)
+            if isinstance(clip, str) and clip and bake_state.filter(FILTER_FILE, clip, name):
+                entry["spawnDeployFilter"] = clip
         if section == "BUFF":
             key = bake_state.filter(row.get("FilterFile"), row.get("FilterExportName"), name)
             if key:
@@ -353,8 +365,14 @@ def row_value(rows, bake_state, name):
             deploy = row.get("DeployBaseAnimExportName")
             if isinstance(deploy, str) and deploy and bake_state.filter(FILTER_FILE, deploy, name):
                 entry["deployFilter"] = deploy
-                if uses_animator(rows, row):
-                    entry["useAnimator"] = True
+            # Kept with a drop clip or none: 16.402.20's graphics hold the SpawnEffect and alpha of any
+            # UseAnimator row with directional clips to its mark, and a maker may name its clip.
+            if uses_animator(rows, row):
+                entry["useAnimator"] = True
+            for column, field in MAKER_FILTERS:
+                clip = row.get(column)
+                if isinstance(clip, str) and clip and bake_state.filter(FILTER_FILE, clip, name):
+                    entry[field] = clip
             numbers = {field: number(row, field) for field in CHARACTER_NUMBERS if row.get(field)}
             if numbers and any(c.startswith("TargettedDamageEffect") for c in found):
                 entry["numbers"] = numbers

@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
 import java.util.function.ToIntFunction;
+import org.crforge.presentation.AreaHitPassFrame;
 import org.crforge.presentation.DashFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
@@ -213,6 +214,9 @@ public final class Effects {
     if (!first) {
       dashes(frame, now);
     }
+    for (AreaHitPassFrame pass : frame.areaHitPasses()) {
+      areaHit(pass, now);
+    }
     for (DeathFrame death : frame.deaths()) {
       if (now.containsKey(death.id()) || known.containsKey(death.id())) {
         deathTold.add(death.id());
@@ -337,6 +341,23 @@ public final class Effects {
         }
       }
     }
+  }
+
+  /**
+   * An area effect's hit pass (16.402.20's area update, {@code FUN_0107a34c}; audio-037): the row's
+   * HitEffect plays on the area's own graphics once per pass, after the pass's targets, whether or not
+   * it hit anything. The API tells each pass in the frame after the tick it ran in, with the area's
+   * point; an area whose life ended with its pass is taken as last told. The whole effect plays, as no
+   * art of the area's draws it.
+   */
+  private void areaHit(AreaHitPassFrame pass, Map<Integer, EntityFrame> now) {
+    Row row = table.row(pass.name(), "AEO");
+    String effect = row == null ? null : row.columns().get("HitEffect");
+    EntityFrame area = now.containsKey(pass.id()) ? now.get(pass.id()) : known.get(pass.id());
+    if (effect == null || area == null) {
+      return;
+    }
+    start(effect, area, area, pass.x(), pass.y(), 0, 0, Options.NONE);
   }
 
   /**
@@ -667,8 +688,11 @@ public final class Effects {
       return;
     }
     Row row = entityRow(entity);
-    if (row != null && row.deployFilter() != null && (row.useAnimator() || !clips.directional(entity))) {
-      looks.deploy(entity.id(), table.ownFilter(row.deployFilter()));
+    String named = MakerClips.named(table, entity);
+    String filter = named != null ? named : row == null ? null : row.deployFilter();
+    boolean animator = row != null && row.useAnimator();
+    if (filter != null && (animator || !clips.directional(entity))) {
+      looks.deploy(entity.id(), table.ownFilter(filter));
     }
   }
 
@@ -681,7 +705,9 @@ public final class Effects {
   private void releaseDrops(Map<Integer, EntityFrame> now) {
     for (DropHolds.Release release : drops.released()) {
       EntityFrame entity = now.get(release.id());
-      looks.deploy(entity.id(), table.ownFilter(release.filter()));
+      if (!release.filter().isEmpty()) {
+        looks.deploy(entity.id(), table.ownFilter(release.filter()));
+      }
       fire("SpawnEffect", entity);
     }
   }

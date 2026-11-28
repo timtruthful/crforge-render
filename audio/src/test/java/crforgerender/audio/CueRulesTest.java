@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.CardForm;
+import org.crforge.presentation.AreaHitPassFrame;
 import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.CardPlayFrame;
 import org.crforge.presentation.DashFrame;
@@ -58,6 +59,8 @@ class CueRulesTest {
           "row\tKnightly\tCHARACTER\t1700\t0\t1000\t-\t-\t0\t-",
           "moment\tKnightly\tDashStartEffect\t0\t0\tb/dash_start",
           "moment\tKnightly\tLandingEffect\t0\t0\tb/dash_end",
+          "moment\tLove\tAEO.HitEffect\t0\t0\tb/love_hit",
+          "moment\tLove\tAEO.HitEffect\t1\t0\tb/love_hit_enemy",
           "row\tCharger\tCHARACTER\t1400\t0\t1000\t-\t-\t0\t-",
           "moment\tCharger\tChargeEffect\t0\t0\tb/charge",
           "row\tEgg\tCHARACTER\t-1\t0\t1000\t-\t-\t0\t-",
@@ -125,6 +128,8 @@ class CueRulesTest {
           event("b/land"),
           event("b/dash_start"),
           event("b/dash_end"),
+          event("b/love_hit"),
+          event("b/love_hit_enemy"),
           event("b/charge"),
           event("b/card_deploy"),
           event("b/hero_deploy"),
@@ -581,6 +586,28 @@ class CueRulesTest {
     return new TickFrame(
         tick, tick * 50, false, -1, List.of(units), false, 1, List.of(side(0, 0), side(1, 0)), 0, 100000, 0, 0,
         0, List.of(), List.of(), List.of(), dashes);
+  }
+
+  private static TickFrame passed(int tick, List<AreaHitPassFrame> passes, EntityFrame... units) {
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(units), false, 1, List.of(side(0, 0), side(1, 0)), 0, 100000, 0, 0,
+        0, List.of(), List.of(), List.of(), List.of(), passes);
+  }
+
+  @Test
+  void anAreaSoundsItsHitEffectOnEachHitPassToldByItsSideEvenAsItLeaves() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    EntityFrame love = at(3, EntityKind.AREA_EFFECT, 1, "Love", 4000, 4000, EntityState.NONE);
+    rules.tick(passed(0, List.of(), love));
+    assertThat(sounds(rules.tick(passed(1, List.of(), love)))).isEmpty();
+    List<Cue> cues = rules.tick(passed(2, List.of(new AreaHitPassFrame(3, "Love", 4000, 4000)), love));
+    assertThat(cues).extracting(Cue::source).containsExactly("AEO.HitEffect:Love");
+    assertThat(events(cues)).containsExactly("b/love_hit_enemy");
+    // Its life ended with its pass: the area is gone from the frame, its side is as last told.
+    cues = rules.tick(passed(3, List.of(new AreaHitPassFrame(3, "Love", 4000, 4000))));
+    assertThat(events(cues)).containsExactly("b/love_hit_enemy");
+    // A pass of an area never told sounds nothing.
+    assertThat(rules.tick(passed(4, List.of(new AreaHitPassFrame(9, "Love", 0, 0))))).isEmpty();
   }
 
   @Test

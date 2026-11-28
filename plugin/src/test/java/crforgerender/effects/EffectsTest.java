@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.crforge.presentation.AttackFrame;
+import org.crforge.presentation.AreaHitPassFrame;
 import org.crforge.presentation.DashFrame;
 import org.crforge.presentation.DashMoment;
 import org.crforge.presentation.DeathCause;
@@ -44,6 +45,7 @@ class EffectsTest {
         "Bomber":{"CHARACTER":{"columns":{"DeathEffect":"blast"}}},
         "Haste":{"BUFF":{"columns":{"ContinuousEffect":"pulse"},"numbers":{"LoopContinuousEffect":1}}},
         "Heal":{"AEO":{"columns":{"OneShotEffect":"glow"}}},
+        "Love":{"AEO":{"columns":{"HitEffect":"hit"}}},
         "Nester":{"CHARACTER":{"columns":{"DeathEffect":"nest"}}},
         "Golem":{"CHARACTER":{"columns":{"DeathEffect":"crumble","DamageEffect":"shatter"}}},
         "Walker":{"CHARACTER":{"columns":{"ContinuousEffect":"aura"}}},
@@ -532,6 +534,29 @@ class EffectsTest {
     Effects effects = effects();
     effects.tick(tick(0, entity(3, EntityKind.AREA_EFFECT, 0, "Heal", 4000, 4000, EntityState.NONE)), 0);
     assertThat(effects.parts(0, 0)).extracting(Part::clip, Part::scale).containsExactly(tuple("still", 2f));
+  }
+
+  private static TickFrame passes(int tick, List<AreaHitPassFrame> passes, EntityFrame... entities) {
+    return new TickFrame(
+        tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0, List.of(), List.of(),
+        List.of(), List.of(), passes);
+  }
+
+  @Test
+  void an_area_s_hit_effect_plays_on_each_hit_pass_told_even_as_its_area_leaves() {
+    Effects effects = effects();
+    EntityFrame love = entity(3, EntityKind.AREA_EFFECT, 0, "Love", 4000, 4000, EntityState.NONE);
+    effects.tick(tick(0, love), 0);
+    effects.tick(tick(1, love), 0);
+    assertThat(clips(effects)).isEmpty();
+    effects.tick(passes(2, List.of(new AreaHitPassFrame(3, "Love", 4000, 4000)), love), 0);
+    assertThat(clips(effects)).hasSize(1);
+    // The area left with its pass: the pass carries its name and point, its side is as last told.
+    effects.tick(passes(3, List.of(new AreaHitPassFrame(3, "Love", 4000, 4000))), 0);
+    assertThat(clips(effects)).hasSize(2);
+    // A pass of an area never told plays nothing.
+    effects.tick(passes(4, List.of(new AreaHitPassFrame(9, "Love", 0, 0))), 0);
+    assertThat(clips(effects)).hasSizeLessThanOrEqualTo(2);
   }
 
   private static EntityFrame bomber() {

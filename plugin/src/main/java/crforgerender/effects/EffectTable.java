@@ -103,6 +103,11 @@ public final class EffectTable {
    *     own filter file, or null: the clip its art plays as it starts deploying (docs/findings/deploy.md)
    * @param useAnimator UseAnimator at the end of the row's AttachedCharacter chain: a row with directional
    *     clips plays its deploy clip only with it
+   * @param spawnDeployFilter its SpawnDeployBaseAnim, or null: on a character or building, the clip 16.402.20's
+   *     batch maker names for a unit of this row it makes; on an area effect, the clip its own spawner names
+   *     for each unit it makes (docs/findings/deploy.md, "Who names a made unit's clip")
+   * @param deathSpawnDeployFilter a character's or building's DeathSpawnDeployBaseAnim, or null: the clip its
+   *     death spawn names for its units, ahead of its own deployFilter
    */
   public record Row(
       Map<String, String> columns,
@@ -115,7 +120,27 @@ public final class EffectTable {
       String hitFilter,
       String cloneFilter,
       String deployFilter,
-      boolean useAnimator) {
+      boolean useAnimator,
+      String spawnDeployFilter,
+      String deathSpawnDeployFilter) {
+
+    /** A row as before its makers' clips were read. */
+    public Row(
+        Map<String, String> columns,
+        boolean flyingBody,
+        String projectile,
+        boolean loopMove,
+        Map<String, Integer> numbers,
+        boolean kamikaze,
+        String filter,
+        String hitFilter,
+        String cloneFilter,
+        String deployFilter,
+        boolean useAnimator) {
+      this(
+          columns, flyingBody, projectile, loopMove, numbers, kamikaze, filter, hitFilter, cloneFilter, deployFilter,
+          useAnimator, null, null);
+    }
 
     /** A row as before colours were read. */
     public Row(
@@ -271,7 +296,9 @@ public final class EffectTable {
         value.getString("hitFilter", null),
         value.getString("cloneFilter", null),
         value.getString("deployFilter", null),
-        value.getBoolean("useAnimator", false));
+        value.getBoolean("useAnimator", false),
+        value.getString("spawnDeployFilter", null),
+        value.getString("deathSpawnDeployFilter", null));
   }
 
   /**

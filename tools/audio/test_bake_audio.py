@@ -478,6 +478,7 @@ class Tables(unittest.TestCase):
             [
                 "moment\tQuake\tAEO.LoopingEffect\t0\t0\tq/deploy\t3800",
                 "moment\tQuake\tAEO.OneShotEffect\t0\t1000\tq/pulse\t0",
+                "moment\tQuake\tAEO.HitEffect\t0\t0\tq/hit\t0",
                 "moment\tCurse\tBUFF.ContinuousEffect\t0\t500\ta/aura\t0",
                 "override\tCurse",
                 "moment\tHut\tContinuousEffect\t0\t500\ta/aura\t0",
@@ -485,7 +486,7 @@ class Tables(unittest.TestCase):
         )
         self.assertEqual([r.split("\t")[1] for r in row_lines], ["Hut"])
         self.assertIn(("moment", "Pre ContinuousEffect", "it follows a PreContinuousEffect, whose end is its art's"), gaps)
-        self.assertNotIn("q/hit", keys)
+        self.assertIn("q/hit", keys)
 
     def test_a_buffs_hit_and_removal_and_its_ext_overlays(self):
         rows = {}
