@@ -93,6 +93,8 @@ public final class AudioManifest {
 
   private final Map<String, String> plays;
 
+  private final Set<String> mirrors;
+
   private AudioManifest(
       String version,
       Map<String, Row> rows,
@@ -103,7 +105,8 @@ public final class AudioManifest {
       Set<String> kamikazes,
       Set<String> pathfindVisible,
       Map<String, BuffHit> hits,
-      Map<String, String> plays) {
+      Map<String, String> plays,
+      Set<String> mirrors) {
     this.version = version;
     this.rows = rows;
     this.moments = moments;
@@ -114,6 +117,7 @@ public final class AudioManifest {
     this.pathfindVisible = pathfindVisible;
     this.hits = hits;
     this.plays = plays;
+    this.mirrors = mirrors;
   }
 
   /** The baked manifest, or null when no bake has run. */
@@ -143,6 +147,7 @@ public final class AudioManifest {
     Set<String> pathfindVisible = new HashSet<>();
     Map<String, BuffHit> hits = new HashMap<>();
     Map<String, String> plays = new HashMap<>();
+    Set<String> mirrors = new HashSet<>();
     try (BufferedReader lines = new BufferedReader(text)) {
       String line;
       while ((line = lines.readLine()) != null) {
@@ -168,6 +173,7 @@ public final class AudioManifest {
                   new BuffHit(
                       Integer.parseInt(f[2]), Integer.parseInt(f[3]), Integer.parseInt(f[4]), Integer.parseInt(f[5])));
           case "play" -> plays.put(f[1] + "\t" + f[2], f[3]);
+          case "mirror" -> mirrors.add(f[1]);
           case "global" -> globals.put(f[1], f[2]);
           case "event" -> {
             loops.put(f[1], f[2].equals("1"));
@@ -222,7 +228,8 @@ public final class AudioManifest {
     }
     return new AudioManifest(
         version, rows, moments, globals, events, Set.copyOf(overrides), Set.copyOf(kamikazes),
-        Set.copyOf(pathfindVisible), Map.copyOf(hits), Map.copyOf(plays));
+        Set.copyOf(pathfindVisible), Map.copyOf(hits), Map.copyOf(plays),
+        Set.copyOf(mirrors));
   }
 
   private static Row row(String[] f) {
@@ -307,12 +314,20 @@ public final class AudioManifest {
   /**
    * The spell row a card's play puts down in a form (`BASIC`, `EVOLVED`, `HERO`), whose
    * `SPELL.CastSound` and `SPELL.Effect` moments sound as it is played, or null for a card the bake
-   * leaves silent (a Mirror). A form the bake names no row for puts down the card's own row, as the
-   * client's resolver does for a card without that form.
+   * names no row for (a Mirror, {@link #mirror}). A form the bake names no row for puts down the card's
+   * own row, as the client's resolver does for a card without that form.
    */
   public String playRow(String card, String form) {
     String row = plays.get(card + "\t" + form);
     return row != null ? row : plays.get(card + "\tBASIC");
+  }
+
+  /**
+   * Whether a hand card is a Mirror (`Mirror`): its play repeats its side's last card, and then its
+   * own row's `SPELL.Effect` moment sounds (audio-036).
+   */
+  public boolean mirror(String card) {
+    return mirrors.contains(card);
   }
 
   /** The event of a named global, or null. */

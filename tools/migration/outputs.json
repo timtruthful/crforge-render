@@ -1,10 +1,10 @@
 {
  "bakes": {
   "audio": {
-   "code": "fd7a05752d005fa1903ad32daa781ff5d75f9ffab60a8892bb2a1ceb1bf6415d",
+   "code": "57edbcd7f05ce4c550bdc2f5350f824f272b142fbf2e359d8c0d49a47ddd1a00",
    "files": {
-    "audio-gaps.tsv": "274fd678f1a08bbc4878c8192bc622ff23044f6a14bc5f0657bb2cbbae03af39",
-    "audio-manifest.tsv": "a1cbc0f2f405f6774304e3ea3be921ab7c84a69bb6281296410bf2a56a79eb18",
+    "audio-gaps.tsv": "b70152b76277534193af7cd171b27ac585b0fc399625d827162d9f33d8dbdf93",
+    "audio-manifest.tsv": "6e96a7cf277e37a076d989314612ce815f202b5c0df4d684144cd5038db2e1aa",
     "samples/card_champion_archer_queen/0.wav": "af425a62212ce72ec674754817c55f787c241aae10b6b898244615e316e7ffc8",
     "samples/card_champion_archer_queen/1.wav": "717962df21b27cbb309f3f65c922de1a7d871b56efa8c98eb7dce5b00bab28f5",
     "samples/card_champion_archer_queen/2.wav": "17c573702a925492a6b466a958829abe81df4f662a4806bde368f7ebde3df845",
@@ -355,6 +355,7 @@
     "samples/card_epic_hunter/7.wav": "07bf9730a496dc5fac3725e68aa69c9fb1ddeb18cb08cbda5a4a6155f116aeab",
     "samples/card_epic_hunter/8.wav": "c9c272fecfda0c90c4540374c673df910b8fd06bc3cae67fd88db6540782143c",
     "samples/card_epic_lightning/0.wav": "3d95cc6bb0c440cb14ce8710f0382ba97787d0c32f9edbb6a91a8328e45b809b",
+    "samples/card_epic_mirror/0.wav": "497f3661bcd12252e5df8cb662d4f5d967978a345f4ee0fbd82f7ba1ed0779e4",
     "samples/card_epic_moving_cannon/0.wav": "8a8c84c6d0092abc0040d1f60ae882258fa71587205c2dc596c4aeb256c0273a",
     "samples/card_epic_moving_cannon/1.wav": "e7e4f3ae0cac9952d4f9f58805ef542fa371ec632ba45c4a90430dcfd863a559",
     "samples/card_epic_moving_cannon/3.wav": "ba3e10c013e8e68507d2eb91ed83d5530eadb8142b9a637c59ee10252ca0f919",
@@ -1066,7 +1067,7 @@
     "samples/uncategorized/2.wav": "b41ab14b40c1e49b4069986d01560b92278a4944205d94cd25f48f6d5b0a253e",
     "samples/uncategorized/3.wav": "58b1fa16b265a6e57e6a3cbc393ba2dffc491a0f1094371eb9b17334315db29a"
    },
-   "tree": "6faeab71e655160eaea08963ddfd178bfea3d65f5a95270e9e331febe79e8606"
+   "tree": "2d8e0d3a440f55c5af22dbe20032e6158a945a02ba322e7819b818493b713cd6"
   },
   "effects": {
    "code": "10cd9f3e62253e12cd6ba8b058def282c0d58f0b77a60d534cc30ff5e7fed861",

@@ -123,7 +123,8 @@ ROW_NUMBERS = ("HitSpeed", "LoadTime", "DeployTime")
 # the battle graphics' play handler plays the played spell row's `CastSound`, an FMOD event named by
 # its path, and the logic then spawns the row's `Effect` at the placed point. Baked as
 # `SPELL.<column>` under the spell row's name, and a `play` line names the row each card's form
-# resolves to.
+# resolves to. A `mirror` line names a Mirror hand card, whose play repeats its side's last card and
+# then spawns its own row's `Effect` (audio-036).
 SPELL_KIND = "SPELL"
 SPELL_CAST = "CastSound"
 SPELL_EFFECT = "Effect"
@@ -1026,7 +1027,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
             event_lines.append("mix\t%s\t%d\t%s\t%s" % (key, index, fmt(part["bus"]), part["group"]))
     shutil.rmtree(bank_dir, ignore_errors=True)
 
-    moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t", "pathfindvisible\t", "hit\t", "play\t")) or m.split("\t")[5] in plans]
+    moment_lines = [m for m in moments if m.startswith(("override\t", "kamikaze\t", "pathfindvisible\t", "hit\t", "play\t", "mirror\t")) or m.split("\t")[5] in plans]
     for m in moments:
         fields = m.split("\t")
         if fields[0] == "moment" and fields[5] not in plans:
@@ -1373,27 +1374,35 @@ def play_row(spells, card, form):
 def walk_plays(spells, effects, keys, gaps):
     """`play` lines naming the spell row each hand card's form puts down, and those rows' moments.
 
-    A Mirror's play is left silent with a gap: the API tells the Mirror, not the card it repeats,
-    and the client's resolver plays the repeated card's row (docs/parity/audio.md, audio-spell-cast).
+    A Mirror hand card gets a `mirror` line instead of `play` lines (audio-036): 16.402.20's play
+    caller [`FUN_0109ea68`] runs the play of the card the Mirror repeats, whose row's `CastSound`
+    and `Effect` sound as that card's play, and then spawns the Mirror's own row's `Effect`. Nothing
+    plays the Mirror row's own `CastSound`, so only its `Effect` is baked. A card whose form's row
+    alone is a Mirror stays a gap: the client's rule for it was not read, and no row is one.
     """
     moments = []
     played = set()
+    mirrors = set()
     for card, (table, columns) in spells.items():
         if table not in HAND_TABLES:
+            continue
+        if columns["Mirror"]:
+            moments.append("mirror\t%s" % card)
+            mirrors.add(card)
             continue
         for form in ("BASIC", "EVOLVED", "HERO"):
             name = play_row(spells, card, form)
             if form != "BASIC" and name == card:
                 continue
-            if columns["Mirror"] or spells[name][1]["Mirror"]:
-                gaps.append(("play", "%s %s" % (card, form), "a Mirror repeats a card the API does not tell"))
+            if spells[name][1]["Mirror"]:
+                gaps.append(("play", "%s %s" % (card, form), "a form whose row alone is a Mirror"))
                 continue
             moments.append("play\t%s\t%s\t%s" % (card, form, name))
             played.add(name)
-    for name in sorted(played):
+    for name in sorted(played | mirrors):
         columns = spells[name][1]
         cast = columns[SPELL_CAST]
-        if cast:
+        if cast and name not in mirrors:
             key = event_key(cast)
             keys.add(key)
             for side in (0, 1):

@@ -107,14 +107,16 @@ The character loader names its columns from a table, so `FIND` reaches no reader
 | `LandingEffect`, from a dash | The dashing update, as the dash ends, with the landing's area damage | On the API's dash landing (`DashMoment.LANDED`, fork PR #14; `audio-032`) | Known (code) |
 | `DashStartEffect` | The targeting update, as the dash wind-up timer starts | On the API's wind-up start (`DashMoment.WINDUP_STARTED`; `audio-032`) | Known (code) |
 | `ChargeEffect` | The graphics update, as a `MOVING` unit whose charge progress is 10000 or more takes the charge's slot 3, which needs a clip | As the told charge progress reaches 10000 while `MOVING`, for a row with a `charge1` clip (`audio-032`) | Known (code); the slot's clip Believed `charge1` |
-| `DashEffect` | Only the preload reads its accessor | Silent | Not established |
+| `DashEffect` | Only the preload reads its accessor; a search of the whole logic and battle graphics for a load of the row's `+0xf8` finds no other reader (`audio-037`, #202) | Silent | Not established |
 | `TakeDamageEffect` | An accessor with one caller, not followed | Nothing to sound: no row sets it | Known (data) |
 
-**A card play** (issue #79, `audio-030`). In 16.402.20 the logic's play routine resolves the spell row the card puts down in its form, calls the battle graphics' play handler, which plays that row's `CastSound` (an FMOD event named by its path, either side), and then spawns the row's `Effect` at the placed point with no owner. The API now tells each play (`TickFrame.plays`), so the play's tick cues the `CastSound` and then the `Effect`'s sounds. The bake reads the five card tables with their TOML overrides, which match crforge's decoded tables on all 375 rows: 286 rows' `Effect` is `CharacterDeploy`, so every troop play but `ElectroGiant`'s sounds `ui_battle_general_character_deploy`, and 87 rows set a `CastSound`. A Mirror's play stays silent: the API does not tell the card it repeats.
+**A card play** (issue #79, `audio-030`). In 16.402.20 the logic's play routine resolves the spell row the card puts down in its form, calls the battle graphics' play handler, which plays that row's `CastSound` (an FMOD event named by its path, either side), and then spawns the row's `Effect` at the placed point with no owner. The API now tells each play (`TickFrame.plays`), so the play's tick cues the `CastSound` and then the `Effect`'s sounds. The bake reads the five card tables with their TOML overrides, which match crforge's decoded tables on all 375 rows: 286 rows' `Effect` is `CharacterDeploy`, so every troop play but `ElectroGiant`'s sounds `ui_battle_general_character_deploy`, and 87 rows set a `CastSound`. **A Mirror's play** (`audio-036`) is, in the client, the play of the card it repeats, its `CastSound` and `Effect`, and then the Mirror's own `Effect` (`deploy_mirror`, which sounds `card_epic_mirror_deploy`); the Mirror's own `CastSound` is never played. The cue does the same, taking the repeated card as the side's last play that was not a Mirror's, as the effects plugin does (**Believed**: the logic's store of it was not read).
 
 The dash wind-up, a dash's end and a charge each needed a moment the API did not tell; `audio-031` named the client's moment and the fork's matching point for each (issue #79), and fork PR #14 tells them: `audio-032` sounds them.
 
-**Still open:** an area's `HitEffect` (stored at `+0xd8`, reader not found) and `SpawnEffect`, a buff's `MarkEffect`, `HitEffect` and `RemoveEffect` (issue #58), and a Mirror's play. They are silent and tracked in [`../parity/audio.md`](../parity/audio.md).
+**An area's `HitEffect`** (issue #188, `audio-037`). The area's update plays it on the area's own graphics once per hit pass, after the pass's hits and whether or not anything was hit. A pass runs on the step of the row's `HitSpeedOffset`, then every `HitSpeed` while that is a step or more, the test the fork ports as `filterHitDue`. The API tells no pass, and an area's first update falls on the tick it is first told or the next, by how it was made, so the sound waits for the fork to tell the pass (#200).
+
+**Still open:** an area's `SpawnEffect`, a character's `DashEffect` and a buff's `MarkEffect`, whose readers two searches have not found (#202). They are silent and tracked in [`../parity/audio.md`](../parity/audio.md).
 
 ## Hero and evolved forms (issue #116)
 
@@ -153,7 +155,7 @@ On 16.635.3 the bake gains 100 `row` lines (25 of them heroes), 117 events and 9
 
 ## The mixer (issue #163)
 
-**Question:** is the battle music too loud against the game's sounds, as the captain heard? **Answer:** yes, by what the bank says. The renderer played each instrument at its own volume and nothing more, while the bank routes every event through buses whose faders put the battle music 6 dB lower against a card's sounds, and ducks it further while sounds play. The faders now apply; the ducking does not ([#187](https://github.com/timtruthful/crforge-render/issues/187)). Provenance: `audio-033`, `audio-034`.
+**Question:** is the battle music too loud against the game's sounds, as the captain heard? **Answer:** yes, by what the bank says. The renderer played each instrument at its own volume and nothing more, while the bank routes every event through buses whose faders put the battle music 6 dB lower against a card's sounds, and ducks it further while sounds play. The faders now apply; the ducking does not ([#201](https://github.com/timtruthful/crforge-render/issues/201)). No snapshot is part of a battle's mix in 16.402.20, and the VCAs sit at unity by default (`audio-038`). Provenance: `audio-033`, `audio-034`, `audio-038`.
 
 ```
 instrument -> its track (GBUS) -> ... -> the event's master track (MBUS)
@@ -167,8 +169,8 @@ event -> its input bus (IBUS) -> mixer group -> ... -> bus:/   (master bank clas
 | Parts' bus gains, 16.635.3 | 745 at +1 dB (cards), 12 at +8 (battle UI), 4 at -5 (music), the rest set by their own tracks | Known |
 | Music against the non-UI sounds, energy over each committed cue log's samples | `roster-battle` -0.48 to -6.46 dB, `archer-duel` +9.76 to +3.90 dB | Known for this sum; not the game's mix |
 | The bank ducks the arena music | A side-chain modulator on `bus:/Music/Arena`'s volume keyed by `bus:/SFX`; compressors on it keyed by `bus:/SFX/Card` and `bus:/Music/Jingle`; a multiband EQ whose bands follow card sounds | Known that they are routed so; not run |
-| Snapshots | `Ducking_Music`, `All_Mute`, two hero BGM snapshots, two lobby ones; what plays `Trigger_Ducking` was not found in 16.402.20 | Known (data); the moment Unknown |
-| VCAs | The client sets `vca:/SFX` and `vca:/MUSIC` from the player's options, off or the option's value over 100 (16.402.20); with both at the same value the balance does not move | Known (code) for the rule; the defaults not read |
+| Snapshots | `Ducking_Music`, `All_Mute`, two hero BGM snapshots, two lobby ones. 16.402.20 plays `Trigger_Ducking` (`event:/Trigger/MUS_trigger/Trigger_Ducking`, without 16.635's `/Main`) only from a screen's set-up built over the menu's background, names `Trigger_Mute` nowhere, and sets no global parameter, which the hero snapshots need (`audio-038`) | Known (code) for those reads; that the screen is never in a battle **Believed**; the hero snapshots under a 16.635 client Unknown |
+| VCAs | The client sets `vca:/SFX` and `vca:/MUSIC` from the player's options, off or the option's value over 100 (16.402.20); both default to on at 100, so 1.0, as the renderer plays them (`audio-038`) | Known (code) |
 | No fader moves at run time | 16.402.20 imports no `getBus`; its only mixer calls are the two VCAs' | Known (16.402.20) |
 
 ## Licence

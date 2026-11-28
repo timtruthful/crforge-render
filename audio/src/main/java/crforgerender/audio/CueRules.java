@@ -50,6 +50,9 @@ public final class CueRules {
 
   private final Map<Integer, Track> tracks = new HashMap<>();
 
+  /** Each side's last card played that was not a Mirror, as told: the card a Mirror repeats. */
+  private final Map<Integer, String> lastCard = new HashMap<>();
+
   /** Sounds whose effect component starts later than the moment that fired it, by tick. */
   private final TreeMap<Integer, List<Due>> pending = new TreeMap<>();
 
@@ -129,6 +132,7 @@ public final class CueRules {
   public void reset() {
     tracks.clear();
     pending.clear();
+    lastCard.clear();
     crowns[0] = -1;
     crowns[1] = -1;
     told = false;
@@ -229,16 +233,29 @@ public final class CueRules {
    * `Effect`, on the play's tick (audio-030). In 16.402.20 the logic's play routine calls the battle
    * graphics' play handler, which plays the row's `CastSound`, and then spawns the row's `Effect` at
    * the placed point with no owner. The row is the card's in the form played, as the client's
-   * resolver picks it; a Mirror's play sounds nothing, as the API does not tell the card it repeats.
+   * resolver picks it.
+   *
+   * <p>A Mirror's play (audio-036) is the play of the card it repeats, its side's last card played
+   * that was not a Mirror, in the form the API tells, as the effects plugin resolves it (`CardPlays`):
+   * that row's `CastSound` and `Effect`. Then the Mirror's own row's `Effect`, which 16.402.20's play
+   * caller spawns after the play; nothing plays the Mirror row's `CastSound`. With no card told before
+   * it, only the Mirror's `Effect` sounds.
    */
   private void plays(TickFrame frame, List<Cue> cues) {
     for (CardPlayFrame play : frame.plays()) {
-      String row = manifest.playRow(play.card(), play.form().name());
-      if (row == null) {
-        continue;
+      boolean mirror = manifest.mirror(play.card());
+      String card = mirror ? lastCard.get(play.side()) : play.card();
+      if (!mirror) {
+        lastCard.put(play.side(), card);
       }
-      sounds(frame.tick(), row, "SPELL.CastSound", play.side(), -1, cues);
-      sounds(frame.tick(), row, "SPELL.Effect", play.side(), -1, cues);
+      String row = card == null ? null : manifest.playRow(card, play.form().name());
+      if (row != null) {
+        sounds(frame.tick(), row, "SPELL.CastSound", play.side(), -1, cues);
+        sounds(frame.tick(), row, "SPELL.Effect", play.side(), -1, cues);
+      }
+      if (mirror) {
+        sounds(frame.tick(), play.card(), "SPELL.Effect", play.side(), -1, cues);
+      }
     }
   }
 

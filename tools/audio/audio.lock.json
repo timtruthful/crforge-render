@@ -7,7 +7,7 @@
   "url": "https://github.com/vgmstream/vgmstream/releases/download/r2168/vgmstream-linux.zip",
   "version": "r2168"
  },
- "output_sha256": "76e2ccd07548495b29f7cace0493ff2a24b7e19b60b87b0c2c276fc4a00eb69a",
+ "output_sha256": "6f02286cbd16f1d0bdedd0626f9a9c9fa6f6cbf1d209a0cb28e3cf7eeae136fc",
  "sources": {
   "csv_client/client_globals.csv": "0f278b5980eb8cea7e2852216221c098cfdb11bf",
   "csv_client/music.csv": "aa44321b9730a3a726c1289b0347d07a0aec9e50",
@@ -228,6 +228,7 @@
   "soundbanks/card_epic_golem.bank": "f6c610007507a3f0ab77f3020231387788d42eab",
   "soundbanks/card_epic_hunter.bank": "0a316897b2ff49d69f2eb468e3b15bf2a027f19b",
   "soundbanks/card_epic_lightning.bank": "f9f769dfcf692a58d040a12db7c3d2347b36c863",
+  "soundbanks/card_epic_mirror.bank": "49da099955a6b8694ea5805abe10fb5d335d9f12",
   "soundbanks/card_epic_moving_cannon.bank": "189de335d8948c2152747c9a8c1641d1e12e9d93",
   "soundbanks/card_epic_pekka.bank": "4fba6cfccc4d31933b77cc94e77dc7cd1fa347a5",
   "soundbanks/card_epic_poison.bank": "568dcbc0d09e48cec51bc65543fd6fbdd02c49f4",

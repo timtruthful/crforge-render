@@ -637,15 +637,20 @@ class Tables(unittest.TestCase):
         self.assertEqual(bake.play_row(spells, "Elixir Collector", "HERO"), "Elixir Collector")
         self.assertIsNone(bake.play_row(spells, "Nothing", "BASIC"))
 
-    def test_a_play_names_its_rows_and_their_sounds_and_a_mirror_is_a_gap(self):
+    def test_a_play_names_its_rows_and_their_sounds_and_a_mirror_its_own_effect(self):
         blank = {"CastSound": "", "Effect": "", "Mirror": 0, "CardForm": "", "EvolvedSpells": []}
         spells = {
             "Knight": ("spells_characters", dict(blank, Effect="Deploy", EvolvedSpells=["Knight_hero"])),
             "Fireball": ("spells_other", dict(blank, CastSound="soundbanks/f/cast")),
-            "Mirror": ("spells_other", dict(blank, CastSound="soundbanks/f/cast", Mirror=1)),
+            "Mirror": ("spells_other", dict(blank, CastSound="soundbanks/f/cast", Effect="Glass", Mirror=1)),
+            "Odd": ("spells_other", dict(blank, EvolvedSpells=["Odd_EV1"])),
+            "Odd_EV1": ("spells_evolved", dict(blank, Mirror=1)),
             "Knight_hero": ("spells_hero_form", dict(blank, Effect="Deploy", CardForm="HeroForm")),
         }
-        effects = {"Deploy": {"RenderableComponents": [{"Sound": "soundbanks/u/deploy"}]}}
+        effects = {
+            "Deploy": {"RenderableComponents": [{"Sound": "soundbanks/u/deploy"}]},
+            "Glass": {"RenderableComponents": [{"Sound": "soundbanks/m/glass"}]},
+        }
         keys, gaps = set(), []
         moments = bake.walk_plays(spells, effects, keys, gaps)
         self.assertEqual(
@@ -654,16 +659,21 @@ class Tables(unittest.TestCase):
                 "play\tKnight\tBASIC\tKnight",
                 "play\tKnight\tHERO\tKnight_hero",
                 "play\tFireball\tBASIC\tFireball",
+                "mirror\tMirror",
+                "play\tOdd\tBASIC\tOdd",
                 "moment\tFireball\tSPELL.CastSound\t0\t0\tf/cast\t0",
                 "moment\tFireball\tSPELL.CastSound\t1\t0\tf/cast\t0",
                 "moment\tKnight\tSPELL.Effect\t0\t0\tu/deploy\t0",
                 "moment\tKnight\tSPELL.Effect\t1\t0\tu/deploy\t0",
                 "moment\tKnight_hero\tSPELL.Effect\t0\t0\tu/deploy\t0",
                 "moment\tKnight_hero\tSPELL.Effect\t1\t0\tu/deploy\t0",
+                # The Mirror's own row: its Effect, never its CastSound (audio-036).
+                "moment\tMirror\tSPELL.Effect\t0\t0\tm/glass\t0",
+                "moment\tMirror\tSPELL.Effect\t1\t0\tm/glass\t0",
             ],
         )
-        self.assertEqual(keys, {"f/cast", "u/deploy"})
-        self.assertEqual([g[:2] for g in gaps], [("play", "Mirror BASIC")])
+        self.assertEqual(keys, {"f/cast", "u/deploy", "m/glass"})
+        self.assertEqual([g[:2] for g in gaps], [("play", "Odd EVOLVED")])
 
     def test_event_keys(self):
         self.assertEqual(bake.event_key("soundbanks/card/card_x"), "card/card_x")

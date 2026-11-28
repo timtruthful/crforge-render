@@ -76,6 +76,9 @@ class CueRulesTest {
           "moment\tFireball\tSPELL.CastSound\t0\t0\tb/cast",
           "moment\tFireball\tSPELL.CastSound\t1\t0\tb/cast",
           "moment\tFireball\tSPELL.Effect\t0\t0\tb/fireball_effect",
+          "mirror\tMirror",
+          "moment\tMirror\tSPELL.Effect\t0\t0\tb/mirror_glass",
+          "moment\tMirror\tSPELL.Effect\t1\t0\tb/mirror_glass",
           "global\twarn:60\tb/w60",
           "global\twarn:10\tb/w10",
           "global\tmusic:180\tb/m180",
@@ -127,6 +130,7 @@ class CueRulesTest {
           event("b/hero_deploy"),
           event("b/cast"),
           event("b/fireball_effect"),
+          event("b/mirror_glass"),
           event("b/limit"));
 
   private static String event(String key) {
@@ -715,7 +719,40 @@ class CueRulesTest {
   void aCardTheBakeNamesNoRowForSoundsNothing() throws IOException {
     CueRules rules = new CueRules(manifest());
     rules.tick(played(1));
-    assertThat(rules.tick(played(2, play(0, "Mirror", CardForm.BASIC), play(0, "Mirror", CardForm.EVOLVED)))).isEmpty();
+    assertThat(rules.tick(played(2, play(0, "Nothing", CardForm.BASIC)))).isEmpty();
+  }
+
+  @Test
+  void aMirrorSoundsItsSidesLastCardsPlayThenItsOwnEffectAndNeverItsCastSound() throws IOException {
+    CueRules rules = new CueRules(manifest());
+    rules.tick(played(1));
+    // With no card told before it, only the Mirror's own Effect.
+    assertThat(rules.tick(played(2, play(0, "Mirror", CardForm.BASIC))))
+        .extracting(Cue::source)
+        .containsExactly("SPELL.Effect:Mirror");
+    rules.tick(played(3, play(0, "Fireball", CardForm.BASIC), play(1, "Knight", CardForm.BASIC)));
+    // Side 0 repeats its Fireball, side 1 its Knight; a Mirror is never the card repeated.
+    List<Cue> cues =
+        rules.tick(
+            played(4, play(0, "Mirror", CardForm.BASIC), play(1, "Mirror", CardForm.BASIC), play(0, "Mirror", CardForm.BASIC)));
+    assertThat(cues)
+        .extracting(Cue::source)
+        .containsExactly(
+            "SPELL.CastSound:Fireball",
+            "SPELL.Effect:Fireball",
+            "SPELL.Effect:Mirror",
+            "SPELL.Effect:Knight",
+            "SPELL.Effect:Mirror",
+            "SPELL.CastSound:Fireball",
+            "SPELL.Effect:Fireball",
+            "SPELL.Effect:Mirror");
+    assertThat(cues).extracting(Cue::side).containsExactly(0, 0, 0, 1, 1, 0, 0, 0);
+    // A reset forgets the last cards.
+    rules.reset();
+    rules.tick(played(5));
+    assertThat(rules.tick(played(6, play(0, "Mirror", CardForm.BASIC))))
+        .extracting(Cue::source)
+        .containsExactly("SPELL.Effect:Mirror");
   }
 
   @Test
