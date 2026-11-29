@@ -14,6 +14,7 @@ import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * Draws a 3D actor offscreen, as W-17 recommended (docs/findings/3d-pipeline.md): posed on the
@@ -185,9 +186,18 @@ final class ActorPainter implements AutoCloseable {
 
   /**
    * Half the side of the square an actor's image covers, in model units: enough for any vertex of
-   * any frame of its clips, where its model node puts it.
+   * any frame of its clips, where its model node puts it, and of its riders', wherever their bones
+   * take them.
    */
   static float halfSide(Actor3d actor) {
+    float half = ownHalfSide(actor);
+    for (Actor3d.Rider rider : actor.riders) {
+      half = Math.max(half, rider.boneReach() + ownHalfSide(rider.actor()));
+    }
+    return half;
+  }
+
+  private static float ownHalfSide(Actor3d actor) {
     float scale = Math.max(actor.modelScale[0], Math.max(actor.modelScale[1], actor.modelScale[2]));
     float height = Math.max(Math.abs(actor.low), Math.abs(actor.high));
     float offset =
@@ -233,26 +243,25 @@ final class ActorPainter implements AutoCloseable {
             Math.min(MAX_PIXELS, (int) Math.ceil(2 * half * GAME_UNITS_PER_MODEL_UNIT * pixelsPerGameUnit)));
     Actor3d.State state = actor.states.get(shown.state());
     Actor3d.Clip clip = actor.clips.get(state.clip());
-    int count = actor.vertexCount();
-    if (positions.length < 3 * count) {
-      positions = new float[3 * count];
-      normals = new float[3 * count];
-      vertices = new float[FLOATS_A_VERTEX * count];
+    float[][] world = Pose3d.world(actor, clip, shown.frame());
+    Mesh mesh = posed(actor, world, null, shown.yaw());
+    // Each rider at its bone (docs/findings/3d-more-actors.md, "Mount points"), drawn into the same
+    // target with the same depth, so the carrier and its riders hide each other where they overlap.
+    int riders = actor.riders.size();
+    Mesh[] riderMeshes = new Mesh[riders];
+    Actor3d.State[] riderStates = new Actor3d.State[riders];
+    for (int k = 0; k < riders; k++) {
+      Actor3d rider = actor.riders.get(k).actor();
+      Scene.RiderPose pose = shown.riders().get(k);
+      riderStates[k] = rider.states.get(pose.state());
+      Actor3d.Clip riderClip = rider.clips.get(riderStates[k].clip());
+      riderMeshes[k] =
+          posed(
+              rider,
+              Pose3d.world(rider, riderClip, pose.frame()),
+              Pose3d.mount(world[actor.riders.get(k).node()]),
+              shown.yaw());
     }
-    Pose3d.skin(actor, Pose3d.world(actor, clip, shown.frame()), shown.yaw(), positions, normals);
-    for (int v = 0; v < count; v++) {
-      int at = FLOATS_A_VERTEX * v;
-      vertices[at] = positions[3 * v];
-      vertices[at + 1] = positions[3 * v + 1];
-      vertices[at + 2] = positions[3 * v + 2];
-      vertices[at + 3] = normals[3 * v];
-      vertices[at + 4] = normals[3 * v + 1];
-      vertices[at + 5] = normals[3 * v + 2];
-      vertices[at + 6] = actor.uvs[2 * v];
-      vertices[at + 7] = actor.uvs[2 * v + 1];
-    }
-    Mesh mesh = meshes.computeIfAbsent(actor.name, name -> mesh(actor));
-    mesh.setVertices(vertices, 0, FLOATS_A_VERTEX * count);
 
     viewport.clear();
     Gdx.gl.glGetIntegerv(GL20.GL_VIEWPORT, viewport);
@@ -285,16 +294,20 @@ final class ActorPainter implements AutoCloseable {
     shader.setUniformf("u_light", c[0] * strength, c[1] * strength, c[2] * strength);
     float[] a = actor.ambient;
     shader.setUniformf("u_ambient", a[0], a[1], a[2]);
-    for (Actor3d.Part part : actor.parts) {
-      Actor3d.Texture diffuse = actor.textures.get(part.texture());
-      if (diffuse.effect() != null || !shown.shows(state, part)) {
-        continue;
-      }
-      texture(diffuse.file()).bind(0);
-      shader.setUniformf("u_srgb", diffuse.srgb() ? 1f : 0f);
-      mesh.render(shader, GL20.GL_TRIANGLES, part.first(), part.count());
+    opaque(actor, mesh, part -> shown.shows(state, part));
+    for (int k = 0; k < riders; k++) {
+      Actor3d.State riderState = riderStates[k];
+      Scene.RiderPose pose = shown.riders().get(k);
+      opaque(actor.riders.get(k).actor(), riderMeshes[k], part -> pose.shows(riderState, part));
     }
-    effects(shown, actor, state, mesh, half, seconds);
+    boolean[] effectBound = {false};
+    effects(actor, mesh, part -> shown.shows(state, part), half, seconds, effectBound, actor);
+    for (int k = 0; k < riders; k++) {
+      Actor3d.State riderState = riderStates[k];
+      Scene.RiderPose pose = shown.riders().get(k);
+      effects(
+          actor.riders.get(k).actor(), riderMeshes[k], part -> pose.shows(riderState, part), half, seconds, effectBound, actor);
+    }
 
     Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
     Gdx.gl.glDepthMask(true);
@@ -306,18 +319,68 @@ final class ActorPainter implements AutoCloseable {
   }
 
   /**
+   * Poses an actor's vertices, skinned at a pose, placed by place when not null and turned by the
+   * yaw, into its mesh.
+   */
+  private Mesh posed(Actor3d actor, float[][] world, float[] place, float yaw) {
+    int count = actor.vertexCount();
+    if (positions.length < 3 * count) {
+      positions = new float[3 * count];
+      normals = new float[3 * count];
+      vertices = new float[FLOATS_A_VERTEX * count];
+    }
+    Pose3d.skin(actor, world, place, yaw, positions, normals);
+    for (int v = 0; v < count; v++) {
+      int at = FLOATS_A_VERTEX * v;
+      vertices[at] = positions[3 * v];
+      vertices[at + 1] = positions[3 * v + 1];
+      vertices[at + 2] = positions[3 * v + 2];
+      vertices[at + 3] = normals[3 * v];
+      vertices[at + 4] = normals[3 * v + 1];
+      vertices[at + 5] = normals[3 * v + 2];
+      vertices[at + 6] = actor.uvs[2 * v];
+      vertices[at + 7] = actor.uvs[2 * v + 1];
+    }
+    Mesh mesh = meshes.computeIfAbsent(actor.name, name -> mesh(actor));
+    mesh.setVertices(vertices, 0, FLOATS_A_VERTEX * count);
+    return mesh;
+  }
+
+  /** An actor's opaque parts that show, each with its material's diffuse texture. */
+  private void opaque(Actor3d actor, Mesh mesh, Predicate<Actor3d.Part> shows) {
+    for (Actor3d.Part part : actor.parts) {
+      Actor3d.Texture diffuse = actor.textures.get(part.texture());
+      if (diffuse.effect() != null || !shows.test(part)) {
+        continue;
+      }
+      texture(diffuse.file()).bind(0);
+      shader.setUniformf("u_srgb", diffuse.srgb() ? 1f : 0f);
+      mesh.render(shader, GL20.GL_TRIANGLES, part.first(), part.count());
+    }
+  }
+
+  /**
    * The effect parts, in the model's order, over the opaque ones: each blended into the target by its
    * blend mode, its colour premultiplied as the target's is (the alpha channel takes {@code ONE,
    * ONE_MINUS_SRC_ALPHA} for {@code alpha} and is left as it is for {@code additive_alpha}).
+   *
+   * @param bound whether the effect shader is bound, set once it is
+   * @param seen the actor whose camera the image is seen through
    */
-  private void effects(Scene.Actor shown, Actor3d actor, Actor3d.State state, Mesh mesh, float half, float seconds) {
-    boolean bound = false;
+  private void effects(
+      Actor3d actor,
+      Mesh mesh,
+      Predicate<Actor3d.Part> shows,
+      float half,
+      float seconds,
+      boolean[] bound,
+      Actor3d seen) {
     for (Actor3d.Part part : actor.parts) {
       Actor3d.Effect effect = actor.textures.get(part.texture()).effect();
-      if (effect == null || !shown.shows(state, part)) {
+      if (effect == null || !shows.test(part)) {
         continue;
       }
-      if (!bound) {
+      if (!bound[0]) {
         if (effectShader == null) {
           effectShader = new ShaderProgram(VERTEX, EFFECT_FRAGMENT);
           if (!effectShader.isCompiled()) {
@@ -325,11 +388,11 @@ final class ActorPainter implements AutoCloseable {
           }
         }
         effectShader.bind();
-        effectShader.setUniformMatrix4fv("u_view", view(actor, half), 0, 16);
+        effectShader.setUniformMatrix4fv("u_view", view(seen, half), 0, 16);
         effectShader.setUniformf("u_time", seconds);
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glDepthMask(false);
-        bound = true;
+        bound[0] = true;
       }
       if (effect.additive()) {
         Gdx.gl.glBlendFuncSeparate(GL20.GL_SRC_ALPHA, GL20.GL_ONE, GL20.GL_ZERO, GL20.GL_ONE);

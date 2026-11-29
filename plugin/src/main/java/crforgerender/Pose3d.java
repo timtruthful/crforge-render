@@ -4,7 +4,8 @@ package crforgerender;
  * Poses a 3D actor at a clip's frame, on the processor: each node's local transform from the clip
  * or its rest pose, multiplied down the node tree, then each vertex skinned by its four joints'
  * world matrix times inverse bind matrix (glTF 2.0, "Skins"). Then the prefab's model node places
- * and scales it, and the actor turns about its vertical axis.
+ * and scales it, a rider is placed at its carrier's bone, and the actor turns about its vertical
+ * axis.
  *
  * <p>Plain float arithmetic and {@link StrictMath}, so the same frame gives the same vertices on
  * every machine. Matrices are column-major 4x4, as glTF's.
@@ -49,6 +50,17 @@ final class Pose3d {
    * @param normals where the normals go, unit length
    */
   static void skin(Actor3d actor, float[][] world, float yawDegrees, float[] positions, float[] normals) {
+    skin(actor, world, null, yawDegrees, positions, normals);
+  }
+
+  /**
+   * As {@link #skin(Actor3d, float[][], float, float[], float[])}, for an actor placed in another's
+   * space before the yaw: a rider, at its carrier's bone ({@link #mount}).
+   *
+   * @param place a rotation and translation, column-major, or null for none
+   */
+  static void skin(
+      Actor3d actor, float[][] world, float[] place, float yawDegrees, float[] positions, float[] normals) {
     int joints = actor.joints.length;
     float[][] skin = new float[joints][];
     for (int j = 0; j < joints; j++) {
@@ -77,6 +89,13 @@ final class Pose3d {
       float x = (m[0] * px + m[4] * py + m[8] * pz + m[12]) * scale[0] + offset[0];
       float y = (m[1] * px + m[5] * py + m[9] * pz + m[13]) * scale[1] + offset[1];
       float z = (m[2] * px + m[6] * py + m[10] * pz + m[14]) * scale[2] + offset[2];
+      if (place != null) {
+        float placedX = place[0] * x + place[4] * y + place[8] * z + place[12];
+        float placedY = place[1] * x + place[5] * y + place[9] * z + place[13];
+        z = place[2] * x + place[6] * y + place[10] * z + place[14];
+        x = placedX;
+        y = placedY;
+      }
       positions[3 * v] = cos * x - sin * y;
       positions[3 * v + 1] = sin * x + cos * y;
       positions[3 * v + 2] = z;
@@ -88,6 +107,13 @@ final class Pose3d {
       float qx = m[0] * nx + m[4] * ny + m[8] * nz;
       float qy = m[1] * nx + m[5] * ny + m[9] * nz;
       float qz = m[2] * nx + m[6] * ny + m[10] * nz;
+      if (place != null) {
+        float placedX = place[0] * qx + place[4] * qy + place[8] * qz;
+        float placedY = place[1] * qx + place[5] * qy + place[9] * qz;
+        qz = place[2] * qx + place[6] * qy + place[10] * qz;
+        qx = placedX;
+        qy = placedY;
+      }
       float length = (float) Math.sqrt(qx * qx + qy * qy + qz * qz);
       if (length > 0) {
         qx /= length;
@@ -98,6 +124,31 @@ final class Pose3d {
       normals[3 * v + 1] = sin * qx + cos * qy;
       normals[3 * v + 2] = qz;
     }
+  }
+
+  /**
+   * Where a rider is placed in its carrier's model, from the bone's matrix there: the bone's
+   * translation and its rotation, each axis brought to unit length, so the bone's scale is left out,
+   * as client 16.402.20's mount component sets a rider's node from the bone's matrix decomposed into
+   * translation, rotation and scale, the scale unused ({@code FUN_008f116c}, {@code FUN_01537810};
+   * docs/findings/3d-more-actors.md, "Mount points"). An axis of length 0 is kept as it is, as the
+   * client's decomposition divides by 1 there.
+   */
+  static float[] mount(float[] bone) {
+    float[] place = bone.clone();
+    for (int axis = 0; axis < 3; axis++) {
+      int at = 4 * axis;
+      float length =
+          (float) Math.sqrt(place[at] * place[at] + place[at + 1] * place[at + 1] + place[at + 2] * place[at + 2]);
+      if (length != 0) {
+        place[at] /= length;
+        place[at + 1] /= length;
+        place[at + 2] /= length;
+      }
+      place[at + 3] = 0;
+    }
+    place[15] = 1;
+    return place;
   }
 
   /**

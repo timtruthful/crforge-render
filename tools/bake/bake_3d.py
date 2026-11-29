@@ -65,10 +65,10 @@ from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, attack_order, nu
 # the evolved Angry Barbarians and the hero Barbarian Barrel, whose states are Selectors on PropState,
 # the value the battle sets, then the hero Electro Wizard, whose ability attacks have no release
 # marker, so the client never switches to them, then the hero Dark Prince on foot and its mount,
-# which its ability makes, the prince's states hiding its shield from before their clips' start
-# (docs/findings/3d-more-actors.md). The mounted hero Dark Prince (`DarkPrinceHero`) bakes too but is
-# left out: its rhino is a rider on a mount point (mount_points), which the plugin does not draw.
-# Every other 3D form is refused by a gate here or is left out for a reason that page lists.
+# which its ability makes, the prince's states hiding its shield from before their clips' start,
+# then the mounted hero Dark Prince, whose rhino is a rider its prefab hangs on a mount point
+# (bake_riders; docs/findings/3d-more-actors.md). Every other 3D form is refused by a gate here or
+# is left out for a reason that page lists.
 ACTORS = (
     "MinionGiant",
     "ElectroGiant_EV1",
@@ -99,6 +99,7 @@ ACTORS = (
     "ElectroWizardHero",
     "DarkPrinceHero_Walking",
     "DarkPrinceHero_Mount",
+    "DarkPrinceHero",
 )
 
 GLOBALS = "assets/csv_client/client_globals.csv"
@@ -127,7 +128,7 @@ ASM_COMPONENT = 5003
 LIGHT_COMPONENT = 5007
 CAMERA_COMPONENT = 5011
 # A model node's mount points: each names a bone and a prefab (its `Rider`) the client hangs there
-# (the hero Dark Prince's rhino, the hero Berserker's bear mask). Not drawn (mount_points).
+# (the hero Dark Prince's rhino, the hero Berserker's bear mask; bake_riders).
 MOUNT_COMPONENT = 5022
 
 # KTX2 (Khronos KTX 2.0 specification, section 3): identifier, then nine uint32 fields, then the
@@ -525,8 +526,7 @@ def prefab_parts(prefab):
 
 def mount_points(prefab):
     """Each mount point of a prefab's nodes: the bone it names and the prefab hung there, in tree
-    order. The plugin does not draw a rider: the bake lists each as not drawn, and an actor whose
-    rider is its body is left out of ACTORS (docs/findings/3d-more-actors.md, "Mount points")."""
+    order (docs/findings/3d-more-actors.md, "Mount points"; bake_riders)."""
     found = []
 
     def walk(node):
@@ -553,8 +553,8 @@ def asm_states(asm, remapping):
     is baked the same way, with its parameter's name and its `DefaultValue` (0 where none is given),
     the value the client gives every parameter when it makes the actor: the battle sets it by
     `ActionSetAnimationModifier`, and the presentation API tells the value set (PROP_PARAMETER). A
-    `Selector` on any other parameter is refused: `MountState`, which the client's mount code sets,
-    is not drawn. A reachable state of any other type, a `Random` over
+    `Selector` on any other parameter is refused: `MountState`, which the client's mount code sets
+    to 1 while a rider is hung, no baked ASM selects on. A reachable state of any other type, a `Random` over
     one, or a `Random` with `Loop` (which the client draws again on each pass, and the plugin does
     not) is refused, so that no state is shown as another. A `HideMesh` event is baked as the
     geometries it hides and its frames (hide_events); one this bake cannot time is refused, since
@@ -1344,97 +1344,18 @@ class Context:
 
 def bake_actor(context, name, gaps):
     """One actor from its row: its baked data and its diffuse image. Appends what is not baked to gaps."""
-    rows, scene, file_of, read = context.rows, context.scene, context.file_of, context.read
-    remapping, camera, light, convert_dir = context.remapping, context.camera, context.light, context.convert_dir
+    rows, scene = context.rows, context.scene
+    remapping, camera, light = context.remapping, context.camera, context.light
     row = rows.merged(("CHARACTER", name))
     if not row.get("PrefabAsset"):
         raise Refused("%s has no PrefabAsset" % name)
     prefab_path = row["PrefabAsset"]
     prefab = scene(prefab_path)
     part = prefab_parts(prefab)
-    overrides = []
-    for override in part.get("overrides", []):
-        resolved = resolve_rmat(file_of(override["material"]), read)
-        check_override(resolved)
-        overrides.append(dict(override, resolved=resolved))
     asm = scene(part["asm"])
     states = asm_states(asm, remapping)
-    model_file = os.path.join(convert_dir, name + "_geo.glb")
-    with open(model_file, "wb") as out:
-        out.write(read(file_of(part["model"])))
-    model = materials = new_index = model_names = None
-    clips = {}
-    for state in sorted(states):
-        clip_path = states[state].get("clip")
-        if clip_path is None or clip_path in clips:
-            continue
-        clip_file = os.path.join(convert_dir, "%s_%d.glb" % (name, len(clips)))
-        with open(clip_file, "wb") as out:
-            out.write(read(file_of(clip_path)))
-        gltf, binary = read_glb(convert(context.python, context.converter, model_file, clip_file, clip_file + ".gltf.glb"))
-        if model is None:
-            model, materials, new_index = read_model(gltf, binary, overrides)
-            model_names = [node.get("name", "") for node in gltf["nodes"]]
-        clips[clip_path] = read_clip(gltf, binary, new_index, model["nodes"], model_names)
-    textures, images = [], []
-    for index, material in enumerate(materials):
-        override = material.get("override")
-        if override is not None and override["resolved"]["shader"] == EFFECT_SHADER:
-            # check_override has refused any blend mode not drawn. The client uses an effect
-            # material as it is, with nothing taken from the embedded one.
-            effect = effect_material(override["resolved"])
-            files = {}
-            for slot, path in effect["textures"].items():
-                image, _ = decode_ktx2(read("assets/" + path))
-                files[slot] = "%s_%d_%s.png" % (name, index, slot)
-                images.append((files[slot], image))
-            effect["textures"] = {slot: {"source": effect["textures"][slot], "file": files[slot]} for slot in sorted(files)}
-            textures.append(
-                {
-                    "material": material.get("name", ""),
-                    "shader": EFFECT_SHADER,
-                    "override": override["resolved"]["chain"],
-                    "file": files["mainTex"],
-                    "srgb": False,
-                    "effect": effect,
-                }
-            )
-            continue
-        if override is None:
-            shader = material.get("extensions", {}).get("SC_shader", {})
-            slots = shader.get("variables", {}).get("textures", {})
-            if "diffuseTex" not in slots:
-                raise Refused("%s's material %s names no diffuse texture" % (name, material.get("name")))
-            if shader.get("blendMode") != DRAWN_BLEND_MODE:
-                raise Refused("%s's material %s has blendMode %s" % (name, material.get("name"), shader.get("blendMode")))
-            shader_name = shader.get("shader")
-        else:
-            # check_override has refused any other shader and a stated field 6.
-            embedded = material["embedded"].get("extensions", {}).get("SC_shader", {}).get("variables", {}).get("textures", {})
-            slots = overlay_textures(override["resolved"], embedded)
-            if "diffuseTex" not in slots:
-                raise Refused("%s's material override %s and its embedded material give no diffuse texture" % (name, material.get("name")))
-            shader_name = override["resolved"]["shader"]
-        image, srgb = decode_ktx2(read("assets/" + slots["diffuseTex"].split("#")[0]))
-        texture = {
-            "material": material.get("name", ""),
-            "shader": shader_name,
-            "diffuse": slots["diffuseTex"].split("#")[0],
-            "srgb": srgb,
-            "file": "%s_%d_diffuse.png" % (name, index),
-        }
-        if override is not None:
-            texture["override"] = override["resolved"]["chain"]
-        textures.append(texture)
-        images.append((texture["file"], image))
-        for slot in sorted(slots):
-            if slot != "diffuseTex":
-                gaps.append({"actor": name, "material": material.get("name", ""), "texture": slot, "why": "not drawn: the shading is approximated"})
-    for state in sorted(states):
-        for event in states[state]["unbakedEvents"]:
-            gaps.append({"actor": name, "state": state, "event": event, "why": "not drawn or played from the ASM"})
-    for point in mount_points(prefab):
-        gaps.append({"actor": name, "mountPoint": point["bone"], "rider": point["rider"], "why": "not drawn: the plugin hangs no rider on a mount point"})
+    model, clips, textures, images = bake_model(context, name, part, states, gaps, {"actor": name})
+    riders = bake_riders(context, name, prefab, part, model, clips, gaps, images)
     check_rates(states, clips)
     check_hides(states, model, clips)
     forward, pairs, face_source = face_direction(model)
@@ -1456,7 +1377,175 @@ def bake_actor(context, name, gaps):
         "light": light,
         **model,
     }
+    if riders:
+        # Written only for an actor with a rider drawn, so every other actor's bytes stay.
+        actor["riders"] = riders
     return actor, images
+
+
+def bake_model(context, label, part, states, gaps, gap):
+    """A prefab part's model, its states' clips and its materials' textures, with the images to write,
+    each file named from label. Appends what is not baked to gaps, each entry starting with gap."""
+    file_of, read, convert_dir = context.file_of, context.read, context.convert_dir
+    overrides = []
+    for override in part.get("overrides", []):
+        resolved = resolve_rmat(file_of(override["material"]), read)
+        check_override(resolved)
+        overrides.append(dict(override, resolved=resolved))
+    model_file = os.path.join(convert_dir, label + "_geo.glb")
+    with open(model_file, "wb") as out:
+        out.write(read(file_of(part["model"])))
+    model = materials = new_index = model_names = None
+    clips = {}
+    for state in sorted(states):
+        clip_path = states[state].get("clip")
+        if clip_path is None or clip_path in clips:
+            continue
+        clip_file = os.path.join(convert_dir, "%s_%d.glb" % (label, len(clips)))
+        with open(clip_file, "wb") as out:
+            out.write(read(file_of(clip_path)))
+        gltf, binary = read_glb(convert(context.python, context.converter, model_file, clip_file, clip_file + ".gltf.glb"))
+        if model is None:
+            model, materials, new_index = read_model(gltf, binary, overrides)
+            model_names = [node.get("name", "") for node in gltf["nodes"]]
+        clips[clip_path] = read_clip(gltf, binary, new_index, model["nodes"], model_names)
+    textures, images = [], []
+    for index, material in enumerate(materials):
+        override = material.get("override")
+        if override is not None and override["resolved"]["shader"] == EFFECT_SHADER:
+            # check_override has refused any blend mode not drawn. The client uses an effect
+            # material as it is, with nothing taken from the embedded one.
+            effect = effect_material(override["resolved"])
+            files = {}
+            for slot, path in effect["textures"].items():
+                image, _ = decode_ktx2(read("assets/" + path))
+                files[slot] = "%s_%d_%s.png" % (label, index, slot)
+                images.append((files[slot], image))
+            effect["textures"] = {slot: {"source": effect["textures"][slot], "file": files[slot]} for slot in sorted(files)}
+            textures.append(
+                {
+                    "material": material.get("name", ""),
+                    "shader": EFFECT_SHADER,
+                    "override": override["resolved"]["chain"],
+                    "file": files["mainTex"],
+                    "srgb": False,
+                    "effect": effect,
+                }
+            )
+            continue
+        if override is None:
+            shader = material.get("extensions", {}).get("SC_shader", {})
+            slots = shader.get("variables", {}).get("textures", {})
+            if "diffuseTex" not in slots:
+                raise Refused("%s's material %s names no diffuse texture" % (label, material.get("name")))
+            if shader.get("blendMode") != DRAWN_BLEND_MODE:
+                raise Refused("%s's material %s has blendMode %s" % (label, material.get("name"), shader.get("blendMode")))
+            shader_name = shader.get("shader")
+        else:
+            # check_override has refused any other shader and a stated field 6.
+            embedded = material["embedded"].get("extensions", {}).get("SC_shader", {}).get("variables", {}).get("textures", {})
+            slots = overlay_textures(override["resolved"], embedded)
+            if "diffuseTex" not in slots:
+                raise Refused("%s's material override %s and its embedded material give no diffuse texture" % (label, material.get("name")))
+            shader_name = override["resolved"]["shader"]
+        image, srgb = decode_ktx2(read("assets/" + slots["diffuseTex"].split("#")[0]))
+        texture = {
+            "material": material.get("name", ""),
+            "shader": shader_name,
+            "diffuse": slots["diffuseTex"].split("#")[0],
+            "srgb": srgb,
+            "file": "%s_%d_diffuse.png" % (label, index),
+        }
+        if override is not None:
+            texture["override"] = override["resolved"]["chain"]
+        textures.append(texture)
+        images.append((texture["file"], image))
+        for slot in sorted(slots):
+            if slot != "diffuseTex":
+                gaps.append(dict(gap, material=material.get("name", ""), texture=slot, why="not drawn: the shading is approximated"))
+    for state in sorted(states):
+        for event in states[state]["unbakedEvents"]:
+            gaps.append(dict(gap, state=state, event=event, why="not drawn or played from the ASM"))
+    return model, clips, textures, images
+
+
+def rider_states(states):
+    """Refuses a rider's ASM state this bake does not pose a rider in. The carrier's controller gives
+    a rider's ASM the carrier's state by name, and its parameters (docs/findings/3d-more-actors.md,
+    "Mount points"); a `Random`'s draws and a `Selector`'s parameter in a rider's ASM are not
+    followed, nor a held hide, so only clip states with hides that end are drawn."""
+    for name, state in sorted(states.items()):
+        if "clip" not in state:
+            raise Refused("the rider's ASM state %s is a %s" % (name, "Random" if "random" in state else "Selector"))
+        if any(hide.get("held") for hide in state["hides"]):
+            raise Refused("the rider's ASM state %s holds a hide until the state changes" % name)
+
+
+def bone_reach(model, clips, bone):
+    """The furthest a bone's origin goes from the model's origin over every frame of its clips."""
+    reach = 0.0
+    for clip in clips.values():
+        for frame in range(clip["frames"]):
+            world = world_matrices(model["nodes"], pose_at(model, clip, frame))
+            reach = max(reach, math.sqrt(sum(v * v for v in apply4(world[bone], (0, 0, 0)))))
+    return reach
+
+
+def bake_riders(context, name, prefab, part, model, clips, gaps, images):
+    """The riders the carrier's mount points hang at their bones, each baked as an actor of its own
+    prefab, its images added to images (docs/findings/3d-more-actors.md, "Mount points"). The client's
+    mount component sets a rider's place to its bone's translation and rotation in the carrier's
+    model, each update, leaving out the bone's scale; the carrier's controller gives the rider's ASM
+    the carrier's state by name and frame. A rider this bake cannot draw is listed among the gaps,
+    and the carrier is drawn without it."""
+    riders = []
+    names = [node["name"] for node in model["nodes"]]
+    for index, point in enumerate(mount_points(prefab)):
+        label = "%s_rider%d" % (name, index)
+        gap = {"actor": name, "mountPoint": point["bone"], "rider": point["rider"]}
+        reasons = []
+        if part["pos"] != [0.0, 0.0, 0.0] or part["scl"] != [1.0, 1.0, 1.0]:
+            # The bone's matrix is the skin's; whether it holds the carrier's model node's place and
+            # scale is not read, so only a carrier whose model node leaves it alone is drawn.
+            reasons.append("the carrier's model node is placed or scaled")
+        try:
+            if names.count(point["bone"]) != 1:
+                raise Refused("the carrier's model has no one bone %s" % point["bone"])
+            rider_prefab = context.scene(point["rider"])
+            rider_part = prefab_parts(rider_prefab)
+            if mount_points(rider_prefab):
+                raise Refused("a rider with mount points of its own")
+            rider_asm = context.scene(rider_part["asm"])
+            states = asm_states(rider_asm, context.remapping)
+            rider_states(states)
+            rider_gaps = []
+            rider_model, rider_clips, textures, rider_images = bake_model(context, label, rider_part, states, rider_gaps, gap)
+            check_rates(states, rider_clips)
+            check_hides(states, rider_model, rider_clips)
+            reach, low, high = skinned_bounds(rider_model, list(rider_clips.values()))
+        except Refused as refused:
+            reasons.append(str(refused))
+        if reasons:
+            gaps.append(dict(gap, why="not drawn: %s" % "; ".join(reasons)))
+            continue
+        gaps.extend(rider_gaps)
+        images.extend(rider_images)
+        bone = names.index(point["bone"])
+        riders.append(
+            {
+                "bone": point["bone"],
+                "node": bone,
+                "boneReach": rounded(bone_reach(model, clips, bone)),
+                "rider": point["rider"],
+                "prefab": rider_part,
+                "textures": textures,
+                "asm": {"default": rider_asm["DefaultState"], "states": states},
+                "clips": {path: rider_clips[path] for path in sorted(rider_clips)},
+                "bounds": {"reach": rounded(reach), "low": rounded(low), "high": rounded(high)},
+                **rider_model,
+            }
+        )
+    return riders
 
 
 def environment(env):

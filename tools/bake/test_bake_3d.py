@@ -18,6 +18,8 @@ from bake_3d import (
     actor_row,
     asm_states,
     attack_sequence,
+    bake_riders,
+    bone_reach,
     check_hides,
     check_release,
     check_override,
@@ -37,6 +39,7 @@ from bake_3d import (
     release_frame,
     remap_table,
     resolve_rmat,
+    rider_states,
 )
 
 REMAPPING = {"AnimationStates": [{"AsmStateName": "Walk"}, {"AnimState": 1, "AsmStateName": "Idle"}, {"AnimState": 2, "AsmStateName": "Attack"}]}
@@ -583,8 +586,50 @@ class Scenes(unittest.TestCase):
             {"objectType": 5022, "MountPoints": [{"BoneName": "mountbone_s", "Rider": "sc3d/rhino_battle | u"}]}
         )
         self.assertEqual(mount_points(prefab), [{"bone": "mountbone_s", "rider": "sc3d/rhino_battle"}])
-        # A mount point is not drawn, but the model node is read as before.
+        # The model node is read as before; the rider is baked apart (bake_riders).
         self.assertEqual(prefab_parts(prefab)["model"], "m")
+
+    def test_a_riders_states_must_be_clip_states_with_hides_that_end(self):
+        clip = {"clip": "c", "hides": [{"part": "p", "from": 0, "to": 3}]}
+        rider_states({"Idle": clip, "Walk": dict(clip, hides=[])})
+        for state in ({"random": ["Idle"], "hides": []}, {"selector": [], "hides": []}, dict(clip, hides=[{"part": "p", "from": 2, "to": 9, "held": True}])):
+            with self.assertRaises(Refused):
+                rider_states({"Idle": clip, "Odd": state})
+
+    def test_a_rider_is_not_drawn_on_a_placed_carrier_or_a_bone_its_model_lacks_with_each_reason(self):
+        prefab = self.prefab()
+        prefab["data"]["children"][0]["components"].append(
+            {"objectType": 5022, "MountPoints": [{"BoneName": "mountbone_s", "Rider": "sc3d/rhino_battle | u"}]}
+        )
+        part = prefab_parts(prefab)
+        model = {"nodes": [{"name": "root", "parent": -1, "t": [0, 0, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1]}]}
+        gaps, images = [], []
+        # Neither reason needs the rider's prefab read, so no context is given.
+        self.assertEqual(bake_riders(None, "Carrier", prefab, part, model, {}, gaps, images), [])
+        self.assertEqual(
+            gaps,
+            [
+                {
+                    "actor": "Carrier",
+                    "mountPoint": "mountbone_s",
+                    "rider": "sc3d/rhino_battle",
+                    "why": "not drawn: the carrier's model node is placed or scaled; the carrier's model has no one bone mountbone_s",
+                }
+            ],
+        )
+        self.assertEqual(images, [])
+
+    def test_a_bones_reach_is_the_furthest_its_origin_goes_in_any_frame(self):
+        model = {
+            "nodes": [
+                {"name": "root", "parent": -1, "t": [0, 0, 0], "r": [0, 0, 0, 1], "s": [2, 2, 2]},
+                {"name": "mountbone_s", "parent": 0, "t": [0, 0, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1]},
+            ]
+        }
+        # The bone moves to (1.5, 2, 0) on frame 1, (3, 4, 0) under its parent's scale of 2: 5 from the origin.
+        clip = {"fps": 30, "frames": 2, "nodes": [{"node": 1, "trs": [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1.5, 2, 0, 0, 0, 0, 1, 1, 1, 1]}]}
+        self.assertAlmostEqual(bone_reach(model, {"c": clip}, 1), 5.0)
+        self.assertAlmostEqual(bone_reach(model, {"c": clip}, 0), 0.0)
 
     def test_reachable_states_are_baked_with_their_loop_and_markers(self):
         asm = {

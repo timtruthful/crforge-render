@@ -1222,4 +1222,138 @@ class Actor3dTest {
       assertThatThrownBy(() -> Actor3d.parse(propActor(0, untimed))).isInstanceOf(IllegalArgumentException.class);
     }
   }
+
+  /**
+   * The Giantling, its model node left at the origin, hanging a rider on its bone: a one-joint
+   * triangle with an idle and a walk, and, when asked, an attack (docs/findings/3d-more-actors.md,
+   * "Mount points").
+   */
+  private static String riderActor(boolean riderAttacks, String carrierPrefab) {
+    String attack =
+        riderAttacks ? ",\"Attack\":{\"clip\":\"r/idle\",\"loop\":false,\"markers\":{},\"hides\":[]}" : "";
+    String rider =
+        """
+        "riders":[{"bone":"bone","node":1,"boneReach":1.5,"rider":"r",
+         "prefab":{"pos":[0,0,0],"scl":[2,2,2]},
+         "nodes":[{"name":"root","parent":-1,"t":[0,0,0],"r":[0,0,0,1],"s":[1,1,1]}],
+         "joints":[0],
+         "inverseBind":[1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1],
+         "mesh":{"positions":[1,0,0, 0,1,0, 0,0,1],"normals":[1,0,0, 1,0,0, 1,0,0],
+          "uvs":[0,0, 1,0, 0,1],"joints":[0,0,0,0, 0,0,0,0, 0,0,0,0],
+          "weights":[1,0,0,0, 1,0,0,0, 1,0,0,0],"indices":[0,1,2],
+          "parts":[{"name":"rhino","first":0,"count":3,"material":0}]},
+         "clips":{"r/idle":{"fps":30,"frames":3,"nodes":[]},"r/walk":{"fps":30,"frames":5,"nodes":[]}},
+         "asm":{"default":"Idle","states":{
+          "Idle":{"clip":"r/idle","loop":false,"markers":{},"hides":[]},
+          "Walk":{"clip":"r/walk","loop":true,"markers":{},"hides":[]}%s}},
+         "bounds":{"reach":0.5,"low":0,"high":1},
+         "textures":[{"file":"Giantling_rider0_0_diffuse.png","srgb":true}]}],
+        """
+            .formatted(attack);
+    return ACTOR
+        .replace("\"prefab\":{\"pos\":[0,0.25,0],\"scl\":[0.75,0.75,0.75]}", carrierPrefab)
+        .replace("\"textures\":[{\"file\":\"Giantling_0", rider + "\"textures\":[{\"file\":\"Giantling_0");
+  }
+
+  private static final String AT_THE_ORIGIN = "\"prefab\":{\"pos\":[0,0,0],\"scl\":[1,1,1]}";
+
+  @Test
+  void aRiderHangsAtItsBoneSeenAndLitAsItsCarrier() {
+    Actor3d actor = Actor3d.parse(riderActor(false, AT_THE_ORIGIN));
+    assertThat(actor.riders).hasSize(1);
+    Actor3d.Rider rider = actor.riders.get(0);
+    assertThat(rider.bone()).isEqualTo("bone");
+    assertThat(rider.node()).isEqualTo(1);
+    assertThat(rider.actor().name).isEqualTo("Giantling/rider0");
+    assertThat(rider.actor().cameraForward).isSameAs(actor.cameraForward);
+    assertThat(rider.actor().ambient).isSameAs(actor.ambient);
+    assertThat(rider.actor().remap).isEmpty();
+    // Every other actor has none.
+    assertThat(actor().riders).isEmpty();
+  }
+
+  @Test
+  void aRiderOnAPlacedCarrierOrAtANodeThatIsNotItsBoneIsRefused() {
+    assertThatThrownBy(() -> Actor3d.parse(riderActor(false, "\"prefab\":{\"pos\":[0,0.25,0],\"scl\":[1,1,1]}")))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> Actor3d.parse(riderActor(false, AT_THE_ORIGIN).replace("\"node\":1,", "\"node\":2,")))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void aRiderIsPlacedByItsBonesTranslationAndRotationWithoutItsScale() {
+    // The bone a quarter turn about z, scaled by 3, at (1, 2, 3).
+    float[] bone = Pose3d.trs(new float[] {1, 2, 3}, 0, new float[] {0, 0, QUARTER, QUARTER}, 0, new float[] {3, 3, 3}, 0);
+    float[] place = Pose3d.mount(bone);
+    assertThat(place)
+        .containsExactly(new float[] {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1}, within(1e-6f));
+    Actor3d rider = Actor3d.parse(riderActor(false, AT_THE_ORIGIN)).riders.get(0).actor();
+    float[] positions = new float[9];
+    float[] normals = new float[9];
+    Pose3d.skin(rider, Pose3d.world(rider, null, 0), place, 0, positions, normals);
+    // (1, 0, 0), scaled by the rider's model node to (2, 0, 0), turned to (0, 2, 0), then moved.
+    assertThat(new float[] {positions[0], positions[1], positions[2]}).containsExactly(new float[] {1, 4, 3}, within(1e-5f));
+    assertThat(new float[] {normals[0], normals[1], normals[2]}).containsExactly(new float[] {0, 1, 0}, within(1e-5f));
+  }
+
+  @Test
+  void theImageHoldsTheRiderWhereverItsBoneGoes() {
+    Actor3d actor = Actor3d.parse(riderActor(false, AT_THE_ORIGIN));
+    // The carrier alone: sqrt(1 + 4). The rider: 1.5 from the bone, then sqrt(0.25 + 1) at scale 2.
+    float rider = 1.5f + (float) Math.sqrt(1.25) * 2;
+    assertThat(ActorPainter.halfSide(actor)).isCloseTo(Math.max((float) Math.sqrt(5), rider), within(1e-5f));
+  }
+
+  @Test
+  void aRiderShowsTheStateItsCarrierGivesAndKeepsItsOwnWhenItHasNone() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", Actor3d.parse(riderActor(false, AT_THE_ORIGIN))));
+    ForcedAnimationFrame none = ForcedAnimationFrame.NONE;
+    EntityFrame walking = giantling(1, EntityState.MOVING, none);
+    EntityFrame attacking = giantling(1, EntityState.ATTACKING, none);
+    actors.tick(tick(10, walking));
+    actors.tick(tick(11, walking));
+    actors.tick(tick(12, walking));
+    // Walk since tick 10, on its own clock: two ticks are 3 frames of a 5 frame loop.
+    assertThat(actors.scene(walking, 12, 0, 0, 0).riders()).containsExactly(new Scene.RiderPose("Walk", "r/walk", 3));
+    actors.tick(tick(13, attacking));
+    // The rider has no Attack: it keeps its Walk from tick 10, 4 frames on, wrapped at the loop.
+    Scene.Actor shown = actors.scene(attacking, 13, 0, 0, 0);
+    assertThat(shown.state()).isEqualTo("Attack");
+    assertThat(shown.riders()).containsExactly(new Scene.RiderPose("Walk", "r/walk", 0));
+    actors.tick(tick(14, walking));
+    // Walk given again: entered afresh.
+    assertThat(actors.scene(walking, 14, 0, 0, 0).riders()).containsExactly(new Scene.RiderPose("Walk", "r/walk", 0));
+    assertThat(shown.toString()).endsWith(", riders=[RiderPose[state=Walk, clip=r/walk, frame=0]]]");
+    assertThat(actors.scene(walking, 14, 0, 0, 0).toString()).contains("riders=");
+  }
+
+  @Test
+  void aRiderInTheGivenAttackTakesItsCarriersFrame() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", Actor3d.parse(riderActor(true, AT_THE_ORIGIN))));
+    EntityFrame attacking = giantling(1, EntityState.ATTACKING, ForcedAnimationFrame.NONE);
+    for (int tick = 10; tick <= 40; tick++) {
+      actors.tick(tick(tick, attacking));
+      Scene.Actor shown = actors.scene(attacking, tick, 0, 0, 0);
+      // The rider's attack clip has 3 frames and does not loop: the carrier's frame, held at its last.
+      assertThat(shown.riders()).containsExactly(new Scene.RiderPose("Attack", "r/idle", Math.min(shown.frame(), 2)));
+    }
+  }
+
+  @Test
+  void aRidersFrameIsGivenOnlyInTheStatesWhoseFrameTheClientGives() {
+    for (String token : List.of("attack1", "ability1", "dash1", "jump1")) {
+      assertThat(Actors3d.givesFrame(token, false)).isTrue();
+    }
+    for (String token : List.of("run1", "idle1", "deploy1")) {
+      assertThat(Actors3d.givesFrame(token, false)).isFalse();
+    }
+    assertThat(Actors3d.givesFrame("idle1", true)).isTrue();
+    Actor3d.Clip clip = new Actor3d.Clip(30, 5, new int[0], new float[0][]);
+    Actor3d.State loop = new Actor3d.State("Walk", "c", true, Map.of(), List.of(), List.of());
+    Actor3d.State once = new Actor3d.State("Idle", "c", false, Map.of(), List.of(), List.of());
+    assertThat(Actors3d.riderFrame(loop, clip, true, 6, 99)).isEqualTo(2);
+    assertThat(Actors3d.riderFrame(once, clip, true, 6, 99)).isEqualTo(4);
+    // Its own clock: 3 ticks are 4 frames.
+    assertThat(Actors3d.riderFrame(once, clip, false, 0, 3)).isEqualTo(4);
+  }
 }

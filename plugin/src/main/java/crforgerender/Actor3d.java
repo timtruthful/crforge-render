@@ -142,6 +142,17 @@ final class Actor3d {
     }
   }
 
+  /**
+   * A rider the actor's prefab hangs on a mount point (docs/findings/3d-more-actors.md, "Mount
+   * points"): the bone it hangs at, as a node of the carrier's skeleton, and its own actor. The
+   * client sets the rider's place to the bone's translation and rotation each update, without the
+   * bone's scale, and gives its ASM the carrier's state by name ({@link Actors3d}).
+   *
+   * @param boneReach the furthest the bone's origin goes from the carrier's origin in any frame of
+   *     its clips, for the image's size
+   */
+  record Rider(String bone, int node, float boneReach, Actor3d actor) {}
+
   /** A {@code Selector}'s entry: the state it enters when its parameter has this value. */
   record Switch(int value, String state) {}
 
@@ -346,14 +357,25 @@ final class Actor3d {
   /** Each material's diffuse texture, by the index a {@link Part} names. */
   final List<Texture> textures;
 
+  /** The riders its prefab hangs on its mount points, in the prefab's order; none for most. */
+  final List<Rider> riders;
+
   private Actor3d(JsonValue root) {
-    name = root.getString("name");
-    JsonValue row = root.get("row");
-    flyingHeight = row.getInt("flyingHeight");
-    hitSpeedMs = row.getInt("hitSpeedMs");
-    loadTimeMs = row.getInt("loadTimeMs");
-    deployTimeMs = row.getInt("deployTimeMs");
-    JsonValue sequence = row.get("attackSequence");
+    this(root, null, root.getString("name"));
+  }
+
+  /**
+   * An actor, or with a carrier, a rider of it: a rider has no row of its own, and is seen through
+   * its carrier's camera and lit by its carrier's light, as it is drawn into the carrier's image.
+   */
+  private Actor3d(JsonValue root, Actor3d carrier, String name) {
+    this.name = name;
+    JsonValue row = carrier == null ? root.get("row") : null;
+    flyingHeight = row == null ? 0 : row.getInt("flyingHeight");
+    hitSpeedMs = row == null ? 0 : row.getInt("hitSpeedMs");
+    loadTimeMs = row == null ? 0 : row.getInt("loadTimeMs");
+    deployTimeMs = row == null ? 0 : row.getInt("deployTimeMs");
+    JsonValue sequence = row == null ? null : row.get("attackSequence");
     List<Integer> sequenceList = new ArrayList<>();
     if (sequence != null) {
       for (int entry : sequence.asIntArray()) {
@@ -361,8 +383,8 @@ final class Actor3d {
       }
     }
     attackSequence = List.copyOf(sequenceList);
-    ingamePathfindVisible = row.getBoolean("ingamePathfindVisible", false);
-    equipShield = row.getBoolean("equipShield", false);
+    ingamePathfindVisible = row != null && row.getBoolean("ingamePathfindVisible", false);
+    equipShield = row != null && row.getBoolean("equipShield", false);
     JsonValue prefab = root.get("prefab");
     modelPos = prefab.get("pos").asFloatArray();
     modelScale = prefab.get("scl").asFloatArray();
@@ -545,31 +567,50 @@ final class Actor3d {
     }
     states = Map.copyOf(stateMap);
     Map<Integer, String> remapMap = new TreeMap<>();
-    for (JsonValue entry : root.get("remap")) {
-      remapMap.put(Integer.parseInt(entry.name), entry.asString());
+    // A rider has none: its carrier's state names its states (Actors3d).
+    JsonValue remapping = carrier == null ? root.get("remap") : null;
+    if (remapping != null) {
+      for (JsonValue entry : remapping) {
+        remapMap.put(Integer.parseInt(entry.name), entry.asString());
+      }
     }
     remap = Map.copyOf(remapMap);
-    float[] forward = root.get("face").get("forward").asFloatArray();
-    float dx = forward[0];
-    float dy = forward[1];
-    float length = (float) Math.sqrt(dx * dx + dy * dy);
-    if (length == 0) {
-      throw new IllegalArgumentException("a face with no direction on the ground");
+    if (carrier == null) {
+      float[] forward = root.get("face").get("forward").asFloatArray();
+      float dx = forward[0];
+      float dy = forward[1];
+      float length = (float) Math.sqrt(dx * dx + dy * dy);
+      if (length == 0) {
+        throw new IllegalArgumentException("a face with no direction on the ground");
+      }
+      faceX = dx / length;
+      faceY = dy / length;
+    } else {
+      // A rider turns with its carrier, by the bone's rotation: its own face is not read.
+      faceX = carrier.faceX;
+      faceY = carrier.faceY;
     }
-    faceX = dx / length;
-    faceY = dy / length;
     JsonValue bounds = root.get("bounds");
     reach = bounds.getFloat("reach");
     low = bounds.getFloat("low");
     high = bounds.getFloat("high");
-    JsonValue camera = root.get("camera");
-    cameraForward = camera.get("forward").asFloatArray();
-    cameraUp = camera.get("up").asFloatArray();
-    JsonValue light = root.get("light");
-    lightDirection = light.get("direction").asFloatArray();
-    lightIntensity = light.getFloat("intensity");
-    lightColor = unit(light.get("color").asIntArray());
-    ambient = unit(light.get("ambient").asIntArray());
+    if (carrier == null) {
+      JsonValue camera = root.get("camera");
+      cameraForward = camera.get("forward").asFloatArray();
+      cameraUp = camera.get("up").asFloatArray();
+      JsonValue light = root.get("light");
+      lightDirection = light.get("direction").asFloatArray();
+      lightIntensity = light.getFloat("intensity");
+      lightColor = unit(light.get("color").asIntArray());
+      ambient = unit(light.get("ambient").asIntArray());
+    } else {
+      cameraForward = carrier.cameraForward;
+      cameraUp = carrier.cameraUp;
+      lightDirection = carrier.lightDirection;
+      lightIntensity = carrier.lightIntensity;
+      lightColor = carrier.lightColor;
+      ambient = carrier.ambient;
+    }
     if (positions.length % 3 != 0
         || normals.length != positions.length
         || uvs.length / 2 != positions.length / 3
@@ -581,6 +622,31 @@ final class Actor3d {
     if (!states.containsKey(defaultState)) {
       throw new IllegalArgumentException(name + "'s default state is not baked");
     }
+    List<Rider> riderList = new ArrayList<>();
+    JsonValue riding = carrier == null ? root.get("riders") : null;
+    if (riding != null) {
+      if (!java.util.Arrays.equals(modelPos, new float[] {0, 0, 0})
+          || !java.util.Arrays.equals(modelScale, new float[] {1, 1, 1})) {
+        // The bone's matrix is the carrier's skin's; whether it holds the model node is not read.
+        throw new IllegalArgumentException(name + " hangs a rider but its model node is placed or scaled");
+      }
+      int index = 0;
+      for (JsonValue rider : riding) {
+        int node = rider.getInt("node");
+        String bone = rider.getString("bone");
+        if (node < 0 || node >= nodes.size() || !nodes.get(node).name().equals(bone)) {
+          throw new IllegalArgumentException(name + "'s rider hangs at node " + node + ", not its bone " + bone);
+        }
+        Actor3d actor = new Actor3d(rider, this, name + "/rider" + index);
+        if (!actor.states.values().stream().allMatch(state -> state.clip() != null && !state.holds())) {
+          // The bake draws a rider's clip states only (rider_states).
+          throw new IllegalArgumentException(name + "'s rider has a state that is not a clip state");
+        }
+        riderList.add(new Rider(bone, node, rider.getFloat("boneReach"), actor));
+        index++;
+      }
+    }
+    riders = List.copyOf(riderList);
     if (attackSequence.size() == 1) {
       throw new IllegalArgumentException(name + "'s attack sequence has one entry");
     }

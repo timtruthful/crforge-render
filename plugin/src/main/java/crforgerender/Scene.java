@@ -171,6 +171,8 @@ final class Scene {
    * @param alpha how opaque it is, 0 to 1
    * @param held the parts a held hide keeps hidden from an earlier entry of the state, by name, in
    *     order (docs/findings/3d-more-actors.md, "Hidden meshes")
+   * @param riders each rider's state and frame, in the order of the actor's {@link Actor3d#riders}
+   *     (docs/findings/3d-more-actors.md, "Mount points")
    */
   record Actor(
       int id,
@@ -184,10 +186,28 @@ final class Scene {
       float y,
       int lift,
       float alpha,
-      List<String> held) {
+      List<String> held,
+      List<RiderPose> riders) {
 
     Actor {
       held = List.copyOf(held);
+      riders = List.copyOf(riders);
+    }
+
+    Actor(
+        int id,
+        int side,
+        String name,
+        String state,
+        String clip,
+        int frame,
+        float yaw,
+        float x,
+        float y,
+        int lift,
+        float alpha,
+        List<String> held) {
+      this(id, side, name, state, clip, frame, yaw, x, y, lift, alpha, held, List.of());
     }
 
     /** Whether a part is drawn: not hidden at the clip's frame, nor held hidden. */
@@ -196,14 +216,26 @@ final class Scene {
     }
 
     /**
-     * The record's own text, with the held parts only where there are any, so a scene with none
-     * reads, and hashes, as before they were added.
+     * The record's own text, with the held parts and the riders only where there are any, so a
+     * scene with none reads, and hashes, as before they were added.
      */
     @Override
     public String toString() {
       return "Actor[id=" + id + ", side=" + side + ", name=" + name + ", state=" + state + ", clip=" + clip
           + ", frame=" + frame + ", yaw=" + yaw + ", x=" + x + ", y=" + y + ", lift=" + lift + ", alpha="
-          + alpha + (held.isEmpty() ? "" : ", held=" + held) + "]";
+          + alpha + (held.isEmpty() ? "" : ", held=" + held) + (riders.isEmpty() ? "" : ", riders=" + riders) + "]";
+    }
+  }
+
+  /**
+   * A rider's ASM state and the frame of its clip, as its carrier's controller has it shown
+   * (docs/findings/3d-more-actors.md, "Mount points").
+   */
+  record RiderPose(String state, String clip, int frame) {
+
+    /** Whether a part of the rider is drawn: not hidden at its clip's frame. */
+    boolean shows(Actor3d.State shown, Actor3d.Part part) {
+      return shown.shows(part, frame);
     }
   }
 

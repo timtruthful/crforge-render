@@ -87,6 +87,21 @@ final class Actors3d {
     int headingX;
 
     int headingY;
+
+    /** Each rider's state, in the order of the actor's {@link Actor3d#riders}. */
+    final List<RiderTrack> riders = new ArrayList<>();
+  }
+
+  /**
+   * A rider's state (docs/findings/3d-more-actors.md, "Mount points"): the state its ASM shows,
+   * since which tick, and the state name its carrier's controller last gave it.
+   */
+  private static final class RiderTrack {
+    String state;
+
+    int stateTick;
+
+    String given;
   }
 
   private static final float HIDDEN_ALPHA = 0.5f;
@@ -187,6 +202,25 @@ final class Actors3d {
         // Only for an actor with a held hide, so no other actor's draws move to another tick.
         String shownState = shownState(actor, track, entity);
         hold(track, shownState, shown(actor, track, entity, shownState, frame.tick()));
+      }
+      String given = givenState(actor, track, entity);
+      for (int k = 0; k < actor.riders.size(); k++) {
+        Actor3d rider = actor.riders.get(k).actor();
+        if (track.riders.size() <= k) {
+          // The rider's ASM starts in its default state, as every ASM does.
+          RiderTrack made = new RiderTrack();
+          made.state = rider.defaultState;
+          made.stateTick = frame.tick();
+          track.riders.add(made);
+        }
+        RiderTrack riding = track.riders.get(k);
+        if (!given.equals(riding.given)) {
+          riding.given = given;
+          if (rider.states.containsKey(given)) {
+            riding.state = given;
+            riding.stateTick = frame.tick();
+          }
+        }
       }
       kept.put(entity.id(), track);
     }
@@ -666,6 +700,51 @@ final class Actors3d {
         track.random);
   }
 
+  /**
+   * The ASM state name the carrier's controller gives its riders' ASMs: the state the carrier's
+   * slot names, before a {@code Selector}'s entry, which each ASM enters by its own parameters
+   * (client 16.402.20, {@code FUN_00e1333c}; docs/findings/3d-more-actors.md, "Mount points"). An
+   * attack drawn by the row's attack sequence gives its step's.
+   */
+  private static String givenState(Actor3d actor, Track track, EntityFrame entity) {
+    if (!track.forcing
+        && !actor.attackSequence.isEmpty()
+        && Scene.Units.action(entity, actor.ingamePathfindVisible).equals("attack1")) {
+      return actor.sequenceState(drawnStep(actor, entity, track.shownStep, entity.attack().sequenceIndex()));
+    }
+    return track.asked;
+  }
+
+  /**
+   * The battle states whose frame the client's character graphics give the actor's controller on
+   * each update, which hands it to every rider (client 16.402.20, {@code FUN_00940d44} and {@code
+   * FUN_00e1333c}; docs/findings/3d-more-actors.md, "Mount points"): an attack's from its timer, a
+   * cast's from its time, a dash's or a jump's from the time since it began, and a forced
+   * animation's. In any other the rider's own player runs its clip from the state's entry.
+   */
+  static boolean givesFrame(String token, boolean forcing) {
+    return forcing
+        || token.equals("attack1")
+        || token.equals("ability1")
+        || token.equals("dash1")
+        || token.equals("jump1");
+  }
+
+  /**
+   * A rider's frame: its carrier's, where the controller gives one ({@link #givesFrame}) and the
+   * rider shows the state given, else its clip's time since it entered its state; looping by its
+   * {@code Loop}, else held at its clip's last frame (client 16.402.20, {@code FUN_00e12f38}, which
+   * seeks the rider's clip to the frame given; what its player does past its clip's end is
+   * Believed to be what a clip of the carrier's does).
+   */
+  static int riderFrame(Actor3d.State state, Actor3d.Clip clip, boolean given, int carrierFrame, int ticksInState) {
+    long frame = given ? carrierFrame : (long) ticksInState * ClipClock.TICK_MS * clip.fps() / 1000;
+    if (state.loop() && clip.frames() > 1) {
+      return (int) (frame % (clip.frames() - 1));
+    }
+    return (int) Math.min(frame, clip.frames() - 1);
+  }
+
   /** An actor as a scene shows it, at a point, or null for an entity this does not draw. */
   Scene.Actor scene(EntityFrame entity, int tick, float x, float y, int bottomSide) {
     Track track = tracks.get(entity.id());
@@ -682,10 +761,22 @@ final class Actors3d {
     float viewY = bottomSide == 0 ? track.headingY : -track.headingY;
     float yaw = Pose3d.yaw(actor, viewX, viewY);
     int lift = entity.air() ? Projection.lift(actor.flyingHeight) : 0;
+    List<Scene.RiderPose> riders = new ArrayList<>();
+    boolean gives = givesFrame(Scene.Units.action(entity, actor.ingamePathfindVisible), track.forcing);
+    for (int k = 0; k < actor.riders.size(); k++) {
+      Actor3d rider = actor.riders.get(k).actor();
+      RiderTrack riding = track.riders.get(k);
+      Actor3d.State shownRider = rider.states.get(riding.state);
+      Actor3d.Clip clip = rider.clips.get(shownRider.clip());
+      int riderFrame =
+          riderFrame(shownRider, clip, gives && riding.state.equals(riding.given), frame, tick - riding.stateTick);
+      riders.add(new Scene.RiderPose(shownRider.name(), shownRider.clip(), riderFrame));
+    }
     return new Scene.Actor(
         entity.id(), entity.side(), entity.name(), state.name(), state.clip(), frame, yaw, x, y, lift,
         entity.hidden() ? HIDDEN_ALPHA : 1f,
-        shownState.equals(track.heldIn) ? List.copyOf(track.held) : List.of());
+        shownState.equals(track.heldIn) ? List.copyOf(track.held) : List.of(),
+        riders);
   }
 
   /** The lift of an actor's health bar: as a 2D flyer's, its row's flying height through the projection. */
