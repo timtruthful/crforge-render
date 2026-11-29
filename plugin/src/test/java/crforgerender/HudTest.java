@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.util.ArrayList;
 import java.util.List;
 import org.crforge.presentation.AbilityFrame;
+import org.crforge.presentation.CardForm;
 import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.SideFrame;
@@ -333,6 +334,78 @@ class HudTest {
   }
 
   @Test
+  void eachFormsFrameIsBakedByTheCardsRarityAndTheHeroFramesFromTheirOwnFile() {
+    assumeTrue(CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "hud.json") != null);
+    HudData hud = ArtLibrary.Baked.hud();
+    // card_forms.toml's EvoForm and HeroForm rows by the card's rarity (16.402.20, FUN_00a0acc8).
+    assertThat(hud.icon("Knight").frame(CardForm.EVOLVED)).isEqualTo("card_item_frame_evolution");
+    assertThat(hud.icon("Knight").frame(CardForm.HERO)).isEqualTo("card_item_frame_hero");
+    assertThat(hud.icon("Knight").frame(CardForm.BASIC)).isEqualTo("card_item_frame");
+    assertThat(hud.icon("Princess").frame(CardForm.EVOLVED)).isEqualTo("card_item_frame_evolution_legendary");
+    assertThat(hud.icon("ElectroWizard").frame(CardForm.HERO)).isEqualTo("card_item_frame_hero_legendary");
+    // A card with no such row has no such frame.
+    assertThat(hud.icon("Archer").frame(CardForm.HERO)).isEmpty();
+    assertThat(hud.frameFile("card_item_frame_hero")).isEqualTo("hud_ui_card_items");
+    assertThat(hud.frameFile("card_item_frame_evolution")).isEqualTo(HudPainter.UI);
+    assertThat(hud.frameFile("card_item_frame")).isEqualTo(HudPainter.UI);
+  }
+
+  @Test
+  void anEvolvedFrameKeepsItsMaskAroundTheChildTheFormsIconTakes() {
+    assumeTrue(CrForgeRenderPlugin.class.getResource(ArtLibrary.Baked.ROOT + "hud.json") != null);
+    for (String[] frame :
+        new String[][] {{"hud_ui", "card_item_frame_evolution"}, {"hud_ui_card_items", "card_item_frame_hero"}}) {
+      ScArt art = new ArtLibrary.Baked().art(frame[0]);
+      int id = art.exports.get(frame[1]);
+      ScArt.Clip clip = art.clips.get(id);
+      // Frame 0 in order: the mask's begin, its shape, its content's begin, card_image_evo, its end.
+      int[] placed = clip.frames()[0];
+      List<String> order = new ArrayList<>();
+      for (int i = 0; i < placed.length; i += 3) {
+        int object = clip.children()[placed[i]];
+        Integer kind = art.masks.get(object);
+        order.add(kind != null ? "mask" + kind : art.childName(id, placed[i]));
+      }
+      assertThat(order.subList(0, 5)).containsExactly("mask38", "", "mask39", HudPainter.FORM_ICON_CHILD, "mask40");
+      assertThat(clip.label("1")).isEqualTo(1);
+    }
+  }
+
+  @Test
+  void aCostBadgeShowsTheUnknownTextForAMirrorRowAndTheCostElse() {
+    HudData data =
+        HudData.parse(
+            "{\"bars\":{},\"units\":{},\"cards\":{"
+                + "\"Mirror\":{\"sc\":\"hud_ui_spells\",\"export\":\"mirror\",\"mirror\":true,\"manaUnknown\":true},"
+                + "\"Knight\":{\"sc\":\"hud_ui_spells\",\"export\":\"knight\"}},"
+                + "\"labels\":{\"TID_MANA_UNKNOWN\":\"?\"},\"fonts\":{},\"holdsOverlay\":[],"
+                + "\"dragObjectAlpha\":50,\"replayFraming\":{\"height\":1200,\"offset\":250}}");
+    assertThat(HudPainter.badgeText(new CardFrame("Mirror", 4, 11, false, true, 0, 0, false), data)).isEqualTo("?");
+    assertThat(HudPainter.badgeText(KNIGHT, data)).isEqualTo("3");
+    // With no frame files named, every frame is the HUD's own file's.
+    assertThat(data.frameFile("card_item_frame_hero")).isEqualTo(HudPainter.UI);
+  }
+
+  @Test
+  void aCardsFormIsEvolvedOrHeroAsTheForkTellsItAndAHeroPlayReadsItsHeroRow() {
+    assertThat(Hud.form(KNIGHT)).isEqualTo(CardForm.BASIC);
+    assertThat(Hud.form(new CardFrame("Knight", 3, 11, false, true, 0, 0, true, false))).isEqualTo(CardForm.EVOLVED);
+    assertThat(Hud.form(new CardFrame("Knight", 3, 11, false, true, 0, 0, false, true))).isEqualTo(CardForm.HERO);
+    assertThat(Hud.form(CardFrame.NONE)).isEqualTo(CardForm.BASIC);
+    HudData data =
+        HudData.parse(
+            "{\"bars\":{},\"units\":{},\"cards\":{"
+                + "\"Giant\":{\"sc\":\"hud_ui_spells\",\"export\":\"giant\",\"hero\":\"Giant_hero\","
+                + "\"deploy\":{\"summons\":true,\"ownTroops\":true}},"
+                + "\"Giant_hero\":{\"sc\":\"hud_ui_spells\",\"export\":\"giant_hero\",\"deploy\":{\"summons\":true}}},"
+                + "\"labels\":{},\"fonts\":{},\"holdsOverlay\":[],"
+                + "\"dragObjectAlpha\":50,\"replayFraming\":{\"height\":1200,\"offset\":250}}");
+    assertThat(data.deploy("Giant", CardForm.HERO))
+        .isEqualTo(new HudData.CardDeploy(true, false, false, false, false, false, false));
+    assertThat(data.deploy("Giant", CardForm.EVOLVED)).isEqualTo(data.deploy("Giant", CardForm.BASIC));
+  }
+
+  @Test
   void barTipGoesTwoPastTheWholeElixirsPlace() {
     assertThat(HudPainter.tipX(BAR_LEFT, 400, 6)).isCloseTo(BAR_LEFT + 240 + 2, within(1e-4f));
     assertThat(HudPainter.tipX(BAR_LEFT, 400, 0)).isCloseTo(BAR_LEFT + 2, within(1e-4f));
@@ -454,18 +527,18 @@ class HudTest {
                 + "\"deploy\":{\"summons\":true,\"fullLane\":true}},"
                 + "\"Fireball\":{\"sc\":\"hud_ui_spells\",\"export\":\"fireball\"}},"
                 + "\"labels\":{},\"fonts\":{},\"holdsOverlay\":[],\"dragObjectAlpha\":50,\"replayFraming\":{\"height\":1200,\"offset\":250}}");
-    assertThat(data.deploy("RoyalRecruits", false))
+    assertThat(data.deploy("RoyalRecruits", CardForm.BASIC))
         .isEqualTo(new HudData.CardDeploy(true, false, false, false, false, false, true));
-    assertThat(data.deploy("Fireball", false)).isEqualTo(HudData.CardDeploy.NONE);
-    assertThat(data.deploy("NoSuchCard", false)).isEqualTo(HudData.CardDeploy.NONE);
+    assertThat(data.deploy("Fireball", CardForm.BASIC)).isEqualTo(HudData.CardDeploy.NONE);
+    assertThat(data.deploy("NoSuchCard", CardForm.BASIC)).isEqualTo(HudData.CardDeploy.NONE);
     // Shown for a troop, kept by Rage, cleared by Fireball, kept cleared by Rage, cleared with none.
-    boolean shown = OverlayFlag.shown(false, data.deploy("Knight", false));
+    boolean shown = OverlayFlag.shown(false, data.deploy("Knight", CardForm.BASIC));
     assertThat(shown).isTrue();
-    shown = OverlayFlag.shown(shown, data.deploy("Rage", false));
+    shown = OverlayFlag.shown(shown, data.deploy("Rage", CardForm.BASIC));
     assertThat(shown).isTrue();
-    shown = OverlayFlag.shown(shown, data.deploy("Fireball", false));
+    shown = OverlayFlag.shown(shown, data.deploy("Fireball", CardForm.BASIC));
     assertThat(shown).isFalse();
-    assertThat(OverlayFlag.shown(shown, data.deploy("Rage", false))).isFalse();
+    assertThat(OverlayFlag.shown(shown, data.deploy("Rage", CardForm.BASIC))).isFalse();
     assertThat(OverlayFlag.shown(true, null)).isFalse();
   }
 
@@ -480,12 +553,12 @@ class HudTest {
                 + "\"Knight\":{\"sc\":\"hud_ui_spells\",\"export\":\"knight\",\"deploy\":{\"summons\":true}}},"
                 + "\"labels\":{},\"fonts\":{},\"holdsOverlay\":[\"KingTower\",\"PrincessTower\"],"
                 + "\"dragObjectAlpha\":50,\"replayFraming\":{\"height\":1200,\"offset\":250}}");
-    assertThat(data.deploy("Giant", false))
+    assertThat(data.deploy("Giant", CardForm.BASIC))
         .isEqualTo(new HudData.CardDeploy(true, false, false, false, false, true, false));
-    assertThat(data.deploy("Giant", true))
+    assertThat(data.deploy("Giant", CardForm.EVOLVED))
         .isEqualTo(new HudData.CardDeploy(true, false, false, false, false, false, false));
     // A card without an evolved row reads its own, evolved or not.
-    assertThat(data.deploy("Knight", true)).isEqualTo(data.deploy("Knight", false));
+    assertThat(data.deploy("Knight", CardForm.EVOLVED)).isEqualTo(data.deploy("Knight", CardForm.BASIC));
     assertThat(data.holdsOverlay("PrincessTower")).isTrue();
     assertThat(data.holdsOverlay("Tesla")).isFalse();
     assertThat(data.dragObjectAlpha()).isEqualTo(0.5f);

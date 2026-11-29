@@ -143,6 +143,21 @@ final class ScArt {
   /** Each clip's reach on its first frame, left, top, right and bottom, in the HUD's bake only. */
   final Map<Integer, float[]> bounds;
 
+  /**
+   * The mask modifiers a clip may place among its children, by id, in the HUD's bake only: their kind,
+   * {@link #MASK_BEGIN}, {@link #MASK_CONTENT} or {@link #MASK_END}.
+   */
+  final Map<Integer, Integer> masks;
+
+  /** A modifier after which a clip's children draw its mask (the {@code .sc} tag 38). */
+  static final int MASK_BEGIN = 38;
+
+  /** A modifier after which a clip's children draw only where its mask covers (tag 39). */
+  static final int MASK_CONTENT = 39;
+
+  /** A modifier that ends a mask (tag 40). */
+  static final int MASK_END = 40;
+
   private ScArt(JsonValue root) {
     // Filled here, then held unmodifiable: one parse can serve many battles (ArtLibrary.Baked).
     Map<String, Integer> exports = new HashMap<>();
@@ -152,6 +167,7 @@ final class ScArt {
     Map<Integer, String[]> names = new HashMap<>();
     Map<Integer, TextField> texts = new HashMap<>();
     Map<Integer, float[]> bounds = new HashMap<>();
+    Map<Integer, Integer> masks = new HashMap<>();
     for (JsonValue export : root.get("exports")) {
       exports.put(export.name(), export.asInt());
     }
@@ -178,6 +194,11 @@ final class ScArt {
         bounds.put(Integer.valueOf(reach.name()), reach.asFloatArray());
       }
     }
+    if (root.has("masks")) {
+      for (JsonValue mask : root.get("masks")) {
+        masks.put(Integer.valueOf(mask.name()), mask.asInt());
+      }
+    }
     for (JsonValue shape : root.get("shapes")) {
       List<Strip> strips = new ArrayList<>();
       for (JsonValue strip : shape) {
@@ -200,6 +221,7 @@ final class ScArt {
     this.names = Collections.unmodifiableMap(names);
     this.texts = Collections.unmodifiableMap(texts);
     this.bounds = Collections.unmodifiableMap(bounds);
+    this.masks = Collections.unmodifiableMap(masks);
   }
 
   private static Clip clip(JsonValue value) {

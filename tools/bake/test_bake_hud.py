@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The HUD bake's font rule, its bar offsets, its replay framing, its cards' deploy columns and frames. Usage: python -I tools/bake/test_bake_hud.py (with requirements.txt installed)."""
+"""The HUD bake's font rule, its masks, its bar offsets, its replay framing, its cards' deploy columns and frames. Usage: python -I tools/bake/test_bake_hud.py (with requirements.txt installed)."""
 import os
 import sys
 import unittest
@@ -8,6 +8,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from bake_hud import (  # noqa: E402
     BASE_FORM,
+    CARD_FORMS,
+    FRAME_FILES,
     HudFile,
     Refused,
     card_frame,
@@ -59,6 +61,85 @@ class FontGaps(unittest.TestCase):
         hud = hud_file([("title", "Arial")])
         hud.text_ids = set()
         self.assertEqual(hud.font_gaps(), [])
+
+
+def masked_file(frames, modifiers, nested=None):
+    """A file whose clip 1 places, on each frame, the children listed by id: shapes 10 and 11, the
+    modifiers given by id and kind, and clip 2, which holds shape 12 or, when nested names kinds, those
+    modifiers too."""
+    hud = HudFile.__new__(HudFile)
+    hud.name = "sc/ui.sc"
+    hud.skip = frozenset()
+    children = [10, 11, 2] + sorted(modifiers)
+    inner = [12] + sorted(nested or {})
+    elements, frame_list = [], []
+    for frame in frames:
+        frame_list.append((len(frame), None))
+        elements += [v for child in frame for v in (children.index(child), 0, 0)]
+    offset = len(elements)
+    elements += [v for slot in range(len(inner)) for v in (slot, 0, 0)]
+    hud.sc = {
+        "strings": [""],
+        "elements": elements,
+        "shapes": {10: [], 11: [], 12: []},
+        "modifiers": {**modifiers, **(nested or {})},
+        "clips": {
+            1: {"children": children, "names": [], "offset": 0, "frames": frame_list, "grid": None, "blend": []},
+            2: {"children": inner, "names": [], "offset": offset, "frames": [(len(inner), None)], "grid": None, "blend": []},
+        },
+    }
+    hud.texts = {}
+    hud.clip_ids, hud.shape_ids, hud.text_ids, hud.mask_ids = set(), set(), set(), set()
+    hud.exports = {}
+    return hud
+
+
+class MaskTest(unittest.TestCase):
+    MODIFIERS = {20: 38, 21: 39, 22: 40}
+
+    def reach(self, hud):
+        clips, shapes, texts, masks = set(), set(), set(), set()
+        why = hud._reach(1, clips, shapes, texts, masks, False)
+        return why, masks, shapes
+
+    def test_a_mask_placed_in_order_is_kept_with_its_shapes_and_content(self):
+        # The evolved frame's order: begin, the mask's shape, content begin, the masked child, end.
+        why, masks, shapes = self.reach(masked_file([[20, 10, 21, 2, 22, 11]], self.MODIFIERS))
+        self.assertIsNone(why)
+        self.assertEqual(masks, {20, 21, 22})
+        self.assertEqual(shapes, {10, 11, 12})
+
+    def test_a_mask_out_of_order_is_refused(self):
+        why, _, _ = self.reach(masked_file([[21, 10, 20, 2, 22]], self.MODIFIERS))
+        self.assertEqual(why, "a mask out of order in clip 1 frame 0")
+
+    def test_a_mask_a_frame_does_not_end_is_refused(self):
+        why, _, _ = self.reach(masked_file([[20, 10, 21, 2, 22], [20, 10, 21, 2]], self.MODIFIERS))
+        self.assertEqual(why, "an unended mask in clip 1 frame 1")
+
+    def test_an_unknown_modifier_kind_is_refused(self):
+        why, _, _ = self.reach(masked_file([[20, 10]], {20: 41}))
+        self.assertEqual(why, "modifier kind 41 in clip 1")
+
+    def test_a_mask_under_a_mask_is_refused(self):
+        hud = masked_file([[20, 10, 21, 2, 22]], self.MODIFIERS, nested={30: 38, 31: 39, 32: 40})
+        hud.sc["clips"][2]["frames"] = [(4, None)]
+        hud.sc["elements"][-12:] = [1, 0, 0, 0, 0, 0, 2, 0, 0, 3, 0, 0]
+        why, _, _ = self.reach(hud)
+        self.assertEqual(why, "a mask under a mask in clip 2")
+
+    def test_the_bake_writes_each_kept_modifiers_kind(self):
+        hud = masked_file([[20, 10, 21, 2, 22]], self.MODIFIERS)
+        hud.sc.update({"banks": [([], [])], "points": []})
+        hud.sc["elements"] = [v if i % 3 == 0 else 0xFFFF for i, v in enumerate(hud.sc["elements"])]
+        for clip in hud.sc["clips"].values():
+            clip.update({"bank": 0, "fps": 24})
+        hud.exports = {}
+        clips, shapes, texts, masks = set(), set(), set(), set()
+        self.assertIsNone(hud._reach(1, clips, shapes, texts, masks, False))
+        hud.clip_ids, hud.shape_ids, hud.mask_ids = clips, set(), masks
+        value, _ = hud.bake()
+        self.assertEqual(value["masks"], {"20": 38, "21": 39, "22": 40})
 
 
 class UnitBarTest(unittest.TestCase):
@@ -311,6 +392,16 @@ class CardFrameTest(unittest.TestCase):
     def test_a_form_naming_no_frame_has_none(self):
         self.assertEqual(card_frame({}, "Legendary"), "")
         self.assertEqual(BASE_FORM, "BasicForm")
+
+    def test_each_form_takes_its_card_forms_row(self):
+        # A display draws its next play's form's frame: the base, evolved and hero rows' (FUN_00a0acc8).
+        self.assertEqual(CARD_FORMS, {"frame": "BasicForm", "evolvedFrame": "EvoForm", "heroFrame": "HeroForm"})
+        hero = {"DefaultFrameExportName": "card_item_frame_hero", "LegendaryFrameExportName": "card_item_frame_hero_legendary"}
+        self.assertEqual(card_frame(hero, "Legendary"), "card_item_frame_hero_legendary")
+        self.assertEqual(card_frame(hero, "Rare"), "card_item_frame_hero")
+
+    def test_a_frame_is_taken_from_the_hud_file_first(self):
+        self.assertEqual(FRAME_FILES, ("sc/ui.sc", "sc/ui_card_items.sc"))
 
 
 if __name__ == "__main__":

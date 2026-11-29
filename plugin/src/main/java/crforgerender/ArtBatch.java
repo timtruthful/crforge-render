@@ -1,13 +1,18 @@
 package crforgerender;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes.Usage;
+import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.utils.BufferUtils;
+import java.nio.IntBuffer;
 
 /**
  * Draws triangle strips with the art's colour transform: a multiply and an add per vertex, which
@@ -102,6 +107,25 @@ final class ArtBatch implements AutoCloseable {
 
   private int blend = -1;
 
+  /** The projection the batch was last begun with, which a clip mask's pass restores. */
+  private final Matrix4 projection = new Matrix4();
+
+  /** A clip mask's own target, the viewport's size, with a stencil: made on the first mask. */
+  private FrameBuffer maskTarget;
+
+  private final IntBuffer maskBound = BufferUtils.newIntBuffer(16);
+
+  private final IntBuffer maskViewport = BufferUtils.newIntBuffer(16);
+
+  /** Each clip mask's stage in turn: none, drawing its mask, drawing its content. */
+  private int maskStage;
+
+  private static final int MASK_NONE = 0;
+
+  private static final int MASK_SHAPES = 1;
+
+  private static final int MASK_CONTENT = 2;
+
   /**
    * Not a stage mode: an image whose colour is already premultiplied by its alpha, laid as a
    * clip's normal blend is (a 3D actor's offscreen image, {@link ActorPainter}).
@@ -153,6 +177,7 @@ final class ArtBatch implements AutoCloseable {
   private void start(ShaderProgram program, Matrix4 projection) {
     shader = program;
     shader.bind();
+    this.projection.set(projection);
     shader.setUniformMatrix("u_projTrans", projection);
     shader.setUniformi("u_texture", 0);
     if (shader == artShader) {
@@ -271,6 +296,78 @@ final class ArtBatch implements AutoCloseable {
     Gdx.gl.glBlendFuncSeparate(factors[0], factors[1], factors[2], factors[3]);
   }
 
+  /**
+   * Begins a clip's mask, at its {@code .sc} modifier 38: what is drawn next marks where its content may
+   * show, and draws nothing, until {@link #clipMaskContent}. The client's stage draws a clip's mask
+   * through a stencil; the target the host or harness draws into need not hold one, so the mask and its
+   * content are drawn into this batch's own target, the viewport's size with a stencil, and laid over the
+   * target at {@link #clipMaskEnd} as premultiplied art laid normally.
+   */
+  void clipMaskBegin() {
+    flush();
+    if (maskStage != MASK_NONE) {
+      throw new IllegalStateException("a clip mask inside a clip mask");
+    }
+    maskViewport.clear();
+    Gdx.gl.glGetIntegerv(GL20.GL_VIEWPORT, maskViewport);
+    maskBound.clear();
+    Gdx.gl.glGetIntegerv(GL20.GL_FRAMEBUFFER_BINDING, maskBound);
+    int width = Math.max(1, maskViewport.get(2));
+    int height = Math.max(1, maskViewport.get(3));
+    if (maskTarget == null || maskTarget.getWidth() != width || maskTarget.getHeight() != height) {
+      if (maskTarget != null) {
+        maskTarget.dispose();
+      }
+      maskTarget = new FrameBuffer(Pixmap.Format.RGBA8888, width, height, true, true);
+    }
+    maskTarget.bind();
+    Gdx.gl.glViewport(0, 0, width, height);
+    Gdx.gl.glClearColor(0, 0, 0, 0);
+    Gdx.gl.glClearStencil(0);
+    Gdx.gl.glStencilMask(0xff);
+    Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_STENCIL_BUFFER_BIT);
+    Gdx.gl.glEnable(GL20.GL_STENCIL_TEST);
+    Gdx.gl.glStencilFunc(GL20.GL_ALWAYS, 1, 0xff);
+    Gdx.gl.glStencilOp(GL20.GL_KEEP, GL20.GL_KEEP, GL20.GL_REPLACE);
+    Gdx.gl.glColorMask(false, false, false, false);
+    maskStage = MASK_SHAPES;
+  }
+
+  /** Begins a clip mask's content, at its modifier 39: what is drawn next shows only where the mask covers. */
+  void clipMaskContent() {
+    flush();
+    if (maskStage != MASK_SHAPES) {
+      throw new IllegalStateException("a clip mask's content with no mask begun");
+    }
+    Gdx.gl.glColorMask(true, true, true, true);
+    Gdx.gl.glStencilFunc(GL20.GL_EQUAL, 1, 0xff);
+    Gdx.gl.glStencilOp(GL20.GL_KEEP, GL20.GL_KEEP, GL20.GL_KEEP);
+    maskStage = MASK_CONTENT;
+  }
+
+  /** Ends a clip mask, at its modifier 40: lays its content over the target it was begun on. */
+  void clipMaskEnd() {
+    flush();
+    if (maskStage == MASK_NONE) {
+      throw new IllegalStateException("a clip mask's end with no mask begun");
+    }
+    Gdx.gl.glDisable(GL20.GL_STENCIL_TEST);
+    Gdx.gl.glColorMask(true, true, true, true);
+    Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, maskBound.get(0));
+    Gdx.gl.glViewport(maskViewport.get(0), maskViewport.get(1), maskViewport.get(2), maskViewport.get(3));
+    maskStage = MASK_NONE;
+    // The target's texels fill the viewport one to one: clip space's corners, its bottom row first.
+    float mul = Color.toFloatBits(255, 255, 255, 255);
+    float add = Color.toFloatBits(0, 0, 0, 255);
+    float[] quad = {-1, -1, mul, add, 0, 0, 1, -1, mul, add, 1, 0, -1, 1, mul, add, 0, 1, 1, 1, mul, add, 1, 1};
+    shader.setUniformMatrix("u_projTrans", IDENTITY);
+    strip(maskTarget.getColorBufferTexture(), PREMULTIPLIED, quad, 4);
+    flush();
+    shader.setUniformMatrix("u_projTrans", projection);
+  }
+
+  private static final Matrix4 IDENTITY = new Matrix4();
+
   void flush() {
     if (indexCount == 0) {
       return;
@@ -286,6 +383,9 @@ final class ArtBatch implements AutoCloseable {
   @Override
   public void close() {
     mesh.dispose();
+    if (maskTarget != null) {
+      maskTarget.dispose();
+    }
     artShader.dispose();
     maskShader.dispose();
   }

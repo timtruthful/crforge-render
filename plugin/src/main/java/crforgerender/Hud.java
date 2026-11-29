@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.ToIntFunction;
+import org.crforge.presentation.CardForm;
 import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.SideFrame;
 import org.crforge.presentation.TickFrame;
@@ -251,6 +252,15 @@ record Hud(
       return to + wave * (1 - past / swing) * over;
     }
     return to;
+  }
+
+  /**
+   * The form of a card's next play as the fork tells it: evolved, hero (never both), else basic. The
+   * client's card display and deploy-area overlay take the form the hand card's descriptor holds
+   * (docs/findings/hud.md, "The card's form").
+   */
+  static CardForm form(CardFrame card) {
+    return card.evolved() ? CardForm.EVOLVED : card.hero() ? CardForm.HERO : CardForm.BASIC;
   }
 
   /** Whether elixir in ten-thousandths fills the bar, in the client's hundredths (16.402.20). */

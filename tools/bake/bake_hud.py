@@ -5,11 +5,13 @@ Reads the asset split (`innerApk` in version.properties) out of the XAPK into a 
 runs anything from it. From it:
 
   assets/sc/ui.sc, ui_<n>.sctx      the HUD's clips, their child names and text fields, and its bars
+  assets/sc/ui_card_items.sc        the card display's frames that sc/ui.sc does not hold (the hero form's)
   assets/sc/ui_spells.sc and others the hand's card icons, by each card row's IconSWF and IconFile
   assets/csv_logic/spells_*.csv     the card rows
   assets/csv_client/health_bars.csv which clips a health bar row uses
   assets/csv_client/client_globals.csv  how much of the battle a replay shows, and where
   assets/csv_logic/**               each entity row's HealthBar, HealthBarOffsetY and its Blue and Red
+  assets/csv_logic/card_forms.toml  each card form's frame clips by rarity
   assets/csv_client/texts.csv       the labels' English text
   assets/font/supercell-magic_0.ttf and sc_ccbackbeatregular.ttf  the two fonts the HUD's fields name
 
@@ -109,13 +111,22 @@ CARD_IMAGE = ("card_item_image", "image")
 # The card forms row a card's display draws its frame clip from, and the column for each rarity: a
 # Champion card's frame is its form's ChampionFrameExportName, a Legendary's its
 # LegendaryFrameExportName, any other's its DefaultFrameExportName (16.402.20, FUN_00a0acc8 and
-# FUN_00ed5058). The renderer draws a card's base form: a card row with no CardForm takes the root's
-# default form (FUN_00f7c738), Believed this row.
+# FUN_00ed5058), by the rarity of the card the display holds. A card row with no CardForm takes the
+# root's default form for its table (FUN_00f7c738): Believed BasicForm for a card's own row, EvoForm
+# for an evolved row and HeroForm for a hero row.
 BASE_FORM = "BasicForm"
+CARD_FORMS = {"frame": BASE_FORM, "evolvedFrame": "EvoForm", "heroFrame": "HeroForm"}
+# The files a card display's frame clips are taken from, the first that holds one. 16.402.20 makes every
+# frame from one file (FUN_0130cc98 and FUN_0130cc50 with the string DAT_01a7f2d8), which an export it
+# does not hold fails; 16.635.3 holds the hero form's frames only in sc/ui_card_items.sc, approximated.
+FRAME_FILES = ("sc/ui.sc", "sc/ui_card_items.sc")
+# The .sc movie clip modifiers: a mask's begin, after which the clip's children draw the mask; its
+# content's begin, after which they draw only where the mask covers; and its end.
+MASK_KINDS = (38, 39, 40)
 FRAME_COLUMNS = {"Champion": "ChampionFrameExportName", "Legendary": "LegendaryFrameExportName"}
 FRAME_DEFAULT = "DefaultFrameExportName"
 UI_SKIP = {"cheer_button_blue", "cheer_button_red", "clan_icon", "elixir_warning", "bar_refund", "shadow"}
-# Summoner's clip holds a mask, which the plugin does not draw (docs/parity/README.md, hud-gaps).
+# Summoner's clip holds a mask: Tower's stands in (docs/parity/README.md, hud-gaps).
 BAR_ROWS = ("Small", "Medium", "High", "Tower")
 CARD_TABLES = ("spells_characters", "spells_buildings", "spells_other", "spells_evolved", "spells_hero_form")
 ICON_DEFAULT = "sc/ui_spells.sc"
@@ -130,6 +141,8 @@ LABELS = (
     "TID_LEFT",
     "TID_ELIXIR_MULTIPLIER",
     "TID_NO_SPELL_SELECTED_TAP",
+    # A cost badge's text for a card row with Mirror or ManaCostFromSummonerMana (16.402.20, FUN_00a08170).
+    "TID_MANA_UNKNOWN",
 )
 # The name a text field holds, its shipped file, and the atlas it bakes to.
 FONTS = {
@@ -193,7 +206,7 @@ class HudFile:
         self.name, self.skip = name, skip
         self.sc = read_sc(data)
         self.texts = text_fields(data, self.sc["strings"])
-        self.clip_ids, self.shape_ids, self.text_ids = set(), set(), set()
+        self.clip_ids, self.shape_ids, self.text_ids, self.mask_ids = set(), set(), set(), set()
         self.exports = {}
 
     def child_name(self, clip, slot):
@@ -207,17 +220,23 @@ class HudFile:
             return "no such export"
         if clip_id not in self.sc["clips"]:
             return "not a clip"
-        clips, shapes, texts = set(), set(), set()
-        why = self._reach(clip_id, clips, shapes, texts)
+        clips, shapes, texts, masks = set(), set(), set(), set()
+        why = self._reach(clip_id, clips, shapes, texts, masks, False)
         if why:
             return why
         self.clip_ids |= clips
         self.shape_ids |= shapes
         self.text_ids |= texts
+        self.mask_ids |= masks
         self.exports[export] = clip_id
         return None
 
-    def _reach(self, clip_id, clips, shapes, texts):
+    def _reach(self, clip_id, clips, shapes, texts, masks, under_mask):
+        """Takes a clip and all it holds, or returns why it cannot be shown. A mask is kept when each of
+        the clip's frames places its modifiers in order (begin, content, end) and no clip under a mask
+        holds another, which the plugin's mask pass does not nest."""
+        if under_mask and self._holds_mask(clip_id, set()):
+            return "a mask under a mask in clip %d" % clip_id
         if clip_id in clips:
             return None
         clips.add(clip_id)
@@ -227,20 +246,58 @@ class HudFile:
         for blend in clip["blend"]:
             if not blend_known(blend):
                 return "blend %d in clip %d" % (blend, clip_id)
+        why = self._mask_order(clip_id)
+        if why:
+            return why
+        holds = any(clip["children"][slot] in self.sc["modifiers"] for slot in self._used_slots(clip))
         for slot in self._used_slots(clip):
             if self.child_name(clip, slot) in self.skip:
                 continue
             child = clip["children"][slot]
             if child in self.sc["modifiers"]:
-                return "a mask in clip %d" % clip_id
-            if child in self.sc["shapes"]:
+                masks.add(child)
+            elif child in self.sc["shapes"]:
                 shapes.add(child)
             elif child in self.sc["clips"]:
-                why = self._reach(child, clips, shapes, texts)
+                why = self._reach(child, clips, shapes, texts, masks, under_mask or holds)
                 if why:
                     return why
             elif child in self.texts:
                 texts.add(child)
+        return None
+
+    def _holds_mask(self, clip_id, seen):
+        """Whether a clip, or a clip it places, places a mask's modifier."""
+        if clip_id in seen:
+            return False
+        seen.add(clip_id)
+        clip = self.sc["clips"][clip_id]
+        for slot in self._used_slots(clip):
+            child = clip["children"][slot]
+            if child in self.sc["modifiers"]:
+                return True
+            if child in self.sc["clips"] and self._holds_mask(child, seen):
+                return True
+        return False
+
+    def _mask_order(self, clip_id):
+        """Why a clip's modifiers cannot be drawn, or None: each frame must place a known kind, as a
+        mask's begin, then its content, then its end, and end every mask it begins."""
+        clip = self.sc["clips"][clip_id]
+        for index, (_, placed) in enumerate(self._placed(clip)):
+            expected = 0
+            for slot, _, _ in placed:
+                child = clip["children"][slot]
+                if child not in self.sc["modifiers"]:
+                    continue
+                kind = self.sc["modifiers"][child]
+                if kind not in MASK_KINDS:
+                    return "modifier kind %d in clip %d" % (kind, clip_id)
+                if kind != MASK_KINDS[expected]:
+                    return "a mask out of order in clip %d frame %d" % (clip_id, index)
+                expected = (expected + 1) % len(MASK_KINDS)
+            if expected:
+                return "an unended mask in clip %d frame %d" % (clip_id, index)
         return None
 
     def font_gaps(self):
@@ -346,7 +403,7 @@ class HudFile:
                     strip += [round_float(x), round_float(y), round(u / 65535, 6), round(v / 65535, 6)]
                 strips.append(strip)
             shapes[str(shape_id)] = strips
-        return {
+        value = {
             "exports": dict(sorted(self.exports.items())),
             "matrices": [v for matrix in matrices for v in matrix],
             "colors": [v for color in colors for v in color],
@@ -354,7 +411,10 @@ class HudFile:
             "shapes": shapes,
             "bounds": bounds,
             "texts": {str(i): self.texts[i] for i in sorted(self.text_ids)},
-        }, sorted(textures)
+        }
+        if self.mask_ids:
+            value["masks"] = {str(i): sc["modifiers"][i] for i in sorted(self.mask_ids)}
+        return value, sorted(textures)
 
 
 def unit_bar(row):
@@ -659,14 +719,27 @@ def run_bake(args, apk):
             raise Refused("%s: %s" % (export, why))
 
     forms = parse_toml(unpack(read("assets/csv_logic/card_forms.toml")).decode("utf-8", "replace"))
-    base_form = forms.get(BASE_FORM)
-    if not isinstance(base_form, dict):
-        raise Refused("card_forms has no row %s" % BASE_FORM)
-    frames = sorted({card_frame(base_form, rarity) for rarity in list(FRAME_COLUMNS) + [""]} - {""})
+    form_rows = {}
+    for key, form_name in CARD_FORMS.items():
+        form_rows[key] = forms.get(form_name)
+        if not isinstance(form_rows[key], dict):
+            raise Refused("card_forms has no row %s" % form_name)
+    frames = sorted(
+        {card_frame(row, rarity) for row in form_rows.values() for rarity in list(FRAME_COLUMNS) + [""]} - {""}
+    )
+    frame_files = {}
     for export in frames:
-        why = files["sc/ui.sc"].add_export(export)
-        if why:
-            raise Refused("%s: %s" % (export, why))
+        for path in FRAME_FILES:
+            if path not in files:
+                files[path] = HudFile(path, read("assets/" + path), frozenset(UI_SKIP))
+            if export in files[path].sc["exports"]:
+                why = files[path].add_export(export)
+                if why:
+                    raise Refused("%s: %s" % (export, why))
+                frame_files[export] = "hud_" + path[3:-3]
+                break
+        else:
+            raise Refused("no frame file holds %s" % export)
     card_image = child_reach(files["sc/ui.sc"], *CARD_IMAGE)
     if card_image is None:
         raise Refused("%s has no %s child with bounds" % CARD_IMAGE)
@@ -753,6 +826,10 @@ def run_bake(args, apk):
                 cards[name]["summonDelayMs"] = delay
             if truthy(row.get("Mirror", "")):
                 cards[name]["mirror"] = True
+            # The cost badge shows TID_MANA_UNKNOWN for such a row, else its ManaCost (16.402.20,
+            # FUN_00a08170 with FUN_00f7ede4: the spell loader's Mirror and ManaCostFromSummonerMana).
+            if truthy(row.get("Mirror", "")) or truthy(row.get("ManaCostFromSummonerMana", "")):
+                cards[name]["manaUnknown"] = True
             deploy = deploy_overlay(row)
             if deploy:
                 cards[name]["deploy"] = deploy
@@ -760,10 +837,16 @@ def run_bake(args, apk):
             rarity = row.get("Rarity") or ""
             if rarity:
                 cards[name]["rarity"] = rarity
-            # The frame clip of the card's base form, by its rarity.
-            frame = card_frame(base_form, rarity)
-            if frame:
-                cards[name]["frame"] = frame
+            # The frame clip of the card's base form, by its rarity, and of its evolved and hero forms
+            # where it has those rows: a display holding the card draws its next play's form's frame.
+            for key, form_row in form_rows.items():
+                if key == "evolvedFrame" and "evolved" not in cards[name]:
+                    continue
+                if key == "heroFrame" and "hero" not in cards[name]:
+                    continue
+                frame = card_frame(form_row, rarity)
+                if frame:
+                    cards[name][key] = frame
 
     header, rows = table_rows(apk, "assets/csv_client/texts.csv")
     sources["assets/csv_client/texts.csv"] = short_sha(apk.read("assets/csv_client/texts.csv"))
@@ -835,6 +918,7 @@ def run_bake(args, apk):
             "replayFraming": framing,
             "dragObjectAlpha": drag_alpha,
             "cardImage": card_image,
+            "frameFiles": dict(sorted(frame_files.items())),
         },
         compact=True,
     )

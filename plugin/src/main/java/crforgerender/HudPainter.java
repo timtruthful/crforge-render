@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import org.crforge.presentation.CardForm;
 import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.PresentContext;
@@ -171,6 +172,14 @@ final class HudPainter {
 
     /** Takes a text field that marks where something goes rather than showing text. */
     default boolean marker(String name, ScArt.TextField field, float[] matrix) {
+      return false;
+    }
+
+    /**
+     * Draws something else in a named child's place, at its placement, colour and blend, as the client
+     * swaps a clip's child for another ({@code FUN_01342a8c}); false to draw the child itself.
+     */
+    default boolean replace(String name, float[] matrix, int[] color, int blend) {
       return false;
     }
   }
@@ -501,6 +510,11 @@ final class HudPainter {
     for (int i = 0; i < placed.length; i += 3) {
       int slot = placed[i];
       int object = clip.children()[slot];
+      Integer maskKind = art.masks.get(object);
+      if (maskKind != null) {
+        mask(maskKind);
+        continue;
+      }
       String name = art.childName(id, slot);
       if (values.hidden(name) || ArtBatch.hidden(clip.blend(slot))) {
         continue;
@@ -524,7 +538,7 @@ final class HudPainter {
             text(text, field, values.textColor(field.color()), m, color);
           }
         }
-      } else {
+      } else if (!values.replace(name, m, color, blend)) {
         ScArt.Clip child = art.clips.get(object);
         if (child != null && child.frameCount() > 0) {
           int own = values.frame(name, child);
@@ -533,6 +547,23 @@ final class HudPainter {
           clip(art, object, childFrame, m, color, blend, time, name, values, depth + 1);
         }
       }
+    }
+  }
+
+  /**
+   * A clip's mask modifier, as the client's stage draws a clip's mask (the {@code .sc} tags 38 to 40):
+   * the children after its begin mark where those after its content's begin show, up to its end. A
+   * measure leaves masks out.
+   */
+  private void mask(int kind) {
+    if (measure != null) {
+      return;
+    }
+    switch (kind) {
+      case ScArt.MASK_BEGIN -> batch.clipMaskBegin();
+      case ScArt.MASK_CONTENT -> batch.clipMaskContent();
+      case ScArt.MASK_END -> batch.clipMaskEnd();
+      default -> throw new IllegalStateException("modifier kind " + kind);
     }
   }
 
@@ -706,7 +737,7 @@ final class HudPainter {
     if (bounds == null) {
       return null;
     }
-    float[] display = displayFit(icon, left, top, right, bottom, inHand);
+    float[] display = displayFit(icon.frame(), left, top, right, bottom, inHand);
     float[] image = data.cardImage();
     if (display != null && image != null) {
       float[] inDisplay = iconInDisplay(bounds, image);
@@ -750,12 +781,12 @@ final class HudPainter {
    * height over 1.34 times {@code card_item_frame}'s measured height ({@code FUN_00a0a6bc}). So every
    * card takes its box's one scale, and a taller frame (legendary, champion) reaches past its box.
    */
-  private float[] displayFit(HudData.Icon icon, float left, float top, float right, float bottom, boolean inHand) {
-    if (icon.frame().isEmpty() || data.cardImage() == null) {
+  private float[] displayFit(String frame, float left, float top, float right, float bottom, boolean inHand) {
+    if (frame.isEmpty() || data.cardImage() == null) {
       return null;
     }
     ScArt ui = library.art(UI);
-    Integer own = ui.exports.get(icon.frame());
+    Integer own = library.art(data.frameFile(frame)).exports.get(frame);
     Integer empty = ui.exports.get(EMPTY_FRAME);
     float[] bounds = empty == null ? null : ui.bounds.get(empty);
     if (own == null || bounds == null || bounds[3] <= bounds[1]) {
@@ -822,50 +853,136 @@ final class HudPainter {
       boolean inHand,
       boolean selected,
       float alpha) {
-    float[] fitted = iconFit(card, left, top, right, bottom, inHand);
-    if (fitted == null) {
+    HudData.Icon icon = card.name().isEmpty() ? null : data.icon(card.name());
+    if (icon == null) {
       return;
     }
-    HudData.Icon icon = data.icon(card.name());
-    ScArt art = library.art(icon.sc());
-    Integer id = art.exports.get(icon.export());
-    float[] placed = SceneRenderer.compose(m, fitted, 0);
-    clip(art, id, 0, placed, faded(cardTint(card, inHand), alpha), 0, 0, "", new Values() {}, 0);
-    float[] display = displayFit(icon, left, top, right, bottom, inHand);
-    if (display != null && !card.evolved()) {
-      // The frame clip goes over the icon, which the display adds beneath it. A card whose next play
-      // is evolved takes its evolved form's frame in the client, which holds a mask the bake does not
-      // draw: it keeps no frame (hand-input). The next card's display is the same class, never selected.
-      ScArt ui = library.art(UI);
-      int frameId = ui.exports.get(icon.frame());
-      ScArt.Clip frame = ui.clips.get(frameId);
-      if (frame != null) {
-        clip(
-            ui, frameId, frameOf(frame, selected), SceneRenderer.compose(m, display, 0), faded(NO_TINT, alpha), 0, 0,
-            "", new Values() {}, 0);
+    CardForm form = Hud.form(card);
+    String formFrame = icon.frame(form);
+    float[] formDisplay =
+        form == CardForm.BASIC || formFrame.isEmpty() ? null : displayFit(formFrame, left, top, right, bottom, inHand);
+    float[] display;
+    if (formDisplay != null) {
+      // A play of the evolved or hero form: that form's frame by the card's rarity, with the form row's
+      // icon in place of its masked card_image_evo child, at that child's placement and colour, and none
+      // at the image box (16.402.20, FUN_00a0ab14 sets +0x30 for a form other than the base, then
+      // FUN_00a0acc8 and FUN_00a0bb28).
+      display = formDisplay;
+      formFrame(card, icon, form, formFrame, SceneRenderer.compose(m, display, 0), inHand, selected, alpha);
+    } else {
+      float[] fitted = iconFit(card, left, top, right, bottom, inHand);
+      if (fitted == null) {
+        return;
+      }
+      ScArt art = library.art(icon.sc());
+      Integer id = art.exports.get(icon.export());
+      float[] placed = SceneRenderer.compose(m, fitted, 0);
+      clip(art, id, 0, placed, faded(cardTint(card, inHand), alpha), 0, 0, "", new Values() {}, 0);
+      display = displayFit(icon.frame(), left, top, right, bottom, inHand);
+      if (display != null) {
+        // The frame clip goes over the icon, which the display adds beneath it. The next card's
+        // display is the same class, never selected.
+        ScArt frameArt = library.art(data.frameFile(icon.frame()));
+        int frameId = frameArt.exports.get(icon.frame());
+        ScArt.Clip frame = frameArt.clips.get(frameId);
+        if (frame != null) {
+          clip(
+              frameArt, frameId, frameOf(frame, selected), SceneRenderer.compose(m, display, 0), faded(NO_TINT, alpha),
+              0, 0, "", new Values() {}, 0);
+        }
       }
     }
-    if (inHand) {
-      float[] at =
+    if (display != null) {
+      // The cost badge, the hand item's +0x1d8 piece and the next card display's +0xb0 piece:
+      // card_item_elixir_ingame added at the display's origin, in its units (16.402.20, FUN_009b293c and
+      // FUN_00a0a348 into FUN_00a085e8 with flag 0x8000, FUN_00a08470).
+      badge(card, SceneRenderer.compose(m, display, 0), alpha);
+    } else if (inHand) {
+      // A card with no display keeps its badge at a chosen size and spot.
+      badge(
+          card,
           SceneRenderer.compose(
               m,
               new float[] {BADGE_SCALE, 0, 0, BADGE_SCALE, (left + right) / 2, bottom - BADGE_MIDDLE * BADGE_SCALE},
-              0);
-      ScArt ui = library.art(UI);
-      Integer badgeId = ui.exports.get("card_item_elixir_ingame");
-      if (badgeId != null) {
-        String value = Integer.toString(card.cost());
-        clip(
-            ui, badgeId, 0, at, faded(NO_TINT, alpha), 0, 0, "",
-            new Values() {
-              @Override
-              public String text(String parent, String name) {
-                return "count".equals(name) ? value : null;
-              }
-            },
-            0);
-      }
+              0),
+          alpha);
     }
+  }
+
+  /**
+   * A card display of an evolved or hero play: its form's frame clip on its label, the form row's icon
+   * drawn in place of the frame's {@link #FORM_ICON_CHILD} child, inside the frame's mask. The client
+   * swaps that child for the icon ({@code FUN_01342a8c} copies the child's matrix and colour to the icon
+   * and puts it in the child's slot), then sets the icon's scale to the child's ({@code FUN_0133cc04},
+   * {@code FUN_0133c564}), so the icon stands where the child stood. The form row's icon is its own, or
+   * the card's where it names none ({@code FUN_00f7e230}).
+   */
+  private void formFrame(
+      CardFrame card,
+      HudData.Icon icon,
+      CardForm form,
+      String frameName,
+      float[] at,
+      boolean inHand,
+      boolean selected,
+      float alpha) {
+    HudData.Icon formIcon = data.icon(data.playedRow(card.name(), form));
+    HudData.Icon shown = formIcon != null ? formIcon : icon;
+    ScArt iconArt = library.art(shown.sc());
+    Integer iconId = iconArt.exports.get(shown.export());
+    ScArt frameArt = library.art(data.frameFile(frameName));
+    int frameId = frameArt.exports.get(frameName);
+    ScArt.Clip frame = frameArt.clips.get(frameId);
+    if (frame == null) {
+      return;
+    }
+    int[] tint = cardTint(card, inHand);
+    clip(
+        frameArt, frameId, frameOf(frame, selected), at, faded(NO_TINT, alpha), 0, 0, "",
+        new Values() {
+          @Override
+          public boolean replace(String name, float[] matrix, int[] color, int blend) {
+            if (!FORM_ICON_CHILD.equals(name)) {
+              return false;
+            }
+            if (iconId != null) {
+              clip(iconArt, iconId, 0, matrix, SceneRenderer.compose(color, tint, 0), blend, 0, "", new Values() {}, 0);
+            }
+            return true;
+          }
+        },
+        0);
+  }
+
+  /** The child of an evolved or hero frame the client puts the form's icon in (16.402.20, {@code FUN_00a0bb28}). */
+  static final String FORM_ICON_CHILD = "card_image_evo";
+
+  /**
+   * A card's cost badge at a placement: {@code card_item_elixir_ingame} with its {@code count} field the
+   * card's cost, or {@code TID_MANA_UNKNOWN} for a card row with Mirror or ManaCostFromSummonerMana
+   * (16.402.20, {@code FUN_00a08170} and the hand's {@code FUN_00a08da4}, by {@code FUN_00f7ede4}).
+   */
+  private void badge(CardFrame card, float[] at, float alpha) {
+    ScArt ui = library.art(UI);
+    Integer badgeId = ui.exports.get("card_item_elixir_ingame");
+    if (badgeId == null) {
+      return;
+    }
+    String value = badgeText(card, data);
+    clip(
+        ui, badgeId, 0, at, faded(NO_TINT, alpha), 0, 0, "",
+        new Values() {
+          @Override
+          public String text(String parent, String name) {
+            return "count".equals(name) ? value : null;
+          }
+        },
+        0);
+  }
+
+  /** A cost badge's text: {@code TID_MANA_UNKNOWN}'s for a card the bake marks, else the card's cost. */
+  static String badgeText(CardFrame card, HudData data) {
+    return data.manaUnknown(card.name()) ? data.label("TID_MANA_UNKNOWN") : Integer.toString(card.cost());
   }
 
   /** A tint at an alpha: its alpha multiplied. */

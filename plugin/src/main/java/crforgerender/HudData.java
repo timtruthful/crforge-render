@@ -31,17 +31,33 @@ final class HudData {
    */
   record ReplayFraming(int height, int offset) {}
 
-  /** A card's icon. */
   /**
-   * A card's icon, and the frame clip its card display draws around it.
+   * A card's icon, and the frame clips its card display draws around it for each form of its next play.
    *
    * @param sc the baked file holding the icon
    * @param export the icon's export
-   * @param frame the frame clip of the card's base form in {@code sc/ui.sc}, by its rarity (16.402.20,
-   *     {@code FUN_00a0acc8}): {@code card_item_frame}, {@code _legendary} or {@code _champion}; empty
-   *     for none
+   * @param frame the frame clip of the card's base form, by its rarity (16.402.20, {@code FUN_00a0acc8}):
+   *     {@code card_item_frame}, {@code _legendary} or {@code _champion}; empty for none
+   * @param evolvedFrame the same of its evolved form ({@code card_item_frame_evolution} and its legendary
+   *     one), for a card with an evolved row; empty for none
+   * @param heroFrame the same of its hero form ({@code card_item_frame_hero} and its legendary one), for
+   *     a card with a hero row; empty for none
    */
-  record Icon(String sc, String export, String frame) {}
+  record Icon(String sc, String export, String frame, String evolvedFrame, String heroFrame) {
+
+    Icon(String sc, String export, String frame) {
+      this(sc, export, frame, "", "");
+    }
+
+    /** The frame clip of a form, empty for none. */
+    String frame(CardForm form) {
+      return switch (form) {
+        case EVOLVED -> evolvedFrame;
+        case HERO -> heroFrame;
+        default -> frame;
+      };
+    }
+  }
 
   /**
    * What the client's deploy-area overlay reads of a card (16.402.20, {@code FUN_009cb0f4} and {@code
@@ -145,6 +161,12 @@ final class HudData {
 
   private final Set<String> mirrors = new HashSet<>();
 
+  /** The cards whose cost badge shows {@code TID_MANA_UNKNOWN}. */
+  private final Set<String> manaUnknown = new HashSet<>();
+
+  /** The baked file of each frame clip not in the HUD's own. */
+  private final Map<String, String> frameFiles = new HashMap<>();
+
   private final Map<String, CardDeploy> deploys = new HashMap<>();
 
   private final Map<String, String> rarities = new HashMap<>();
@@ -179,7 +201,16 @@ final class HudData {
     }
     for (JsonValue card : root.get("cards")) {
       icons.put(
-          card.name(), new Icon(card.getString("sc"), card.getString("export"), card.getString("frame", "")));
+          card.name(),
+          new Icon(
+              card.getString("sc"),
+              card.getString("export"),
+              card.getString("frame", ""),
+              card.getString("evolvedFrame", ""),
+              card.getString("heroFrame", "")));
+      if (card.getBoolean("manaUnknown", false)) {
+        manaUnknown.add(card.name());
+      }
       JsonValue timer = card.get("deployTimer");
       if (timer != null) {
         JsonValue own = timer.get("player");
@@ -242,6 +273,11 @@ final class HudData {
     JsonValue framing = root.get("replayFraming");
     replayFraming = new ReplayFraming(framing.getInt("height"), framing.getInt("offset"));
     cardImage = root.has("cardImage") ? root.get("cardImage").asFloatArray() : null;
+    if (root.has("frameFiles")) {
+      for (JsonValue frame : root.get("frameFiles")) {
+        frameFiles.put(frame.name(), frame.asString());
+      }
+    }
   }
 
   private static Font font(JsonValue font) {
@@ -308,6 +344,23 @@ final class HudData {
     return row != null ? row : card;
   }
 
+  /**
+   * The baked file a card display's frame clip is taken from: the first 16.635.3 file holding it,
+   * {@code sc/ui.sc}'s for most, {@code sc/ui_card_items.sc}'s for the hero form's (16.402.20 makes every
+   * frame from one file, {@code FUN_0130cc98}; approximated).
+   */
+  String frameFile(String frame) {
+    return frameFiles.getOrDefault(frame, HudPainter.UI);
+  }
+
+  /**
+   * Whether a card's cost badge shows {@code TID_MANA_UNKNOWN} rather than its cost: its row has Mirror
+   * or ManaCostFromSummonerMana (16.402.20, {@code FUN_00f7ede4} in {@code FUN_00a08170}).
+   */
+  boolean manaUnknown(String card) {
+    return manaUnknown.contains(card);
+  }
+
   /** Whether a card is a Mirror: its play repeats its side's last card. */
   boolean mirror(String card) {
     return mirrors.contains(card);
@@ -321,13 +374,11 @@ final class HudData {
   /**
    * What the deploy-area overlay reads of a card's row, {@link CardDeploy#NONE} for one the bake has none
    * for. The client's hand item holds the row of its next play's form (16.402.20, the hand card's
-   * descriptor and its resolver, docs/findings/hud.md, "The card's form"): an evolved play reads its
-   * evolved card's row, where the card names one. A hero play's form is not told, so it reads the card's
-   * own row (docs/parity/README.md, hand-input).
+   * descriptor and its resolver, docs/findings/hud.md, "The card's form"): an evolved or hero play reads
+   * its evolved or hero row, where the card names one ({@link #playedRow}), else the card's own.
    */
-  CardDeploy deploy(String card, boolean evolvedPlay) {
-    String form = evolvedPlay ? evolved.get(card) : null;
-    return deploys.getOrDefault(form != null ? form : card, CardDeploy.NONE);
+  CardDeploy deploy(String card, CardForm form) {
+    return deploys.getOrDefault(playedRow(card, form), CardDeploy.NONE);
   }
 
   /** Whether a row's death holds the deploy-area overlay: its NoDeploySizeW and H are both above 0. */

@@ -359,7 +359,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     viewHeight = context.viewportHeight();
     boolean selection = selectedSide != PresentContext.NO_SELECTION && selectedSlot != PresentContext.NO_SELECTION;
     CardFrame selected = selection ? handCard(latest, selectedSide, selectedSlot) : CardFrame.NONE;
-    HudData.CardDeploy card = selection ? hudData.deploy(selected.name(), selected.evolved()) : null;
+    HudData.CardDeploy card = selection ? hudData.deploy(selected.name(), Hud.form(selected)) : null;
     boolean held = overlayFlag.held();
     boolean shown = overlayFlag.update(card, seconds);
     overlay.update(
