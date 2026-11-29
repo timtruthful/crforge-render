@@ -39,12 +39,11 @@ final class Actor3d {
    * @param alpha whether the material is an {@code uber_pbr} one blended by its alpha (a {@code .rmat}
    *     field 6 of 5): drawn after the opaque parts, its alpha the diffuse texture's
    *     (docs/findings/3d-more-actors.md, "Alpha uber_pbr")
-   * @param cull for such a material, the faces client 16.402.20 culls, {@code back}, {@code front}
-   *     or {@code none}; null for any other, which is drawn double-sided
+   * @param cull the faces client 16.402.20 culls: {@code back}, {@code front} or {@code none}
    */
   record Texture(String file, boolean srgb, Effect effect, boolean alpha, String cull) {
     Texture(String file, boolean srgb, Effect effect) {
-      this(file, srgb, effect, false, null);
+      this(file, srgb, effect, false, "back");
     }
   }
 
@@ -300,6 +299,28 @@ final class Actor3d {
 
   final float[] modelScale;
 
+  /**
+   * The model node's turn, a 3x3 rotation, column-major, or null where it is not turned: its
+   * {@code rot} in degrees, Rz(z)·Rx(x)·Ry(−y), the engine's order (docs/findings/
+   * 3d-more-actors.md, "Turned and several model nodes"), applied as T·R·S.
+   */
+  final float[] modelTurn;
+
+  /**
+   * The node an IK point of the prefab's model sets the rotation of each update, or -1 for none,
+   * and that rotation, a unit quaternion (x, y, z, w) in the node's parent's space
+   * (docs/findings/3d-more-actors.md, "How the client turns a 3D actor").
+   */
+  final int ikNode;
+
+  final float[] ikRotation;
+
+  /**
+   * Whether the client's turn reaches the actor: false where an IK point takes the turn and its
+   * constraint holds the bone, so the prefab is drawn as it stands.
+   */
+  final boolean turns;
+
   final List<Node> nodes;
 
   /** The skin's joints, as node indices, and their inverse bind matrices, 16 floats each. */
@@ -337,11 +358,6 @@ final class Actor3d {
   /** AnimState slot to ASM state name (the client's remapping table). */
   final Map<Integer, String> remap;
 
-  /** The way the model faces in its own space, on the ground: x and y, unit length. */
-  final float faceX;
-
-  final float faceY;
-
   /** The furthest any vertex reaches from the model's vertical axis, and its height range. */
   final float reach;
 
@@ -367,6 +383,42 @@ final class Actor3d {
 
   /** The riders its prefab hangs on its mount points, in the prefab's order; none for most. */
   final List<Rider> riders;
+
+  /**
+   * A model node's turn as a column-major 3x3, or null for none: Rz(z)·Rx(x)·Ry(−y) of its angles
+   * in degrees, as client 16.402.20's node update builds it ({@code FUN_01536c8c}).
+   */
+  static float[] turn(float[] degrees) {
+    if (degrees[0] == 0 && degrees[1] == 0 && degrees[2] == 0) {
+      return null;
+    }
+    double x = StrictMath.toRadians(degrees[0]);
+    double y = StrictMath.toRadians(-degrees[1]);
+    double z = StrictMath.toRadians(degrees[2]);
+    double[][] rx = {{1, 0, 0}, {0, StrictMath.cos(x), -StrictMath.sin(x)}, {0, StrictMath.sin(x), StrictMath.cos(x)}};
+    double[][] ry = {{StrictMath.cos(y), 0, StrictMath.sin(y)}, {0, 1, 0}, {-StrictMath.sin(y), 0, StrictMath.cos(y)}};
+    double[][] rz = {{StrictMath.cos(z), -StrictMath.sin(z), 0}, {StrictMath.sin(z), StrictMath.cos(z), 0}, {0, 0, 1}};
+    double[][] m = times(rz, times(rx, ry));
+    float[] out = new float[9];
+    for (int column = 0; column < 3; column++) {
+      for (int row = 0; row < 3; row++) {
+        out[column * 3 + row] = (float) m[row][column];
+      }
+    }
+    return out;
+  }
+
+  private static double[][] times(double[][] a, double[][] b) {
+    double[][] out = new double[3][3];
+    for (int i = 0; i < 3; i++) {
+      for (int j = 0; j < 3; j++) {
+        for (int k = 0; k < 3; k++) {
+          out[i][j] += a[i][k] * b[k][j];
+        }
+      }
+    }
+    return out;
+  }
 
   private Actor3d(JsonValue root) {
     this(root, null, root.getString("name"));
@@ -395,6 +447,7 @@ final class Actor3d {
     JsonValue prefab = root.get("prefab");
     modelPos = prefab.get("pos").asFloatArray();
     modelScale = prefab.get("scl").asFloatArray();
+    modelTurn = prefab.has("rot") ? turn(prefab.get("rot").asFloatArray()) : null;
     List<Node> nodeList = new ArrayList<>();
     for (JsonValue node : root.get("nodes")) {
       int parent = node.getInt("parent");
@@ -434,7 +487,16 @@ final class Actor3d {
       if (blend != null && (!blend.equals("alpha") || effect != null)) {
         throw new IllegalArgumentException(texture.getString("material") + " has blend " + blend + ", not one drawn");
       }
-      if ((blend == null) != (cull == null) || (cull != null && !List.of("back", "front", "none").contains(cull))) {
+      if (effect != null) {
+        // An effect material's cull mode is its .rmat's field 7, the bake's, on the effect.
+        cull = effect.getString("cull", null);
+      } else if (blend == null && cull == null) {
+        // An opaque part: a pass the client makes starts culling back faces (FUN_01418b28 sets +0xbc
+        // to 2), and neither the glTF material path nor an override's unstated field 7 changes it
+        // (docs/findings/3d-more-actors.md, "Depth, order and culling").
+        cull = "back";
+      }
+      if (cull == null || !List.of("back", "front", "none").contains(cull) || (blend == null && effect == null && !cull.equals("back"))) {
         throw new IllegalArgumentException(texture.getString("material") + " has cull " + cull + " for blend " + blend);
       }
       textureList.add(
@@ -592,20 +654,24 @@ final class Actor3d {
       }
     }
     remap = Map.copyOf(remapMap);
-    if (carrier == null) {
-      float[] forward = root.get("face").get("forward").asFloatArray();
-      float dx = forward[0];
-      float dy = forward[1];
-      float length = (float) Math.sqrt(dx * dx + dy * dy);
-      if (length == 0) {
-        throw new IllegalArgumentException("a face with no direction on the ground");
-      }
-      faceX = dx / length;
-      faceY = dy / length;
+    JsonValue ik = root.get("ik");
+    if (ik == null) {
+      ikNode = -1;
+      ikRotation = null;
+      turns = carrier == null || carrier.turns;
     } else {
-      // A rider turns with its carrier, by the bone's rotation: its own face is not read.
-      faceX = carrier.faceX;
-      faceY = carrier.faceY;
+      int found = -1;
+      for (int k = 0; k < nodes.size(); k++) {
+        if (nodes.get(k).name().equals(ik.getString("bone"))) {
+          found = k;
+        }
+      }
+      if (found < 0) {
+        throw new IllegalArgumentException("no node " + ik.getString("bone") + " for the IK point");
+      }
+      ikNode = found;
+      ikRotation = ik.get("rotation").asFloatArray();
+      turns = ik.getBoolean("turns");
     }
     JsonValue bounds = root.get("bounds");
     reach = bounds.getFloat("reach");

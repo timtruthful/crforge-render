@@ -1625,6 +1625,10 @@ final class Scene {
         if (overlay != null && overlay.drawsArea(entity)) {
           continue;
         }
+        if (actors.drawsNothing(entity)) {
+          // Its prefab holds no model: the client shows only its bar (3d-remaining).
+          continue;
+        }
         Item standIn =
                 new Item(
                     null,

@@ -83,10 +83,16 @@ final class Actors3d {
     /** Whether the state shown this tick is a forced custom state. */
     boolean forcing;
 
-    /** The last heading the battle told, in the arena: x along the width, y towards side 1. */
-    int headingX;
+    /**
+     * The angle the client turns the actor by, held as its character graphics hold it: the heading's
+     * angle in whole degrees by the client's table arctangent ({@link CardPlays#angle}), changed at
+     * most once in {@link Facing#CHANGE_LIMIT_TICKS} (docs/findings/3d-more-actors.md, "How the
+     * client turns a 3D actor").
+     */
+    int angle;
 
-    int headingY;
+    /** The tick {@link #angle} last changed on. */
+    int angleTick;
 
     /** Each rider's state, in the order of the actor's {@link Actor3d#riders}. */
     final List<RiderTrack> riders = new ArrayList<>();
@@ -113,18 +119,42 @@ final class Actors3d {
 
   private final Map<Integer, Track> tracks = new TreeMap<>();
 
+  private final Set<String> modelless;
+
   /** @param actors the baked actors, by row name */
   Actors3d(Map<String, Actor3d> actors) {
+    this(actors, Set.of());
+  }
+
+  /**
+   * @param actors the baked actors, by row name
+   * @param modelless the 3D rows whose prefab holds no model, of which the client draws nothing
+   */
+  Actors3d(Map<String, Actor3d> actors, Set<String> modelless) {
     this.actors = Map.copyOf(actors);
+    this.modelless = Set.copyOf(modelless);
   }
 
   static Actors3d none() {
     return new Actors3d(Map.of());
   }
 
-  /** Whether an entity is drawn as a 3D actor: a troop whose row the 3D bake baked. */
+  /**
+   * Whether an entity's row names a prefab with no model node (the hero Tombstone's building and its
+   * passive monster): the client draws no body for it, so neither does the view, nor a stand-in
+   * (docs/findings/3d-more-actors.md, "No model node").
+   */
+  boolean drawsNothing(EntityFrame entity) {
+    return entity.kind() != EntityKind.PROJECTILE && modelless.contains(entity.name());
+  }
+
+  /**
+   * Whether an entity is drawn as a 3D actor: a troop or building whose row the 3D bake baked (the
+   * hero Tombstone's tomb and the hero Goblins' totem are characters the battle shows as buildings).
+   */
   boolean draws(EntityFrame entity) {
-    return entity.kind() == EntityKind.TROOP && actors.containsKey(entity.name());
+    return (entity.kind() == EntityKind.TROOP || entity.kind() == EntityKind.BUILDING)
+        && actors.containsKey(entity.name());
   }
 
   Actor3d actor(String name) {
@@ -144,8 +174,9 @@ final class Actors3d {
         track = new Track();
         track.random = VisualRandom.of(entity.id(), entity.name(), frame.tick(), entity.x(), entity.y());
         // Before a first heading: facing the other side, as a 2D unit does (docs/parity/README.md,
-        // facing).
-        track.headingY = entity.side() == 0 ? 1 : -1;
+        // facing), and free to take the first heading told at once, as Facing.start leaves a 2D one.
+        track.angle = CardPlays.angle(0, entity.side() == 0 ? 1 : -1);
+        track.angleTick = frame.tick() - Facing.CHANGE_LIMIT_TICKS;
       }
       String action = Scene.Units.action(entity, actor.ingamePathfindVisible);
       if (!action.equals("dash1") && !action.equals("jump1")) {
@@ -195,8 +226,11 @@ final class Actors3d {
         track.shownStep = step;
       }
       if (entity.headingX() != 0 || entity.headingY() != 0) {
-        track.headingX = entity.headingX();
-        track.headingY = entity.headingY();
+        int angle = CardPlays.angle(entity.headingX(), entity.headingY());
+        if (angle != track.angle && frame.tick() - track.angleTick >= Facing.CHANGE_LIMIT_TICKS) {
+          track.angle = angle;
+          track.angleTick = frame.tick();
+        }
       }
       if (actor.holds()) {
         // Only for an actor with a held hide, so no other actor's draws move to another tick.
@@ -756,10 +790,7 @@ final class Actors3d {
     Shown shown = shown(actor, track, entity, shownState, tick);
     Actor3d.State state = shown.state();
     int frame = shown.frame();
-    // The view turns the arena half round for side 1 at the bottom.
-    float viewX = bottomSide == 0 ? track.headingX : -track.headingX;
-    float viewY = bottomSide == 0 ? track.headingY : -track.headingY;
-    float yaw = Pose3d.yaw(actor, viewX, viewY);
+    float yaw = actor.turns ? Pose3d.yaw(track.angle, bottomSide) : 0;
     // At its height as the battle tells it, as a 2D character's (Scene.Units.lift).
     int lift = Projection.lift(entity.characterHeight());
     List<Scene.RiderPose> riders = new ArrayList<>();

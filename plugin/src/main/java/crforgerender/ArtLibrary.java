@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -74,6 +75,23 @@ interface ArtLibrary {
         throw new IllegalStateException("cannot read the 3D bake", e);
       }
       return actors;
+    }
+
+    /**
+     * The 3D rows whose prefab holds no model node (the 3D bake's {@code noModel}): the client loads
+     * the prefab and draws nothing of it (docs/findings/3d-more-actors.md, "No model node").
+     */
+    static Set<String> modelless() {
+      try (InputStream in = Baked.class.getResourceAsStream(ROOT + "3d-manifest.json")) {
+        if (in == null) {
+          return Set.of();
+        }
+        JsonValue manifest = new JsonReader().parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        JsonValue rows = manifest.get("noModel");
+        return rows == null ? Set.of() : Set.of(rows.asStringArray());
+      } catch (IOException e) {
+        throw new IllegalStateException("cannot read the 3D bake", e);
+      }
     }
 
     @Override

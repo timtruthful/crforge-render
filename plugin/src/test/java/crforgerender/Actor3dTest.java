@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.crforge.presentation.AnimationParameterFrame;
 import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.DashTimerFrame;
@@ -137,13 +138,88 @@ class Actor3dTest {
   }
 
   @Test
-  void theFaceTurnsToTheHeadingThroughTheCamera() {
-    Actor3d actor = actor();
-    // The camera stands on +y and looks to -y: away from the viewer is -y, the viewer's right -x.
-    assertThat(Pose3d.yaw(actor, 0, 1)).isCloseTo(0f, within(1e-3f));
-    assertThat(Pose3d.yaw(actor, 0, -1)).isCloseTo(180f, within(1e-3f));
-    assertThat(Pose3d.yaw(actor, 1, 0)).isCloseTo(270f, within(1e-3f));
-    assertThat(Pose3d.yaw(actor, -1, 0)).isCloseTo(90f, within(1e-3f));
+  void theTurnIsTheClientsFacingAngleNegatedAndMatchesTheFaceTurnedToTheHeading() {
+    // The client turns the prefab's root by (0, 0, -a), a the heading's whole degrees plus 450 or
+    // 270 by the view. Through the actor environment's camera (on +y, looking to -y) that turns a
+    // rig facing -y to the heading on screen, which the face rule this replaced computed.
+    assertThat(Pose3d.yaw(90, 0)).isEqualTo(0f);
+    assertThat(Pose3d.yaw(270, 0)).isEqualTo(180f);
+    assertThat(Pose3d.yaw(0, 0)).isEqualTo(270f);
+    assertThat(Pose3d.yaw(180, 0)).isEqualTo(90f);
+    for (int angle = 0; angle < 360; angle += 15) {
+      for (int bottomSide = 0; bottomSide < 2; bottomSide++) {
+        double radians = Math.toRadians(angle);
+        double viewX = (bottomSide == 0 ? 1 : -1) * Math.cos(radians);
+        double viewY = (bottomSide == 0 ? 1 : -1) * Math.sin(radians);
+        // The camera's right is -x and its away -y; the rig faces -y.
+        double face = Math.toDegrees(Math.atan2(-viewY, -viewX) - Math.atan2(-1, 0));
+        double expected = ((face % 360) + 360) % 360;
+        double difference = Math.abs(Pose3d.yaw(angle, bottomSide) - expected) % 360;
+        assertThat(Math.min(difference, 360 - difference)).isLessThan(1e-6);
+      }
+    }
+  }
+
+  @Test
+  void theTurnHoldsAWholeDegreeAngleForHalfASecondAsTheClientsCharacterGraphicsDo() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor()));
+    // Side 0 before its first heading faces up the arena (angle 90): yaw 0.
+    actors.tick(tick(0, giantling(1, 0, EntityState.MOVING, false, 0, 0)));
+    assertThat(actors.scene(giantling(1, 0, EntityState.MOVING, false, 0, 0), 0, 0, 0, 0).yaw()).isEqualTo(0f);
+    // The first heading is taken at once: along the width, angle 0, yaw 270.
+    actors.tick(tick(1, giantling(1, 0, EntityState.MOVING, false, 100, 0)));
+    assertThat(actors.scene(giantling(1, 0, EntityState.MOVING, false, 100, 0), 1, 0, 0, 0).yaw()).isEqualTo(270f);
+    // A new angle within 0.5 s is held off; after it, taken, in whole degrees of the table.
+    actors.tick(tick(5, giantling(1, 0, EntityState.MOVING, false, 100, 100)));
+    assertThat(actors.scene(giantling(1, 0, EntityState.MOVING, false, 100, 100), 5, 0, 0, 0).yaw()).isEqualTo(270f);
+    actors.tick(tick(11, giantling(1, 0, EntityState.MOVING, false, 100, 100)));
+    assertThat(actors.scene(giantling(1, 0, EntityState.MOVING, false, 100, 100), 11, 0, 0, 0).yaw()).isEqualTo(315f);
+    // Side 1 at the bottom turns everything half round.
+    assertThat(actors.scene(giantling(1, 0, EntityState.MOVING, false, 100, 100), 11, 0, 0, 1).yaw()).isEqualTo(135f);
+  }
+
+  @Test
+  void anIkPointThatHoldsItsBoneSetsItsRotationOverTheClipsAndStopsTheTurn() {
+    String held =
+        ACTOR.replace("\"face\":{\"forward\":[0,-1]},",
+            "\"face\":{\"from\":\"none\"},\"ik\":{\"bone\":\"bone\",\"rotation\":[0,0,0,1],\"turns\":false},");
+    Actor3d actor = Actor3d.parse(held);
+    assertThat(actor.turns).isFalse();
+    // The attack clip turns the bone a quarter on frame 1; the IK point holds it at rest.
+    float[][] world = Pose3d.world(actor, actor.clips.get("c/attack"), 1);
+    float[][] rest = Pose3d.world(actor, null, 0);
+    assertThat(world[1]).containsExactly(rest[1], within(1e-6f));
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor));
+    actors.tick(tick(0, giantling(1, 0, EntityState.MOVING, false, 100, 0)));
+    assertThat(actors.scene(giantling(1, 0, EntityState.MOVING, false, 100, 0), 0, 0, 0, 0).yaw()).isEqualTo(0f);
+  }
+
+  @Test
+  void aRowWhosePrefabHoldsNoModelDrawsNothing() {
+    Actors3d actors = new Actors3d(Map.of("Giantling", actor()), Set.of("Tomb"));
+    EntityFrame tomb =
+        new EntityFrame(
+            8, EntityKind.BUILDING, 0, "Tomb", 0, 0, 750, 50, 100, 0, 0, false, false, EntityState.NONE,
+            false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, 3);
+    assertThat(actors.drawsNothing(tomb)).isTrue();
+    assertThat(actors.draws(tomb)).isFalse();
+    assertThat(actors.drawsNothing(giantling(1, 0, EntityState.MOVING, false, 0, 1))).isFalse();
+  }
+
+  @Test
+  void aTurnedModelNodeIsAppliedInTheEnginesOrder() {
+    // Rz(z)·Rx(x)·Ry(−y): a half turn about z sends x to -x and y to -y.
+    float[] half = Actor3d.turn(new float[] {0, 0, 180});
+    assertThat(half[0]).isCloseTo(-1f, within(1e-6f));
+    assertThat(half[4]).isCloseTo(-1f, within(1e-6f));
+    assertThat(half[8]).isCloseTo(1f, within(1e-6f));
+    assertThat(Actor3d.turn(new float[] {0, 0, 0})).isNull();
+    // y is negated: a turn of 90 about y sends z to -x (column 2 is the image of z).
+    float[] y = Actor3d.turn(new float[] {0, 90, 0});
+    assertThat(y[6]).isCloseTo(-1f, within(1e-6f));
+    // x applies before z: x 90 then z 90 sends y to z, then z stays.
+    float[] xz = Actor3d.turn(new float[] {90, 0, 90});
+    assertThat(xz[5]).isCloseTo(1f, within(1e-6f));
   }
 
   @Test
@@ -489,13 +565,19 @@ class Actor3dTest {
   }
 
   @Test
-  void onlyATroopWithABakedRowIsAnActor() {
+  void onlyATroopOrBuildingWithABakedRowIsAnActor() {
     Actors3d actors = new Actors3d(Map.of("Giantling", actor()));
+    // A character the battle shows as a building (the hero Tombstone's tomb) is drawn as its row's.
     EntityFrame building =
         new EntityFrame(
             8, EntityKind.BUILDING, 0, "Giantling", 0, 0, 750, 50, 100, 0, 0, false, false, EntityState.NONE,
             false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, 3);
-    assertThat(actors.draws(building)).isFalse();
+    assertThat(actors.draws(building)).isTrue();
+    EntityFrame projectile =
+        new EntityFrame(
+            9, EntityKind.PROJECTILE, 0, "Giantling", 0, 0, 750, 50, 100, 0, 0, false, false, EntityState.NONE,
+            false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, 3);
+    assertThat(actors.draws(projectile)).isFalse();
     assertThat(Actors3d.none().draws(giantling(7, 0, EntityState.MOVING, false, 0, 1))).isFalse();
   }
 
@@ -530,7 +612,7 @@ class Actor3dTest {
   private static final String EFFECT =
       """
       {"file":"Giantling_1_mainTex.png","srgb":false,"material":"wings",
-       "effect":{"blend":"%s",
+       "effect":{"blend":"%s","cull":"none",
         "keywords":{"colorAsAlpha":false,"distortion":true,"dissolve":true,"mask2Dissolve":%s},
         "uniforms":{"mainTex_UV":[0.9,1,0.15,0.1],"main_speedxy":[0,0],"mainColor":[1,1,1,1],
          "maskTex_UV":[1,1.25,-0.1,0.05],"mask_speedxy_pow_mul":[0,0,1,1],"mask_rgba_selector":[0,0,0,1],
@@ -1310,7 +1392,7 @@ class Actor3dTest {
   }
 
   @Test
-  void anAlphaBlendedUberPbrMaterialCarriesItsCullModeAndOthersAreOpaque() {
+  void anAlphaBlendedUberPbrMaterialCarriesItsCullModeAndOpaqueOnesCullBackFaces() {
     Actor3d actor =
         Actor3d.parse(
             riderActor(false, PLACED)
@@ -1321,12 +1403,13 @@ class Actor3dTest {
     assertThat(mask.alpha()).isTrue();
     assertThat(mask.cull()).isEqualTo("back");
     assertThat(actor.textures.get(0).alpha()).isFalse();
-    assertThat(actor.textures.get(0).cull()).isNull();
+    // An opaque part culls back faces: the client's pass starts so and nothing changes it.
+    assertThat(actor.textures.get(0).cull()).isEqualTo("back");
     for (String odd :
         List.of(
             "\"blend\":\"additive_alpha\",\"cull\":\"back\"",
             "\"blend\":\"alpha\"",
-            "\"cull\":\"back\"",
+            "\"cull\":\"front\"",
             "\"blend\":\"alpha\",\"cull\":\"sideways\"")) {
       assertThatThrownBy(
               () ->

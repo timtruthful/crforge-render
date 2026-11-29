@@ -20,7 +20,9 @@ final class Pose3d {
     float[][] local = new float[count][];
     for (int i = 0; i < count; i++) {
       Actor3d.Node node = actor.nodes.get(i);
-      local[i] = trs(node.t(), 0, node.r(), 0, node.s(), 0);
+      local[i] = i == actor.ikNode
+          ? trs(node.t(), 0, actor.ikRotation, 0, node.s(), 0)
+          : trs(node.t(), 0, node.r(), 0, node.s(), 0);
     }
     if (clip != null) {
       if (frame < 0 || frame >= clip.frames()) {
@@ -29,7 +31,12 @@ final class Pose3d {
       for (int k = 0; k < clip.nodes().length; k++) {
         float[] v = clip.trs()[k];
         int at = frame * 10;
-        local[clip.nodes()[k]] = trs(v, at, v, at + 3, v, at + 7);
+        // An IK bone's rotation is the IK component's, set in the pose each update over the
+        // clip's (FUN_008d9b74); its place and scale stay the clip's.
+        int node = clip.nodes()[k];
+        local[node] = node == actor.ikNode
+            ? trs(v, at, actor.ikRotation, 0, v, at + 7)
+            : trs(v, at, v, at + 3, v, at + 7);
       }
     }
     float[][] world = new float[count][];
@@ -71,6 +78,7 @@ final class Pose3d {
     float sin = (float) StrictMath.sin(yaw);
     float[] scale = actor.modelScale;
     float[] offset = actor.modelPos;
+    float[] turn = actor.modelTurn;
     float[] m = new float[16];
     for (int v = 0; v < actor.vertexCount(); v++) {
       java.util.Arrays.fill(m, 0);
@@ -86,9 +94,19 @@ final class Pose3d {
       float px = actor.positions[3 * v];
       float py = actor.positions[3 * v + 1];
       float pz = actor.positions[3 * v + 2];
-      float x = (m[0] * px + m[4] * py + m[8] * pz + m[12]) * scale[0] + offset[0];
-      float y = (m[1] * px + m[5] * py + m[9] * pz + m[13]) * scale[1] + offset[1];
-      float z = (m[2] * px + m[6] * py + m[10] * pz + m[14]) * scale[2] + offset[2];
+      float x = (m[0] * px + m[4] * py + m[8] * pz + m[12]) * scale[0];
+      float y = (m[1] * px + m[5] * py + m[9] * pz + m[13]) * scale[1];
+      float z = (m[2] * px + m[6] * py + m[10] * pz + m[14]) * scale[2];
+      if (turn != null) {
+        float turnedX = turn[0] * x + turn[3] * y + turn[6] * z;
+        float turnedY = turn[1] * x + turn[4] * y + turn[7] * z;
+        z = turn[2] * x + turn[5] * y + turn[8] * z;
+        x = turnedX;
+        y = turnedY;
+      }
+      x += offset[0];
+      y += offset[1];
+      z += offset[2];
       if (place != null) {
         float placedX = place[0] * x + place[4] * y + place[8] * z + place[12];
         float placedY = place[1] * x + place[5] * y + place[9] * z + place[13];
@@ -107,6 +125,13 @@ final class Pose3d {
       float qx = m[0] * nx + m[4] * ny + m[8] * nz;
       float qy = m[1] * nx + m[5] * ny + m[9] * nz;
       float qz = m[2] * nx + m[6] * ny + m[10] * nz;
+      if (turn != null) {
+        float turnedX = turn[0] * qx + turn[3] * qy + turn[6] * qz;
+        float turnedY = turn[1] * qx + turn[4] * qy + turn[7] * qz;
+        qz = turn[2] * qx + turn[5] * qy + turn[8] * qz;
+        qx = turnedX;
+        qy = turnedY;
+      }
       if (place != null) {
         float placedX = place[0] * qx + place[4] * qy + place[8] * qz;
         float placedY = place[1] * qx + place[5] * qy + place[9] * qz;
@@ -176,33 +201,18 @@ final class Pose3d {
   }
 
   /**
-   * The yaw that turns an actor's face to a heading on the ground, given in the view's terms: x to
-   * the viewer's right, y away from the viewer (up the screen). The camera looks along its forward
-   * with its up up the screen, so the view's right is forward times up, and away is the ground's
-   * part of up.
+   * The actor's turn about its vertical axis, by client 16.402.20's rule (docs/findings/
+   * 3d-more-actors.md, "How the client turns a 3D actor"): the character graphics hand the 3D
+   * visual object the facing angle {@code a}, the heading's angle in whole degrees plus 450 or 270
+   * by the view ({@link Facing#angle}'s offsets), and its update sets the prefab root's turn to
+   * {@code (0, 0, -a)} ({@code FUN_00e11fe0}).
    *
-   * @return degrees, from 0 to 360
+   * @param angle the heading's angle in whole degrees, counter-clockwise from the width's axis
+   * @param bottomSide the side at the bottom of the view
+   * @return degrees, counter-clockwise seen from above, from 0 to 359
    */
-  static float yaw(Actor3d actor, float viewX, float viewY) {
-    float[] f = actor.cameraForward;
-    float[] u = actor.cameraUp;
-    float rightX = f[1] * u[2] - f[2] * u[1];
-    float rightY = f[2] * u[0] - f[0] * u[2];
-    float rightLength = (float) Math.sqrt(rightX * rightX + rightY * rightY);
-    float upLength = (float) Math.sqrt(u[0] * u[0] + u[1] * u[1]);
-    if (rightLength == 0 || upLength == 0) {
-      throw new IllegalStateException("a camera looking straight down or level has no ground axes");
-    }
-    rightX /= rightLength;
-    rightY /= rightLength;
-    float upX = u[0] / upLength;
-    float upY = u[1] / upLength;
-    float x = viewX * rightX + viewY * upX;
-    float y = viewX * rightY + viewY * upY;
-    double turn =
-        StrictMath.toDegrees(StrictMath.atan2(y, x) - StrictMath.atan2(actor.faceY, actor.faceX));
-    double degrees = ((turn % 360) + 360) % 360;
-    return (float) degrees;
+  static float yaw(int angle, int bottomSide) {
+    return Math.floorMod(angle - (bottomSide == 0 ? 450 : 270), 360);
   }
 
   static float[] trs(float[] t, int ti, float[] r, int ri, float[] s, int si) {

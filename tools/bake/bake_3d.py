@@ -67,7 +67,9 @@ from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, attack_order, nu
 # marker, so the client never switches to them, then the hero Dark Prince on foot and its mount,
 # which its ability makes, the prince's states hiding its shield from before their clips' start,
 # then the mounted hero Dark Prince, whose rhino is a rider its prefab hangs on a mount point
-# (bake_riders; docs/findings/3d-more-actors.md). Every other 3D form is refused by a gate here or
+# (bake_riders), then the rows whose IK point holds their Root, so they never turn (ik_point), and the
+# hero Wizard in flight, its model node tilted (docs/findings/3d-more-actors.md, "How the client turns
+# a 3D actor"). Every other 3D form is refused by a gate here or
 # is left out for a reason that page lists.
 ACTORS = (
     "MinionGiant",
@@ -100,6 +102,19 @@ ACTORS = (
     "DarkPrinceHero_Walking",
     "DarkPrinceHero_Mount",
     "DarkPrinceHero",
+    "EliteArcherHero_Dummy",
+    "IceWizardHero_IceCube",
+    "WizardHero_air",
+    "TombstoneHero_visual_dummy",
+    "GoblinHero_Flag_Building",
+)
+
+# Rows whose prefab holds no model node (the hero Tombstone's building and its passive monster):
+# the client loads the prefab and draws nothing of it, so the plugin draws no stand-in for them
+# (docs/findings/3d-more-actors.md, "No model node"). Each is checked to have none.
+MODELLESS = (
+    "TombstoneHero",
+    "TombstoneHero_Monster_Passive",
 )
 
 GLOBALS = "assets/csv_client/client_globals.csv"
@@ -130,6 +145,9 @@ CAMERA_COMPONENT = 5011
 # A model node's mount points: each names a bone and a prefab (its `Rider`) the client hangs there
 # (the hero Dark Prince's rhino, the hero Berserker's bear mask; bake_riders).
 MOUNT_COMPONENT = 5022
+# A model node's IK points: each names a bone whose rotation the IK component sets each update
+# (ik_point; docs/findings/3d-more-actors.md, "How the client turns a 3D actor").
+IK_COMPONENT = 5020
 
 # KTX2 (Khronos KTX 2.0 specification, section 3): identifier, then nine uint32 fields, then the
 # index, then one (offset, length, uncompressed length) triple of uint64 per level.
@@ -424,6 +442,7 @@ def effect_material(resolved):
             slots[slot] = textures[slot].split("#")[0]
     return {
         "blend": EFFECT_BLENDS[resolved["blend"]],
+        "cull": CULL_MODES[resolved["cull"]],
         "keywords": keywords,
         "uniforms": uniforms,
         "textures": dict(sorted(slots.items())),
@@ -511,9 +530,12 @@ def prefab_parts(prefab):
     """The model node's transform, model, material overrides and ASM, from a battle prefab's node tree."""
     found = []
 
-    def walk(node):
+    def walk(node, depth=0):
         components = {c.get("objectType"): c for c in node.get("components", [])}
         if MODEL_COMPONENT in components:
+            if depth != 1:
+                # Only the model node's own place, turn and scale are baked, under the root.
+                raise Refused("a model node that is not a child of the prefab's root")
             part = {
                 "node": node.get("name"),
                 "pos": [rounded(v) for v in node.get("pos", [0, 0, 0])],
@@ -525,9 +547,11 @@ def prefab_parts(prefab):
             overrides = geometry_overrides(components[MODEL_COMPONENT])
             if overrides:
                 part["overrides"] = overrides
+            if IK_COMPONENT in components:
+                part["ikPoints"] = components[IK_COMPONENT].get("IkPoints", [])
             found.append(part)
         for child in node.get("children", []):
-            walk(child)
+            walk(child, depth + 1)
 
     root = prefab["data"]
     if any(v != 0 for v in root.get("pos", [0, 0, 0]) + root.get("rot", [0, 0, 0])) or root.get("scl", [1, 1, 1]) != [1, 1, 1]:
@@ -536,11 +560,42 @@ def prefab_parts(prefab):
     if len(found) != 1:
         raise Refused("%d model nodes in a prefab, one expected" % len(found))
     part = found[0]
-    if part["rot"] != [0.0, 0.0, 0.0]:
-        raise Refused("a turned model node")
     if part["asm"] is None:
         raise Refused("a model with no ASM")
     return part
+
+
+def ik_point(part, model):
+    """What the prefab's IK point does to the model, or None for a model node with none
+    (docs/findings/3d-more-actors.md, "How the client turns a 3D actor"; client 16.402.20).
+
+    The 3D visual object's update hands the facing turn (0, 0, -a) to the model's IK component, for
+    its points of IKBone 0, in place of turning the prefab's root (FUN_00e11fe0, FUN_008d9ce4). A
+    point with IkHasConstraint clamps that turn about its ConstraintCenterEuler by its pitch, roll and
+    yaw limits (FUN_008d9efc), and the IK update sets the bone's rotation in the pose to the result
+    each update, over the clip's (FUN_008d9b74). With every limit unstated (Believed 0, the struct's
+    default) the bone is held at the centre whatever the turn, so the prefab stands as authored and
+    does not turn. Drawn: one such point on a bone of the model, its centre (0, 0, 0). Any other IK
+    point is refused: an unconstrained one aims its bone at the turn under its parent's world
+    rotation (the hero Musketeer's turret), and limits or a centre turn are not drawn."""
+    points = part.get("ikPoints")
+    if points is None:
+        return None
+    if len(points) != 1:
+        raise Refused("%d IK points on a model node, one drawn" % len(points))
+    point = points[0]
+    if point.get("IKBone", 0) != 0:
+        raise Refused("an IK point of IKBone %s" % point.get("IKBone"))
+    if not point.get("IkHasConstraint", False):
+        raise Refused("an IK point with no constraint, which aims its bone at the turn")
+    if any(point.get(limit, 0) != 0 for limit in ("LocalPitchLimit", "LocalRollLimit", "LocalYawLimit")):
+        raise Refused("an IK point whose constraint has limits")
+    if any(v != 0 for v in point.get("ConstraintCenterEuler", [0, 0, 0])):
+        raise Refused("an IK point whose constraint centre is turned")
+    bone = point.get("IkBoneName", "")
+    if [node["name"] for node in model["nodes"]].count(bone) != 1:
+        raise Refused("the model has no one bone %s for its IK point" % bone)
+    return {"bone": bone, "rotation": [0.0, 0.0, 0.0, 1.0], "turns": False}
 
 
 def mount_points(prefab):
@@ -1319,6 +1374,8 @@ def run_bake(args, apk):
     for name in ACTORS:
         actor, images = bake_actor(context, name, gaps)
         baked.append((name, actor, images))
+    for name in MODELLESS:
+        check_modelless(context, name)
 
     sources.update(rows.read_files)
     if args.write_lock:
@@ -1343,6 +1400,7 @@ def run_bake(args, apk):
         {
             "dataVersion": DATA_VERSION,
             "actors": list(ACTORS),
+            "noModel": list(MODELLESS),
             "converter": lock["converter"],
             "gaps": gaps,
             "sources": dict(sorted(sources.items())),
@@ -1361,11 +1419,30 @@ class Context:
         self.convert_dir, self.python, self.converter = convert_dir, python, converter
 
 
+def check_modelless(context, name):
+    """Refuses a MODELLESS row unless its prefab holds no model node."""
+    row = context.rows.merged(("CHARACTER", name)) or context.rows.merged(("BUILDING", name))
+    if not row.get("PrefabAsset"):
+        raise Refused("%s has no PrefabAsset" % name)
+    found = []
+
+    def walk(node):
+        if any(c.get("objectType") == MODEL_COMPONENT for c in node.get("components", [])):
+            found.append(node.get("name"))
+        for child in node.get("children", []):
+            walk(child)
+
+    walk(context.scene(row["PrefabAsset"])["data"])
+    if found:
+        raise Refused("%s's prefab holds a model node, %s" % (name, found[0]))
+
+
 def bake_actor(context, name, gaps):
     """One actor from its row: its baked data and its diffuse image. Appends what is not baked to gaps."""
     rows, scene = context.rows, context.scene
     remapping, camera, light = context.remapping, context.camera, context.light
-    row = rows.merged(("CHARACTER", name))
+    # A building row with a prefab (the hero Balloon's bomb) is read from its own table.
+    row = rows.merged(("CHARACTER", name)) or rows.merged(("BUILDING", name))
     if not row.get("PrefabAsset"):
         raise Refused("%s has no PrefabAsset" % name)
     prefab_path = row["PrefabAsset"]
@@ -1377,7 +1454,14 @@ def bake_actor(context, name, gaps):
     riders = bake_riders(context, name, prefab, part, model, clips, gaps, images)
     check_rates(states, clips)
     check_hides(states, model, clips)
-    forward, pairs, face_source = face_direction(model)
+    ik = ik_point(part, model)
+    if ik is None:
+        forward, pairs, face_source = face_direction(model)
+        face = {"from": face_source, "pairs": pairs, "forward": forward}
+    else:
+        # The IK point holds the turn, so the rig's own front is not read (docs/findings/
+        # 3d-more-actors.md, "How the client turns a 3D actor").
+        face = {"from": "none: the IK point on %s holds the turn" % ik["bone"]}
     reach, low, high = skinned_bounds(model, list(clips.values()))
     remap = remap_table(remapping)
     check_release(row, states, remap)
@@ -1390,7 +1474,7 @@ def bake_actor(context, name, gaps):
         "asm": {"default": asm["DefaultState"], "states": states},
         "remap": remap,
         "clips": {path: clips[path] for path in sorted(clips)},
-        "face": {"from": face_source, "pairs": pairs, "forward": forward},
+        "face": face,
         "bounds": {"reach": rounded(reach), "low": rounded(low), "high": rounded(high)},
         "camera": camera,
         "light": light,
@@ -1399,6 +1483,9 @@ def bake_actor(context, name, gaps):
     if riders:
         # Written only for an actor with a rider drawn, so every other actor's bytes stay.
         actor["riders"] = riders
+    if ik is not None:
+        # Written only for an actor with an IK point, so every other actor's bytes stay.
+        actor["ik"] = ik
     return actor, images
 
 
@@ -1532,12 +1619,16 @@ def bake_riders(context, name, prefab, part, model, clips, gaps, images):
         gap = {"actor": name, "mountPoint": point["bone"], "rider": point["rider"]}
         reasons = []
         try:
+            if part["rot"] != [0.0, 0.0, 0.0]:
+                raise Refused("a carrier whose model node is turned")
             if names.count(point["bone"]) != 1:
                 raise Refused("the carrier's model has no one bone %s" % point["bone"])
             rider_prefab = context.scene(point["rider"])
             rider_part = prefab_parts(rider_prefab)
             if mount_points(rider_prefab):
                 raise Refused("a rider with mount points of its own")
+            if rider_part["rot"] != [0.0, 0.0, 0.0] or "ikPoints" in rider_part:
+                raise Refused("a rider whose model node is turned or holds an IK point")
             rider_asm = context.scene(rider_part["asm"])
             states = asm_states(rider_asm, context.remapping)
             rider_states(states)

@@ -6,6 +6,7 @@ import crforgerender.effects.EffectTable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntPredicate;
 import org.crforge.presentation.ArenaProjection;
@@ -65,6 +66,9 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   private Stage stage;
 
   private Map<String, Actor3d> actorRows;
+
+  /** The 3D rows whose prefab holds no model, which the client draws nothing of. */
+  private Set<String> modelless;
 
   private Actors3d actors;
 
@@ -146,6 +150,8 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
 
     private Map<String, Actor3d> actors;
 
+    private Set<String> modelless;
+
     private Arena arena;
 
     private Kept() {}
@@ -157,6 +163,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
         hud = ArtLibrary.Baked.hud();
         effects = ArtLibrary.Baked.effects();
         actors = ArtLibrary.Baked.actors();
+        modelless = ArtLibrary.Baked.modelless();
       }
     }
 
@@ -235,11 +242,13 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
         hudData = kept.hud;
         effectTable = kept.effects;
         actorRows = kept.actors;
+        modelless = kept.modelless;
       } else {
         roster = ArtLibrary.Baked.roster();
         hudData = ArtLibrary.Baked.hud();
         effectTable = ArtLibrary.Baked.effects();
         actorRows = ArtLibrary.Baked.actors();
+        modelless = ArtLibrary.Baked.modelless();
       }
     }
     this.battle = battle;
@@ -257,7 +266,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     } else {
       stage = null;
     }
-    actors = new Actors3d(actorRows);
+    actors = new Actors3d(actorRows, modelless);
     huds =
         new Hud.Tracker(
             clip -> {

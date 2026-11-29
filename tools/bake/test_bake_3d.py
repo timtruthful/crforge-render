@@ -31,6 +31,7 @@ from bake_3d import (
     mount_points,
     normalized,
     prefab_parts,
+    ik_point,
     read_clip,
     check_rates,
     read_glb,
@@ -588,9 +589,54 @@ class Scenes(unittest.TestCase):
             with self.assertRaises(Refused):
                 prefab_parts(prefab)
 
-    def test_a_turned_model_node_is_refused(self):
+    def test_a_turned_model_node_gives_its_turn(self):
+        # The client builds a node's turn as Rz(z)Rx(x)Ry(-y) under T.R.S; the plugin applies it.
+        self.assertEqual(prefab_parts(self.prefab(rot=[0, 0, 90]))["rot"], [0.0, 0.0, 90.0])
+
+    def test_a_model_node_under_another_node_is_refused(self):
+        prefab = self.prefab()
+        model = prefab["data"]["children"].pop()
+        prefab["data"]["children"].append({"name": "pos", "pos": [0, 0.3, 0.5], "rot": [18.9, 0, 0], "scl": [1, 1, 1], "children": [model]})
         with self.assertRaises(Refused):
-            prefab_parts(self.prefab(rot=[0, 0, 90]))
+            prefab_parts(prefab)
+
+    def ik_prefab(self, **point):
+        prefab = self.prefab(rot=[0, 0, -179.9999])
+        entry = {"IkBoneName": "Root", "IkHasConstraint": True, "ConstraintCenterEuler": [0, 0, 0]}
+        entry.update(point)
+        prefab["data"]["children"][0]["components"].append({"objectType": 5020, "IkPoints": [entry]})
+        return prefab
+
+    ROOTED = {"nodes": [{"name": "Root", "parent": -1, "t": [0, 0, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1]}]}
+
+    def test_a_constrained_ik_point_with_no_limits_holds_its_bone_and_the_actor_does_not_turn(self):
+        # The hero Tombstone's tomb, the hero Elite Archer's decoy and the hero Balloon: the IK
+        # component takes the facing turn and its constraint holds Root at the centre.
+        self.assertIsNone(ik_point(prefab_parts(self.prefab()), self.ROOTED))
+        self.assertEqual(
+            ik_point(prefab_parts(self.ik_prefab()), self.ROOTED),
+            {"bone": "Root", "rotation": [0.0, 0.0, 0.0, 1.0], "turns": False},
+        )
+
+    def test_other_ik_points_are_refused(self):
+        for point in (
+            {"IkHasConstraint": False},
+            {"LocalYawLimit": 10},
+            {"ConstraintCenterEuler": [0, 0, -180]},
+            {"IKBone": 1},
+            {"IkBoneName": "AimBone"},
+        ):
+            with self.assertRaises(Refused):
+                ik_point(prefab_parts(self.ik_prefab(**point)), self.ROOTED)
+
+    def test_a_rider_is_not_hung_on_a_turned_carrier(self):
+        prefab = self.prefab(rot=[0, 0, 90])
+        prefab["data"]["children"][0]["components"].append(
+            {"objectType": 5022, "MountPoints": [{"BoneName": "Root", "Rider": "sc3d/rhino_battle | u"}]}
+        )
+        gaps = []
+        self.assertEqual(bake_riders(None, "Carrier", prefab, prefab_parts(prefab), self.ROOTED, {}, gaps, []), [])
+        self.assertIn("turned", gaps[0]["why"])
 
     def test_mount_points_name_their_bone_and_rider(self):
         # The mounted hero Dark Prince's model node hangs the rhino on mountbone_s (component 5022).

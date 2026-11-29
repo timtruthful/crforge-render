@@ -321,7 +321,6 @@ final class ActorPainter implements AutoCloseable {
       Scene.RiderPose pose = shown.riders().get(k);
       opaque(actor.riders.get(k).actor(), riderMeshes[k], part -> pose.shows(riderState, part), true);
     }
-    Gdx.gl.glDisable(GL20.GL_CULL_FACE);
     boolean[] effectBound = {false};
     effects(actor, mesh, part -> shown.shows(state, part), half, seconds, effectBound, actor);
     for (int k = 0; k < riders; k++) {
@@ -331,6 +330,7 @@ final class ActorPainter implements AutoCloseable {
           actor.riders.get(k).actor(), riderMeshes[k], part -> pose.shows(riderState, part), half, seconds, effectBound, actor);
     }
 
+    Gdx.gl.glDisable(GL20.GL_CULL_FACE);
     Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
     Gdx.gl.glDepthMask(true);
     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -378,18 +378,24 @@ final class ActorPainter implements AutoCloseable {
       if (diffuse.effect() != null || diffuse.alpha() != alpha || !shows.test(part)) {
         continue;
       }
-      if (alpha) {
-        if (diffuse.cull().equals("none")) {
-          Gdx.gl.glDisable(GL20.GL_CULL_FACE);
-        } else {
-          // Front faces wind counter-clockwise, as glTF has them and GL takes by default.
-          Gdx.gl.glEnable(GL20.GL_CULL_FACE);
-          Gdx.gl.glCullFace(diffuse.cull().equals("back") ? GL20.GL_BACK : GL20.GL_FRONT);
-        }
-      }
+      cull(diffuse.cull());
       texture(diffuse.file()).bind(0);
       shader.setUniformf("u_srgb", diffuse.srgb() ? 1f : 0f);
       mesh.render(shader, GL20.GL_TRIANGLES, part.first(), part.count());
+    }
+  }
+
+  /**
+   * Culls the faces a part's material names, as the client's GL state code does for its pass's cull
+   * mode ({@code FUN_0156de1c}). Front faces wind counter-clockwise, as glTF has them and GL takes by
+   * default; the client's own front winding is not read (Believed).
+   */
+  private static void cull(String faces) {
+    if (faces.equals("none")) {
+      Gdx.gl.glDisable(GL20.GL_CULL_FACE);
+    } else {
+      Gdx.gl.glEnable(GL20.GL_CULL_FACE);
+      Gdx.gl.glCullFace(faces.equals("back") ? GL20.GL_BACK : GL20.GL_FRONT);
     }
   }
 
@@ -410,10 +416,12 @@ final class ActorPainter implements AutoCloseable {
       boolean[] bound,
       Actor3d seen) {
     for (Actor3d.Part part : actor.parts) {
-      Actor3d.Effect effect = actor.textures.get(part.texture()).effect();
+      Actor3d.Texture material = actor.textures.get(part.texture());
+      Actor3d.Effect effect = material.effect();
       if (effect == null || !shows.test(part)) {
         continue;
       }
+      cull(material.cull());
       if (!bound[0]) {
         if (effectShader == null) {
           effectShader = new ShaderProgram(VERTEX, EFFECT_FRAGMENT);
