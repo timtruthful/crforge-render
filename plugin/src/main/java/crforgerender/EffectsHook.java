@@ -82,7 +82,7 @@ final class EffectsHook implements Scene.Overlay, ClipFacts {
     this.units = units;
     this.actors = actors;
     effects = new Effects(table, this, this::lift);
-    timers = hud == null ? null : new DeployTimers(hud);
+    timers = hud == null ? null : new DeployTimers(hud, table);
     this.hud = hud;
   }
 

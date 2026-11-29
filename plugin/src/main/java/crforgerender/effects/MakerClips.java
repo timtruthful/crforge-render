@@ -15,10 +15,14 @@ import org.crforge.presentation.MakerFrame;
  * DeployBaseAnimExportName}. An area effect's own spawner ({@code FUN_0107a34c}) names the area row's
  * {@code SpawnDeployBaseAnim} on each unit it makes, and nothing else.
  *
- * <p>The API tells a made unit's maker (fork API 1.6, {@code EntityFrame.maker}). The kinds followed
- * are those whose client routine was read: a character's or building's spawner and an area's own
- * spawner ({@code SPAWN}), a death spawn ({@code DEATH_SPAWN}) and a buff's death spawn ({@code
- * BUFF_DEATH_SPAWN}). The others keep their own row's clip ({@code deploy}).
+ * <p>The API tells a made unit's maker (fork API 1.6, {@code EntityFrame.maker}) and, since API 1.8,
+ * the action row an {@code ACTION} making ran ({@code MakerFrame.row}). The kinds followed are those whose
+ * client routine was read: a character's or building's spawner and an area's own spawner ({@code
+ * SPAWN}), a death spawn ({@code DEATH_SPAWN}), a buff's death spawn ({@code BUFF_DEATH_SPAWN}), a buff's
+ * spawner ({@code BUFF_SPAWN}, the buff's update {@code FUN_01086668}), a rider its carrier's row attaches
+ * ({@code RIDER}, made through the batch maker by the state setter {@code FUN_0107f2c8}) and an {@code
+ * ActionSpawn} row's spawn ({@code ACTION} with such a row): all but the death spawn and the area pass the
+ * batch maker no clip. The others keep their own row's clip ({@code deploy}).
  */
 public final class MakerClips {
 
@@ -51,8 +55,28 @@ public final class MakerClips {
         Row area = table.row(maker.name(), "AEO");
         yield area != null ? area.spawnDeployFilter() : ownSpawn;
       }
-      case BUFF_DEATH_SPAWN -> ownSpawn;
+      case BUFF_DEATH_SPAWN, BUFF_SPAWN, RIDER -> ownSpawn;
+      case ACTION -> table.actionSpawn(maker.row()) != null ? ownSpawn : null;
       default -> null;
+    };
+  }
+
+  /**
+   * Whether 16.402.20 made the unit through its batch maker ({@code FUN_0108aac8}), as far as its
+   * callers were read: a character's or building's spawner, a death spawn, a buff's death spawn or spawner,
+   * a rider and an {@code ActionSpawn} row. An area's own spawner makes its units itself; the other kinds'
+   * routines were not read.
+   *
+   * @param table the effects bake's table
+   * @param maker the unit's maker, as the API tells it
+   */
+  public static boolean batch(EffectTable table, MakerFrame maker) {
+    return switch (maker.kind()) {
+      case SPAWN -> table.row(maker.name(), "AEO") == null
+          && (unitRow(table, maker.name()) != null || !table.made(maker.name()).equals(EffectTable.Made.NONE));
+      case DEATH_SPAWN, BUFF_DEATH_SPAWN, BUFF_SPAWN, RIDER -> true;
+      case ACTION -> table.actionSpawn(maker.row()) != null;
+      default -> false;
     };
   }
 
@@ -60,4 +84,38 @@ public final class MakerClips {
     Row row = table.row(name, "CHARACTER");
     return row != null ? row : table.row(name, "BUILDING");
   }
+
+  /**
+   * The deploy timer 16.402.20's batch maker makes for a unit it makes (docs/findings/deploy.md, "A made
+   * unit's deploy timer"), as its length in ms, or 0 for none. The maker calls the graphics' {@code +0x148}
+   * ({@code FUN_0094f638}), which makes the play handlers' timer at the unit's place, for a unit whose row
+   * has no hit points, does not tunnel in and lists no BoostItems ({@link EffectTable.Made#madeTimer}),
+   * when the deploy time {@code a} is 1 to 9999 ms, whether or not its caller set the mark's flag. {@code a}
+   * is the deploy time the caller hands when 1 or more, else the made row's DeployTime: a death spawn hands
+   * the dying row's DeathSpawnDeployTime, an {@code ActionSpawn} row its DeployTime and a rider's state
+   * setter its carrier's DeployTime; a spawner and a buff's spawner hand none, and a buff's death spawn the
+   * made row's.
+   *
+   * @param table the effects bake's table
+   * @param unit the unit, as first told
+   */
+  public static int timerMs(EffectTable table, EntityFrame unit) {
+    MakerFrame maker = unit.maker();
+    EffectTable.Made made = table.made(unit.name());
+    if (!made.madeTimer() || !batch(table, maker)) {
+      return 0;
+    }
+    int handed =
+        switch (maker.kind()) {
+          case DEATH_SPAWN -> table.made(maker.name()).deathSpawnDeployTimeMs();
+          case ACTION -> table.actionSpawn(maker.row()).deployTimeMs();
+          case RIDER -> table.made(maker.name()).deployTimeMs();
+          default -> 0;
+        };
+    int a = handed >= 1 ? handed : made.deployTimeMs();
+    return a >= 1 && a <= MADE_TIMER_MAX_MS ? a : 0;
+  }
+
+  /** The longest deploy time the batch maker makes a timer for, in ms. */
+  static final int MADE_TIMER_MAX_MS = 9999;
 }

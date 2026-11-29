@@ -153,7 +153,40 @@ public final class EffectTable {
     }
   }
 
+  /**
+   * What 16.402.20's batch maker reads of a character or building row it makes a unit of
+   * (docs/findings/deploy.md, "Other makers' marks" and "A made unit's deploy timer").
+   *
+   * @param deployTimeMs its DeployTime, the mark's and the timer's length when the maker hands none
+   * @param deathSpawnDeployTimeMs its DeathSpawnDeployTime, the deploy time its death spawn hands its units
+   *     when 1 or more
+   * @param spawnWithDeploy its SpawnCharacterWithDeploy: its spawner sets the batch maker's mark flag
+   * @param tunnels its SpawnPathfindSpeed is above 0: it tunnels in, and takes no mark and no timer
+   * @param madeTimer the batch maker makes a deploy timer for a unit of it: no hit points at level 0, a
+   *     DeployTime of 1 to 9999 ms, no tunnelling, no BoostItems and no DeployTimerDelay
+   */
+  public record Made(
+      int deployTimeMs, int deathSpawnDeployTimeMs, boolean spawnWithDeploy, boolean tunnels, boolean madeTimer) {
+
+    /** A row the bake wrote none of these for. */
+    public static final Made NONE = new Made(0, 0, false, false, false);
+  }
+
+  /**
+   * An ActionSpawn row, whose run (16.402.20's {@code FUN_00fcf4dc}) makes its units through the batch
+   * maker: with UseDeploy it sets the mark's flag, its Count the batch's count and its DeployTime the deploy
+   * time when 1 or more.
+   */
+  public record ActionSpawn(boolean useDeploy, int count, int deployTimeMs) {}
+
   private final Map<String, Map<String, Row>> rows = new HashMap<>();
+
+  private final Map<String, Map<String, Made>> made = new HashMap<>();
+
+  private final Map<String, ActionSpawn> actionSpawns = new HashMap<>();
+
+  /** The buffs whose death spawn sets the mark's flag (DeathSpawnDeployDelay), with their DeathSpawnCount. */
+  private final Map<String, Integer> deathSpawnDeployBuffs = new HashMap<>();
 
   private final Map<String, Effect> effects = new HashMap<>();
 
@@ -214,16 +247,48 @@ public final class EffectTable {
     for (JsonValue value : root.get("emitters")) {
       emitters.put(value.name(), emitter(value, ruins.contains(value.name())));
     }
+    JsonValue makers = root.get("makers");
+    if (makers != null) {
+      JsonValue spawns = makers.get("actionSpawns");
+      if (spawns != null) {
+        for (JsonValue value : spawns) {
+          actionSpawns.put(
+              value.name(),
+              new ActionSpawn(
+                  value.getBoolean("useDeploy", false), value.getInt("count", 0), value.getInt("deployTime", 0)));
+        }
+      }
+      JsonValue buffs = makers.get("deathSpawnDeployBuffs");
+      if (buffs != null) {
+        for (JsonValue value : buffs) {
+          deathSpawnDeployBuffs.put(value.name(), value.getInt("deathSpawnCount", 0));
+        }
+      }
+    }
     for (JsonValue byName : root.get("rows")) {
       Map<String, Row> sections = new HashMap<>();
+      Map<String, Made> madeSections = new HashMap<>();
       for (JsonValue section : byName) {
         Row row = row(section);
         sections.put(section.name(), row);
+        Made facts =
+            new Made(
+                section.getInt("deployTime", 0),
+                section.getInt("deathSpawnDeployTime", 0),
+                section.getBoolean("spawnWithDeploy", false),
+                section.getBoolean("tunnels", false),
+                section.getBoolean("madeTimer", false));
+        if (!facts.equals(Made.NONE)) {
+          madeSections.put(section.name(), facts);
+        }
         if (row.projectile() != null) {
           owners.computeIfAbsent(row.projectile(), key -> new ArrayList<>()).add(byName.name());
         }
       }
       rows.put(byName.name(), Map.copyOf(sections));
+      if (!madeSections.isEmpty()) {
+        made.put(byName.name(), Map.copyOf(madeSections));
+      }
     }
   }
 
@@ -333,6 +398,32 @@ public final class EffectTable {
   public Row row(String name, String section) {
     Map<String, Row> sections = rows.get(name);
     return sections == null ? null : sections.get(section);
+  }
+
+  /**
+   * What the batch maker reads of a unit's row, its character row else its building row; {@link
+   * Made#NONE} for a row the bake wrote none of it for.
+   */
+  public Made made(String name) {
+    Map<String, Made> sections = made.get(name);
+    if (sections == null) {
+      return Made.NONE;
+    }
+    Made character = sections.get("CHARACTER");
+    return character != null ? character : sections.getOrDefault("BUILDING", Made.NONE);
+  }
+
+  /** An ActionSpawn row by its name, or null for a row of another class or one the bake has not. */
+  public ActionSpawn actionSpawn(String name) {
+    return actionSpawns.get(name);
+  }
+
+  /**
+   * Whether a buff's death spawn sets the batch maker's mark flag (its DeathSpawnDeployDelay): its
+   * DeathSpawnCount, or -1 for a buff that does not.
+   */
+  public int deathSpawnDeployCount(String buff) {
+    return deathSpawnDeployBuffs.getOrDefault(buff, -1);
   }
 
   /**

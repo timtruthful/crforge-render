@@ -1,11 +1,16 @@
 package crforgerender;
 
 import crforgerender.audio.UiSound;
+import crforgerender.effects.EffectTable;
+import crforgerender.effects.MakerClips;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import org.crforge.presentation.CardPlayFrame;
+import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.TickFrame;
 
 /**
@@ -22,6 +27,10 @@ import org.crforge.presentation.TickFrame;
  * own side's handler and the enemy's for the other's (16.402.20's timer update; docs/parity/audio.md, audio-deploy-timer). The own side for the
  * sounds is the audio's fixed listener, side 0, not the view, so that the sound depends on the trace
  * alone (audio-listener-side).
+ *
+ * <p>16.402.20's batch maker makes the same timer at a unit it makes of a row with no hit points (the
+ * bombs and bottles), over the deploy time its maker hands it ({@link MakerClips#timerMs}); its clip and
+ * sounds by the unit's side as a play's by the play's.
  */
 final class DeployTimers {
 
@@ -82,8 +91,22 @@ final class DeployTimers {
 
   private List<CardPlays.Play> plays = List.of();
 
+  /** The effects bake's table, for the units the battle makes; null for card plays alone. */
+  private final EffectTable table;
+
+  /** The entities told on the last tick taken, and whether a tick has been taken. */
+  private Set<Integer> known = Set.of();
+
+  private boolean first = true;
+
   DeployTimers(HudData data) {
+    this(data, null);
+  }
+
+  /** As the other, with the effects bake's table, whose made units of a row with no hit points show one. */
+  DeployTimers(HudData data, EffectTable table) {
     this.data = data;
+    this.table = table;
     cardPlays = new CardPlays(data);
   }
 
@@ -99,6 +122,17 @@ final class DeployTimers {
     for (CardPlays.Play play : plays) {
       played(play, play.frame().side() == viewBottomSide, frame.tick());
     }
+    if (table != null) {
+      Set<Integer> now = new HashSet<>();
+      for (EntityFrame entity : frame.entities()) {
+        now.add(entity.id());
+        if (!first && !known.contains(entity.id())) {
+          made(entity, frame.tick());
+        }
+      }
+      known = now;
+    }
+    first = false;
     chime(frame.tick());
     for (Iterator<Timer> each = timers.iterator(); each.hasNext(); ) {
       Timer timer = each.next();
@@ -133,6 +167,22 @@ final class DeployTimers {
     }
     int id = play.unitIds().isEmpty() ? -1 : play.unitIds().get(0);
     timers.add(new Timer(id, side, play.x(), play.y(), tick, ms));
+  }
+
+  /**
+   * A unit the battle made, first told on this tick: the batch maker's timer at its place, when its row
+   * and maker make one ({@link MakerClips#timerMs}). Its clip is picked as it paints, by the unit's side
+   * against the view's bottom ({@code FUN_0094ddcc} compares the unit's team with the viewer's); its
+   * sounds by the listener's side.
+   */
+  private void made(EntityFrame unit, int tick) {
+    int ms = MakerClips.timerMs(table, unit);
+    if (ms <= 0) {
+      return;
+    }
+    int side = unit.side();
+    chimes.add(new Chime(side == LISTENER_SIDE, side, tick, ms));
+    timers.add(new Timer(unit.id(), side, unit.x(), unit.y(), tick, ms));
   }
 
   /**

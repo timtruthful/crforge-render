@@ -83,6 +83,13 @@ FLAGGED = {"DestroyAtLimitEffect": "DestroyAtLimit"}
 # SpawnDeployBaseAnim, which its own spawner names.
 SPAWN_FILTER = "SpawnDeployBaseAnim"
 MAKER_FILTERS = ((SPAWN_FILTER, "spawnDeployFilter"), ("DeathSpawnDeployBaseAnim", "deathSpawnDeployFilter"))
+# A made unit's deploy timer and mark (docs/findings/deploy.md, "Other makers' marks" and "A made unit's
+# deploy timer"). 16.402.20's batch maker makes a timer for a unit of a row whose hit points at level 0
+# are 0 (FUN_00ee07cc), whose deploy time is 1 to 9999 ms, which does not tunnel in and which lists no
+# BoostItems (+0x77c); the timer starts DeployTimerDelay (+0x494) before its clock's 0.
+MADE_TIMER_MAX_MS = 9999
+# The action rows whose run is 16.402.20's ActionSpawn (FUN_00fcf4dc), which calls the batch maker.
+ACTION_SPAWN = "ActionSpawn"
 # A buff's numbers its effects read (docs/findings/effects.md, "Status effects"): the hit clock and
 # its damage gate for HitEffect, and RemoveEffect's scale.
 BUFF_NUMBERS = (
@@ -373,6 +380,20 @@ def row_value(rows, bake_state, name):
                 clip = row.get(column)
                 if isinstance(clip, str) and clip and bake_state.filter(FILTER_FILE, clip, name):
                     entry[field] = clip
+            deploy_ms = number(row, "DeployTime")
+            if deploy_ms > 0:
+                entry["deployTime"] = deploy_ms
+            if number(row, "DeathSpawnDeployTime") > 0:
+                entry["deathSpawnDeployTime"] = number(row, "DeathSpawnDeployTime")
+            if row.get("SpawnCharacterWithDeploy"):
+                entry["spawnWithDeploy"] = True
+            if number(row, "SpawnPathfindSpeed") > 0:
+                entry["tunnels"] = True
+            if made_timer(row):
+                if number(row, "DeployTimerDelay"):
+                    bake_state.note("a made unit's deploy timer with a DeployTimerDelay")
+                else:
+                    entry["madeTimer"] = True
             numbers = {field: number(row, field) for field in CHARACTER_NUMBERS if row.get(field)}
             if numbers and any(c.startswith("TargettedDamageEffect") for c in found):
                 entry["numbers"] = numbers
@@ -384,6 +405,43 @@ def row_value(rows, bake_state, name):
         if entry:
             value[section] = entry
     return value or None
+
+
+def made_timer(row):
+    """Whether 16.402.20's batch maker makes a deploy timer for a unit of this row (FUN_0108aac8's gate):
+    no hit points, a deploy time of 1 to 9999 ms, no tunnelling and no BoostItems. The deploy time is the
+    row's own; a maker may hand another, which the plugin takes."""
+    boost = row.get("BoostItems")
+    return (
+        number(row, "Hitpoints") == 0
+        and 0 < number(row, "DeployTime") <= MADE_TIMER_MAX_MS
+        and number(row, "SpawnPathfindSpeed") == 0
+        and not boost
+    )
+
+
+def maker_rows(rows):
+    """What 16.402.20's batch maker reads of the rows the API names as a making's (MakerFrame.row): each
+    ActionSpawn row, with its UseDeploy, Count and DeployTime when set, and each buff whose death spawn
+    sets the mark's flag (DeathSpawnDeployDelay), with its DeathSpawnCount."""
+    actions, buffs = {}, {}
+    for section, key in sorted(rows.rows):
+        if section == "ACTION":
+            row = rows.merged((section, key))
+            if row.get("ClassType") != ACTION_SPAWN:
+                continue
+            entry = {}
+            if row.get("UseDeploy"):
+                entry["useDeploy"] = True
+            for column, field in (("Count", "count"), ("DeployTime", "deployTime")):
+                if number(row, column):
+                    entry[field] = number(row, column)
+            actions[key] = entry
+        elif section == "BUFF":
+            row = rows.merged((section, key))
+            if row.get("DeathSpawnDeployDelay"):
+                buffs[key] = {"deathSpawnCount": number(row, "DeathSpawnCount")}
+    return {"actionSpawns": actions, "deathSpawnDeployBuffs": buffs}
 
 
 def spell_rows(rows, bake_state):
@@ -569,6 +627,7 @@ def run_bake(args, apk):
             "buffScales": buff_scales(rows),
             "filterScales": filter_scales(rows, state),
             "bodyNodeRows": body_node_rows(rows, reached),
+            "makers": maker_rows(rows),
         },
         compact=True,
     )

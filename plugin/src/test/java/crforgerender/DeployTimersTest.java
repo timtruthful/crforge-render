@@ -3,12 +3,18 @@ package crforgerender;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import crforgerender.audio.UiSound;
+import crforgerender.effects.EffectTable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.crforge.presentation.CardForm;
 import org.crforge.presentation.CardPlayFrame;
 import org.crforge.presentation.DeathFrame;
+import org.crforge.presentation.EntityFrame;
+import org.crforge.presentation.EntityKind;
+import org.crforge.presentation.EntityState;
+import org.crforge.presentation.MakerFrame;
+import org.crforge.presentation.MakerKind;
 import org.crforge.presentation.StrikeFrame;
 import org.crforge.presentation.TickFrame;
 import org.junit.jupiter.api.Test;
@@ -45,6 +51,86 @@ class DeployTimersTest {
     return new TickFrame(
         tick, tick * 50, false, -1, List.of(), false, 1, List.of(), 0, 0, 0, 0, 0, List.<DeathFrame>of(),
         List.<StrikeFrame>of(), List.of(plays));
+  }
+
+  /** The effects bake's rows a made unit's timer reads: bombs with no hit points, and their makers. */
+  private static final EffectTable TABLE =
+      EffectTable.parse(
+          """
+          {"ruins":[],"effects":{},"emitters":{},
+           "rows":{
+            "Bomb":{"BUILDING":{"deployTime":3000,"madeTimer":true}},
+            "Bottle":{"BUILDING":{"deployTime":500,"madeTimer":true}},
+            "Balloon":{"CHARACTER":{"deployTime":1000}},
+            "Skeleton":{"CHARACTER":{"deployTime":1000,"deathSpawnDeployTime":700}},
+            "Ram":{"CHARACTER":{"deployTime":1200}},
+            "Knight":{"CHARACTER":{"deployTime":1000}}},
+           "makers":{"actionSpawns":{"Throw":{"deployTime":2000},"Drop":{}},"deathSpawnDeployBuffs":{}}}
+          """);
+
+  private static EntityFrame made(int id, int side, String name, MakerKind kind, String maker, String row) {
+    EntityFrame e =
+        new EntityFrame(
+            id, EntityKind.BUILDING, side, name, 4000, 12000, 500, 0, 0, 0, 0, false, false, EntityState.DEPLOYING,
+            true, false, false, 0, 0, 0, 1, 0, 0, 0, List.of(), false);
+    return new EntityFrame(
+        e.id(), e.kind(), e.side(), e.name(), e.x(), e.y(), e.radius(), e.hitPoints(), e.maxHitPoints(), e.shield(),
+        e.maxShield(), e.air(), e.king(), e.state(), e.deploying(), e.hidden(), e.hasTarget(), e.targetX(),
+        e.targetY(), e.headingX(), e.headingY(), e.aimX(), e.aimY(), e.height(), e.statuses(), e.isClone(), e.level(),
+        e.attack(), e.chargeProgress(), e.charging(), e.forcedAnimation(), e.carrierId(), e.animationParameters(),
+        new MakerFrame(99, maker, kind, 0, 1, row));
+  }
+
+  private static TickFrame entities(int tick, EntityFrame... entities) {
+    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0);
+  }
+
+  @Test
+  void aBombTheBattleMakesShowsATimerAtItsPlaceOverTheDeployTimeItsMakerHands() {
+    DeployTimers timers = new DeployTimers(DATA, TABLE);
+    timers.tick(entities(10), 0, DeployTimersTest::clip);
+    timers.tick(
+        entities(
+            11,
+            made(1, 0, "Bomb", MakerKind.DEATH_SPAWN, "Balloon", ""),
+            made(2, 1, "Bomb", MakerKind.DEATH_SPAWN, "Skeleton", ""),
+            made(3, 0, "Bottle", MakerKind.ACTION, "Knight", "Throw"),
+            made(4, 0, "Bottle", MakerKind.ACTION, "Knight", "Drop"),
+            made(5, 0, "Bomb", MakerKind.RIDER, "Ram", ""),
+            made(6, 0, "Knight", MakerKind.DEATH_SPAWN, "Balloon", ""),
+            made(7, 0, "Bomb", MakerKind.IMPACT, "Knight", ""),
+            made(8, 0, "Bomb", MakerKind.ACTION, "Knight", "Area_Summon")),
+        0,
+        DeployTimersTest::clip);
+    // The dying row's DeathSpawnDeployTime when set, else the bomb's own; an ActionSpawn's DeployTime when
+    // set, else the made row's; a rider's carrier's DeployTime.
+    assertThat(timers.timers())
+        .containsExactly(
+            new DeployTimers.Timer(1, 0, 4000, 12000, 11, 3000),
+            new DeployTimers.Timer(2, 1, 4000, 12000, 11, 700),
+            new DeployTimers.Timer(3, 0, 4000, 12000, 11, 2000),
+            new DeployTimers.Timer(4, 0, 4000, 12000, 11, 500),
+            new DeployTimers.Timer(5, 0, 4000, 12000, 11, 1200));
+    // Its sounds by the listener's side, as a play's.
+    assertThat(timers.sounds())
+        .containsExactly(
+            new UiSound("deploy_timer_tick:player", 0),
+            new UiSound("deploy_timer_tick:enemy", 1),
+            new UiSound("deploy_timer_tick:player", 0),
+            new UiSound("deploy_timer_tick:player", 0),
+            new UiSound("deploy_timer_tick:player", 0));
+  }
+
+  @Test
+  void aMadeUnitAlreadyThereOnTheFirstTickOrToldAgainMakesNone() {
+    DeployTimers timers = new DeployTimers(DATA, TABLE);
+    timers.tick(entities(10, made(1, 0, "Bomb", MakerKind.DEATH_SPAWN, "Balloon", "")), 0, DeployTimersTest::clip);
+    timers.tick(entities(11, made(1, 0, "Bomb", MakerKind.DEATH_SPAWN, "Balloon", "")), 0, DeployTimersTest::clip);
+    assertThat(timers.timers()).isEmpty();
+    DeployTimers plays = new DeployTimers(DATA);
+    plays.tick(entities(10), 0, DeployTimersTest::clip);
+    plays.tick(entities(11, made(1, 0, "Bomb", MakerKind.DEATH_SPAWN, "Balloon", "")), 0, DeployTimersTest::clip);
+    assertThat(plays.timers()).isEmpty();
   }
 
   private static DeployTimers.Clip clip(String export) {

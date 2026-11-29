@@ -5,6 +5,7 @@ import crforgerender.audio.UiSound;
 import crforgerender.effects.ClipFacts;
 import crforgerender.effects.DropHolds;
 import crforgerender.effects.EffectTable;
+import crforgerender.effects.MakerMarks;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -32,9 +33,12 @@ public final class InterfaceSounds {
 
   private final java.util.function.Function<EntityFrame, String> holder;
 
+  private final EffectTable table;
+
   private InterfaceSounds(HudData data, EffectTable table, Roster roster) {
     this.data = data;
-    timers = new DeployTimers(data);
+    this.table = table;
+    timers = new DeployTimers(data, table);
     holder =
         DropHolds.holder(
             table,
@@ -64,7 +68,7 @@ public final class InterfaceSounds {
   /** Takes a tick and gives the interface's sounds on it, as the plugin's whatever its view. */
   public List<UiSound> tick(TickFrame frame) {
     timers.tick(frame, DeployTimers.LISTENER_SIDE, export -> null);
-    drops.tick(frame, CardPlays.marks(timers.plays(), frame, data), holder);
+    drops.tick(frame, MakerMarks.with(CardPlays.marks(timers.plays(), frame, data), frame, table), holder);
     List<UiSound> sounds = new ArrayList<>(timers.sounds());
     huds.of(frame, DeployTimers.LISTENER_SIDE);
     sounds.addAll(huds.arrivalSounds());

@@ -45,7 +45,13 @@ class ColourTest {
         "Pup":{"CHARACTER":{"deployFilter":"drop","useAnimator":true}},
         "Ram":{"CHARACTER":{"deployFilter":"drop","useAnimator":true,"spawnDeployFilter":"fall"}},
         "Yard":{"AEO":{"spawnDeployFilter":"fall"}},
-        "Statue":{"CHARACTER":{"columns":{"SpawnEffect":"die"},"useAnimator":true}}},
+        "Statue":{"CHARACTER":{"columns":{"SpawnEffect":"die"},"useAnimator":true}},
+        "Spark":{"CHARACTER":{"deployFilter":"drop","useAnimator":true,"deployTime":300}},
+        "Mole":{"CHARACTER":{"deployFilter":"drop","useAnimator":true,"deployTime":300,"tunnels":true}},
+        "Phoenix":{"CHARACTER":{"deployTime":1000,"spawnWithDeploy":true}}},
+       "makers":{
+        "actionSpawns":{"Zap":{"useDeploy":true,"count":3,"deployTime":600},"Plain":{},"Slow":{"useDeploy":true,"count":3}},
+        "deathSpawnDeployBuffs":{"Curse":{"deathSpawnCount":5}}},
        "effects":{
         "die":{"parts":[{"sc":"fx","export":"die","timeMs":0,"layer":"Object","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
         "land":{"parts":[{"sc":"fx","export":"land","timeMs":0,"layer":"Base","scale":100}],"scale":100,"loop":false,"forcedMs":0,"follow":false},
@@ -157,12 +163,21 @@ class ColourTest {
 
   /** A unit as told with the maker the API names for it. */
   private static EntityFrame made(EntityFrame e, MakerKind kind, String maker) {
+    return made(e, new MakerFrame(99, maker, kind, 0, 1));
+  }
+
+  /** A unit as told with a maker that ran a row, its index and its batch's count. */
+  private static EntityFrame made(EntityFrame e, MakerKind kind, String maker, String row, int index, int count) {
+    return made(e, new MakerFrame(99, maker, kind, index, count, row));
+  }
+
+  private static EntityFrame made(EntityFrame e, MakerFrame maker) {
     return new EntityFrame(
         e.id(), e.kind(), e.side(), e.name(), e.x(), e.y(), e.radius(), e.hitPoints(), e.maxHitPoints(), e.shield(),
         e.maxShield(), e.air(), e.king(), e.state(), e.deploying(), e.hidden(), e.hasTarget(), e.targetX(),
         e.targetY(), e.headingX(), e.headingY(), e.aimX(), e.aimY(), e.height(), e.statuses(), e.isClone(), e.level(),
         e.attack(), e.chargeProgress(), e.charging(), e.forcedAnimation(), e.carrierId(), e.animationParameters(),
-        new MakerFrame(99, maker, kind, 0, 1));
+        maker);
   }
 
   private static final Look DROP = new Look(255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 1.5f, 0, -10);
@@ -197,14 +212,68 @@ class ColourTest {
             made(deploying(2, "Ram"), MakerKind.SPAWN, "Knight"),
             made(deploying(3, "Pup"), MakerKind.SPAWN, "Yard"),
             made(deploying(4, "Ram"), MakerKind.RIDER, "Knight"),
-            made(deploying(5, "Pup"), MakerKind.ACTION, "Golem")),
+            made(deploying(5, "Pup"), MakerKind.ACTION, "Golem"),
+            made(deploying(6, "Ram"), MakerKind.ACTION, "Golem", "Plain", 0, 1),
+            made(deploying(7, "Ram"), MakerKind.ACTION, "Golem", "Yard_Spawn", 0, 1),
+            made(deploying(8, "Ram"), MakerKind.BUFF_SPAWN, "Knight"),
+            made(deploying(9, "Ram"), MakerKind.IMPACT, "Knight")),
         0);
     assertThat(effects.look(1, 0)).isEqualTo(CUSTOM);
     assertThat(effects.look(2, 0)).isEqualTo(CUSTOM);
     assertThat(effects.look(3, 0)).isEqualTo(CUSTOM);
-    // A maker whose routine was not read leaves the unit its own row's clip.
-    assertThat(effects.look(4, 0)).isEqualTo(DROP);
+    // A rider, an ActionSpawn row's unit and a buff's spawn go through the batch maker, which names the
+    // made row's own SpawnDeployBaseAnim.
+    assertThat(effects.look(4, 0)).isEqualTo(CUSTOM);
+    assertThat(effects.look(6, 0)).isEqualTo(CUSTOM);
+    assertThat(effects.look(8, 0)).isEqualTo(CUSTOM);
+    // An action that names no ActionSpawn row, and a maker whose routine was not read, leave the unit its
+    // own row's clip.
     assertThat(effects.look(5, 0)).isEqualTo(DROP);
+    assertThat(effects.look(7, 0)).isEqualTo(DROP);
+    assertThat(effects.look(9, 0)).isEqualTo(DROP);
+  }
+
+  @Test
+  void the_batch_maker_marks_a_unit_by_its_index_when_its_caller_sets_the_flag() {
+    EffectTable table = EffectTable.parse(TABLE);
+    // An ActionSpawn row with UseDeploy hands its DeployTime: (600 × 1 / 3) mod 600.
+    assertThat(MakerMarks.mark(table, made(deploying(1, "Spark"), MakerKind.ACTION, "Golem", "Zap", 1, 3)))
+        .isEqualTo(200);
+    // With no DeployTime of its own, the made row's: (300 × 2 / 3) mod 300.
+    assertThat(MakerMarks.mark(table, made(deploying(1, "Spark"), MakerKind.ACTION, "Golem", "Slow", 2, 3)))
+        .isEqualTo(200);
+    // A buff with DeathSpawnDeployDelay hands the made row's: (300 × 3 / 5) mod 300.
+    assertThat(MakerMarks.mark(table, made(deploying(1, "Spark"), MakerKind.BUFF_DEATH_SPAWN, "Golem", "Curse", 3, 5)))
+        .isEqualTo(180);
+    // A spawner with SpawnCharacterWithDeploy: (300 × 1 / 2) mod 300.
+    assertThat(MakerMarks.mark(table, made(deploying(1, "Spark"), MakerKind.SPAWN, "Phoenix", "", 1, 2)))
+        .isEqualTo(150);
+    // No flag: an action without UseDeploy, a buff without the delay, a spawner without the column.
+    assertThat(MakerMarks.mark(table, made(deploying(1, "Spark"), MakerKind.ACTION, "Golem", "Plain", 1, 3)))
+        .isZero();
+    assertThat(MakerMarks.mark(table, made(deploying(1, "Spark"), MakerKind.BUFF_DEATH_SPAWN, "Golem", "Rage", 1, 3)))
+        .isZero();
+    assertThat(MakerMarks.mark(table, made(deploying(1, "Spark"), MakerKind.SPAWN, "Knight", "", 1, 3))).isZero();
+    // A row that tunnels takes none; nor does the death spawn, which never sets the flag.
+    assertThat(MakerMarks.mark(table, made(deploying(1, "Mole"), MakerKind.ACTION, "Golem", "Zap", 1, 3))).isZero();
+    assertThat(MakerMarks.mark(table, made(deploying(1, "Spark"), MakerKind.DEATH_SPAWN, "Golem", "", 1, 3)))
+        .isZero();
+  }
+
+  @Test
+  void a_made_unit_s_mark_holds_its_drop_as_a_play_s_does() {
+    Effects effects = effects();
+    effects.tick(tick(0), 0);
+    effects.tick(tick(1, made(deploying(1, "Spark"), MakerKind.ACTION, "Golem", "Zap", 1, 3)), 0);
+    // Held to 200 ms of deploy time run: released on the fourth tick after.
+    assertThat(effects.drops().started()).containsExactly(1);
+    assertThat(effects.drops().holding(1)).isTrue();
+    for (int tick = 2; tick <= 4; tick++) {
+      effects.tick(tick(tick, made(deploying(1, "Spark"), MakerKind.ACTION, "Golem", "Zap", 1, 3)), 0);
+      assertThat(effects.drops().holding(1)).isTrue();
+    }
+    effects.tick(tick(5, made(deploying(1, "Spark"), MakerKind.ACTION, "Golem", "Zap", 1, 3)), 0);
+    assertThat(effects.drops().released()).containsExactly(new DropHolds.Release(1, "drop"));
   }
 
   @Test

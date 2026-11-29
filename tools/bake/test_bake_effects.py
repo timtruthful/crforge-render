@@ -292,6 +292,51 @@ class RowTest(unittest.TestCase):
         self.assertEqual(bake_effects.row_value(table, state, "Yard"), {"AEO": {"spawnDeployFilter": "custom"}})
         self.assertIn({"where": "Ram", "filter": "missing", "file": "sc/effects.sc", "why": "no such filter clip"}, state.gaps)
 
+    def test_a_row_keeps_what_its_makers_mark_and_its_made_timer_read(self):
+        rows = {
+            ("BUILDING", "Bomb"): {"DeployTime": 3000},
+            ("BUILDING", "Present"): {"DeployTime": 1000, "BoostItems": ["Boost"]},
+            ("BUILDING", "Late"): {"DeployTime": 500, "DeployTimerDelay": 100},
+            ("CHARACTER", "Giant"): {"DeployTime": 1000, "Hitpoints": 3000, "DeathSpawnDeployTime": 700},
+            ("CHARACTER", "Miner"): {"DeployTime": 1000, "SpawnPathfindSpeed": 650},
+            ("CHARACTER", "Egg"): {"Hitpoints": 100, "SpawnCharacterWithDeploy": True},
+            ("CHARACTER", "Long"): {"DeployTime": 10000},
+        }
+        table, state = self.state(rows)
+        self.assertEqual(
+            bake_effects.row_value(table, state, "Bomb"), {"BUILDING": {"deployTime": 3000, "madeTimer": True}}
+        )
+        self.assertEqual(bake_effects.row_value(table, state, "Present"), {"BUILDING": {"deployTime": 1000}})
+        self.assertEqual(bake_effects.row_value(table, state, "Late"), {"BUILDING": {"deployTime": 500}})
+        self.assertEqual(state.not_drawn, {"a made unit's deploy timer with a DeployTimerDelay": 1})
+        self.assertEqual(
+            bake_effects.row_value(table, state, "Giant"),
+            {"CHARACTER": {"deployTime": 1000, "deathSpawnDeployTime": 700}},
+        )
+        self.assertEqual(
+            bake_effects.row_value(table, state, "Miner"), {"CHARACTER": {"deployTime": 1000, "tunnels": True}}
+        )
+        self.assertEqual(bake_effects.row_value(table, state, "Egg"), {"CHARACTER": {"spawnWithDeploy": True}})
+        self.assertEqual(bake_effects.row_value(table, state, "Long"), {"CHARACTER": {"deployTime": 10000}})
+
+    def test_the_makers_table_keeps_action_spawns_and_buffs_that_mark_their_death_spawn(self):
+        rows = FakeRowTable(
+            {
+                ("ACTION", "Zap"): {"ClassType": "ActionSpawn", "UseDeploy": True, "Count": 3, "DeployTime": 400},
+                ("ACTION", "Plain"): {"ClassType": "ActionSpawn"},
+                ("ACTION", "Yard"): {"ClassType": "ActionSpawnToLocation", "UseDeploy": True},
+                ("BUFF", "Curse"): {"DeathSpawnDeployDelay": True, "DeathSpawnCount": 5},
+                ("BUFF", "Rage"): {"DeathSpawnCount": 2},
+            }
+        )
+        self.assertEqual(
+            bake_effects.maker_rows(rows),
+            {
+                "actionSpawns": {"Plain": {}, "Zap": {"useDeploy": True, "count": 3, "deployTime": 400}},
+                "deathSpawnDeployBuffs": {"Curse": {"deathSpawnCount": 5}},
+            },
+        )
+
     def test_a_buff_with_only_a_filter_is_kept(self):
         table, state = self.state({("BUFF", "Freeze"): {"FilterFile": "sc/effects.sc", "FilterExportName": "f"}})
         self.assertEqual(bake_effects.row_value(table, state, "Freeze"), {"BUFF": {"filter": "effects:f"}})

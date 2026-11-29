@@ -10,6 +10,7 @@ import java.util.TreeSet;
 import org.crforge.presentation.AnimationParameterFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
+import org.crforge.presentation.EntityState;
 import org.crforge.presentation.ForcedAnimationFrame;
 import org.crforge.presentation.TickFrame;
 
@@ -208,7 +209,10 @@ final class Actors3d {
     String action = Scene.Units.action(entity, actor.ingamePathfindVisible);
     int slot =
         switch (action) {
-          case "run1" -> 0;
+          // A moving unit with the battle's WARP tag shows Warp (16.402.20's FUN_00940d44, its status
+          // bit at 0x01b660e0; the API's warping since 1.7). The client takes it in its run branch, after
+          // the charge.
+          case "run1" -> entity.state() == EntityState.MOVING && entity.warping() ? WARP_SLOT : 0;
           // A charge whose slot has no state takes slot 1 in the client, not the run.
           case Scene.Units.CHARGE -> has(actor, CHARGE_SLOT) ? CHARGE_SLOT : 1;
           case "dash1", "jump1" -> runVariantSlot(actor, action, runVariant);
@@ -226,6 +230,9 @@ final class Actors3d {
     String name = actor.remap.get(slot);
     return name != null && actor.states.containsKey(name) ? name : actor.defaultState;
   }
+
+  /** The warp's AnimState slot, {@code Warp} through the remapping. */
+  static final int WARP_SLOT = 27;
 
   /** The charge's AnimState slot, {@code Charge} through the remapping. */
   static final int CHARGE_SLOT = 3;

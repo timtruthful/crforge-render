@@ -212,6 +212,37 @@ class Actor3dTest {
     assertThat(Actors3d.state(actor(), giantling(1, EntityState.MOVING, 10000, none), -1)).isEqualTo("Idle");
   }
 
+  /** The Giantling with a {@code Warp} state at slot 27, on its walk clip. */
+  private static Actor3d warpActor() {
+    return Actor3d.parse(
+        ACTOR
+            .replace(
+                "\"Idle\":{\"clip\"",
+                "\"Warp\":{\"clip\":\"c/walk\",\"loop\":true,\"markers\":{},\"hides\":[]},\"Idle\":{\"clip\"")
+            .replace("\"5\":\"Deploy\"}", "\"5\":\"Deploy\",\"27\":\"Warp\"}"));
+  }
+
+  private static EntityFrame warping(EntityState state, boolean warping) {
+    EntityFrame e = giantling(1, state, ForcedAnimationFrame.NONE);
+    return new EntityFrame(
+        e.id(), e.kind(), e.side(), e.name(), e.x(), e.y(), e.radius(), e.hitPoints(), e.maxHitPoints(), e.shield(),
+        e.maxShield(), e.air(), e.king(), e.state(), e.deploying(), e.hidden(), e.hasTarget(), e.targetX(),
+        e.targetY(), e.headingX(), e.headingY(), e.aimX(), e.aimY(), e.height(), e.statuses(), e.isClone(), e.level(),
+        e.attack(), e.chargeProgress(), e.charging(), e.forcedAnimation(), e.carrierId(), e.animationParameters(),
+        e.maker(), warping);
+  }
+
+  @Test
+  void aMovingUnitWithTheWarpTagShowsWarpAndWithoutTheStateItsDefault() {
+    Actor3d actor = warpActor();
+    assertThat(Actors3d.state(actor, warping(EntityState.MOVING, true), -1)).isEqualTo("Warp");
+    assertThat(Actors3d.state(actor, warping(EntityState.MOVING, false), -1)).isEqualTo("Walk");
+    // Only a moving unit takes the warp's slot.
+    assertThat(Actors3d.state(actor, warping(EntityState.ATTACKING, true), -1)).isEqualTo("Attack");
+    // An actor with no Warp state asks for a slot with no clip and shows its default.
+    assertThat(Actors3d.state(actor(), warping(EntityState.MOVING, true), -1)).isEqualTo("Idle");
+  }
+
   @Test
   void aForcedCustomStateTakesSlot24For1And26For2And28AboveAndNoneOtherwise() {
     assertThat(Actors3d.customSlot(ForcedAnimationFrame.NONE)).isZero();

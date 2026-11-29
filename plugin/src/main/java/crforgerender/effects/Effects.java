@@ -194,7 +194,7 @@ public final class Effects {
       plays.forEach(this::played);
     }
     plays.clear();
-    drops.tick(frame, marks, holder);
+    drops.tick(frame, MakerMarks.with(marks, frame, table), holder);
     for (EntityFrame entity : frame.entities()) {
       attacking(entity);
       cloneLook(entity);

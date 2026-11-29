@@ -1071,10 +1071,10 @@
    "tree": "e1369977b789a326666e565f563c0b353f5e73aa3f8a3cff1bf6039ef9fe4fcd"
   },
   "effects": {
-   "code": "979efd8cf2b8a712ed5a63a215f955c2caf3181d96e03016f654f3b7fda0d3dd",
+   "code": "fce656ccbe613ed2f38d686401c5d79ddb8331ffce537443f793544fdc5c74cc",
    "files": {
-    "effects-manifest.json": "3197136abb185a1c72d9a6b9dff77db984f4cd87b1419eeeba1711e64dabe8b3",
-    "effects.json": "635c405c55b208bf53a928b65a0e3d90521035b44eebe4bda34cebb8539c493a",
+    "effects-manifest.json": "594f70a4e223f32161f358b4beb455472bcb6129752f38c9da2cbc509ab7cb71",
+    "effects.json": "2d1b5ed4b0f162fbcfbc7e493f393c3b052c612b09a200663f02d88f78ba3548",
     "sc/fx_building_clanwars_towers.json": "14f0bfca1ad534bdeb2598d00220306f99585f23b58a22beb52c188992e0e34c",
     "sc/fx_building_clanwars_towers_0.png": "6f3333b216f74e4a1028e085ed9000f5d4becebb67381a192ead269931046cd2",
     "sc/fx_building_mega_bomb.json": "6d39d1469d47f255a1c51e4e12d9cd12472c36c8790b5084d098ace76fa221ab",
@@ -1170,7 +1170,7 @@
     "sc/fx_vfx_autochess.json": "b7570d36faf177b9b7073f6a596a08d3f36b676f708959d3d593e7da8362c7cc",
     "sc/fx_vfx_autochess_0.png": "cdbbb4b070348a21dda4dd14e0f5b8d745cd54d05b3f2ee601ddab8a412aa5a1"
    },
-   "tree": "a64dc84ec0b2855003c37089837bc3543d0bb2b20ddd412b56070b318be1cd5a"
+   "tree": "f312b73882e1014dc0d68c12c16843a491e63ba3608ad23b90a0e20be3c3e637"
   },
   "hud": {
    "code": "d2b5c7639ddf23638e24fa1faa1f250176c7df2127b677b80f3f767d3bc6b2a3",
