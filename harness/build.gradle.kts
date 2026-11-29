@@ -308,6 +308,10 @@ sceneGate("renderHeroes3d", "Renders traces/3d-heroes.json to PNG frames (needs 
 // to PNG frames, with the same gates.
 sceneGate("renderDarkPrince3d", "Renders traces/3d-darkprince.json to PNG frames (needs a GL context).", "traces/3d-darkprince.json", "traces/3d-darkprince.scenes.sha256", "render-darkprince-3d")
 
+// Renders the card plays' battle (both sides' Lightning, and a Mirror that repeats one) to PNG
+// frames, with the same gates: a play's spell effect in each side's version, and a Mirror's two.
+sceneGate("renderCardPlays", "Renders traces/card-plays.json to PNG frames (needs a GL context).", "traces/card-plays.json", "traces/card-plays.scenes.sha256", "render-card-plays")
+
 // Writes traces/minion-giant.json, traces/3d-forms.json, traces/3d-random.json,
 // traces/3d-sequences.json, traces/3d-wings.json, traces/3d-shield.json, traces/3d-props.json,
 // traces/3d-heroes.json and traces/3d-darkprince.json anew: the 3D actors' fixed replays.
@@ -316,6 +320,18 @@ tasks.register<JavaExec>("writeActorTrace") {
     description = "Plays the scripted 3D actor battles on the battle core and writes them as replays."
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("crforgerender.harness.WriteActorTrace")
+    systemProperty("crforge.gameTables", gameTables)
+    maxHeapSize = "512m"
+    args(rootProject.file("traces").path)
+}
+
+// Writes traces/card-plays.json anew: both sides' Lightning and a Mirror repeating one, the card
+// plays' fixed replay (docs/findings/effects.md, "A card play").
+tasks.register<JavaExec>("writeCardPlayTrace") {
+    group = "application"
+    description = "Plays the scripted card-play battle on the battle core and writes it as a replay."
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("crforgerender.harness.WriteCardPlayTrace")
     systemProperty("crforge.gameTables", gameTables)
     maxHeapSize = "512m"
     args(rootProject.file("traces").path)

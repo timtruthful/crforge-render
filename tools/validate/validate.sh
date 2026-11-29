@@ -56,6 +56,7 @@ SCENE_GATES=(
   renderProps3d:traces/3d-props.json
   renderHeroes3d:traces/3d-heroes.json
   renderDarkPrince3d:traces/3d-darkprince.json
+  renderCardPlays:traces/card-plays.json
 )
 
 usage() { sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }

@@ -31,7 +31,7 @@ tools/validate/validate.sh [--update] [--out DIR] [--frames SPEC] ITEM...
 
 | Item | What it runs |
 |---|---|
-| `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`, `renderHeroes3d`, `renderDarkPrince3d` | That scene gate: the battle gate on every tick, the scenes held to `traces/<trace>.scenes.sha256`, its stills written to `DIR/<task>/frames/` (`--frames`, below) |
+| `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`, `renderHeroes3d`, `renderDarkPrince3d`, `renderCardPlays` | That scene gate: the battle gate on every tick, the scenes held to `traces/<trace>.scenes.sha256`, its stills written to `DIR/<task>/frames/` (`--frames`, below) |
 | `rosterSweep:<battle>[,...]` | The sweep gate on only those battles of `traces/sweep/` (`rosterSweep:sweep-03,sweep-11`, `-Pcrforge.battles`), each held to its own file, `traces/sweep.scenes/<battle>.sha256`. Not with `--update`, which writes every battle's file and so plays every battle |
 | `cues:<name>[,...]` | `:harness:audioReplay -Pcrforge.only=<names>`: those traces' cue logs (`traces/<name>.cues.txt`), or a sweep folder's hashes (`sweep` for `traces/sweep.cues/`, one file a battle); no other trace is played |
 | `sim` | `:harness:simTraces` twice, in fresh JVMs; the two files must be equal |

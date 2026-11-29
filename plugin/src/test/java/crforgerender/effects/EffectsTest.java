@@ -211,6 +211,24 @@ class EffectsTest {
         .containsExactly(tuple("dieRed", 4000f, 9000f), tuple("hit", 2000f, 3000f));
   }
 
+  /**
+   * 16.402.20's effect listener (`FUN_00950258`) takes an effect's `EnemyVersion` for a play whose
+   * player is not the viewing one: the view's bottom side here, whichever side that is.
+   */
+  @Test
+  void a_play_takes_its_enemy_version_when_its_side_is_not_the_one_at_the_bottom_of_the_view() {
+    Effects effects = effects();
+    effects.tick(tick(0), 1);
+    effects.plays(
+        List.of(
+            new Effects.Play(List.of("Bolt"), 0, 4000, 9000),
+            new Effects.Play(List.of("Bolt"), 1, 2000, 3000)));
+    effects.tick(tick(1, knight(5000, 5000)), 1);
+    assertThat(effects.parts(0, 0))
+        .extracting(Part::clip, Part::side)
+        .containsExactly(tuple("dieRed", 0), tuple("die", 1));
+  }
+
   @Test
   void nothing_fires_at_the_first_tick_told() {
     Effects effects = effects();

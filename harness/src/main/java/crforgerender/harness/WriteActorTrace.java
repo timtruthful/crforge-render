@@ -366,7 +366,7 @@ public final class WriteActorTrace {
     }
   }
 
-  private static void write(GameTables tables, Script script, Path file) throws IOException {
+  static void write(GameTables tables, Script script, Path file) throws IOException {
     BattleSession session = null;
     for (int word = 0; word < MAX_DEALS && session == null; word++) {
       session = played(tables, script, word);
