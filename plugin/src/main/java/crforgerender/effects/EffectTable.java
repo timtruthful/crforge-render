@@ -3,6 +3,7 @@ package crforgerender.effects;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -485,7 +486,7 @@ public final class EffectTable {
 
   /** The rows that fire a projectile, by its row. */
   List<String> owners(String projectile) {
-    return owners.getOrDefault(projectile, List.of());
+    return Collections.unmodifiableList(owners.getOrDefault(projectile, List.of()));
   }
 
   /** Whether an effect, or one it nests, runs an emitter. */

@@ -3,19 +3,12 @@ package crforgerender;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
 import crforgerender.effects.Look;
 import crforgerender.effects.Reach;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HexFormat;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.LongSupplier;
@@ -47,20 +40,6 @@ final class SceneRenderer implements AutoCloseable {
 
   private static final Color RED = new Color(0.85f, 0.25f, 0.25f, 1);
 
-  /**
-   * RGBA bytes of atlases held on the graphics side, the HUD's own among them on every paint; the
-   * least recently drawn go first.
-   */
-  static final long ATLAS_BYTES_HELD = 720L * 1024 * 1024;
-
-  /**
-   * The bytes held, {@link #ATLAS_BYTES_HELD} unless the system property {@code
-   * crforgerender.atlasMegabytes} names another. What is held changes no pixel, only how often an
-   * atlas let go is decoded again: the roster sweep, whose battles draw more than the default holds,
-   * sets it so as not to decode the same atlases over and over (docs/validation.md).
-   */
-  private final long atlasBytesHeld = Long.getLong("crforgerender.atlasMegabytes", ATLAS_BYTES_HELD >> 20) << 20;
-
   private static final int MAX_NESTING = 16;
 
   /** How far above its entity a bar sits, in game units, before the art's lift and the row's offset. */
@@ -80,17 +59,11 @@ final class SceneRenderer implements AutoCloseable {
 
   private final ShadowPass shadows;
 
-  /** The atlases on the graphics side, by their content ({@link #contentKey}), least recently drawn first. */
-  private final Map<String, Texture> atlases = new LinkedHashMap<>(16, 0.75f, true);
+  /** The atlases on the graphics side, its own or kept across battles. */
+  private final Atlases atlases;
 
-  /**
-   * Each atlas file's content key, by file name. The effects bake carries some of the roster bake's
-   * atlases again under another name ({@code fx_chr_lumberjack_evolution_0.png} is {@code
-   * chr_lumberjack_evolution_0.png}, byte for byte), and one texture serves both names.
-   */
-  private final Map<String, String> contents = new HashMap<>();
-
-  private long atlasBytes;
+  /** Whether {@link #atlases} goes with this renderer, to be let go on {@link #close}. */
+  private final boolean ownsAtlases;
 
   private final Matrix4 projection = new Matrix4();
 
@@ -114,21 +87,28 @@ final class SceneRenderer implements AutoCloseable {
   private boolean drawnHud;
 
   SceneRenderer(ArtLibrary library, HudData hud, Roster.ShadowLook shadowLook) {
-    this(library, hud, shadowLook, Map.of(), System::nanoTime);
+    this(library, hud, shadowLook, Map.of(), System::nanoTime, null);
   }
 
-  /** @param nanos the refreshes' clock, for the HUD's timed moves ({@link SubTickClock#nanos}) */
+  /**
+   * @param nanos the refreshes' clock, for the HUD's timed moves ({@link SubTickClock#nanos})
+   * @param atlases the atlases kept across battles, which this renderer does not let go on {@link
+   *     #close}, or null for its own
+   */
   SceneRenderer(
       ArtLibrary library,
       HudData hud,
       Roster.ShadowLook shadowLook,
       Map<String, Actor3d> actors,
-      LongSupplier nanos) {
+      LongSupplier nanos,
+      Atlases atlases) {
     this.library = library;
+    ownsAtlases = atlases == null;
+    this.atlases = ownsAtlases ? new Atlases(library) : atlases;
     this.actors = Map.copyOf(actors);
     actorPainter = new ActorPainter(library);
     hudData = hud;
-    hudPainter = new HudPainter(library, batch, this::texture, hud, nanos);
+    hudPainter = new HudPainter(library, batch, this.atlases::texture, hud, nanos);
     shadows = new ShadowPass(shadowLook);
   }
 
@@ -278,7 +258,7 @@ final class SceneRenderer implements AutoCloseable {
       batch.flush();
     }
     Gdx.gl.glDisable(GL20.GL_BLEND);
-    release();
+    atlases.release();
   }
 
   /**
@@ -627,7 +607,7 @@ final class SceneRenderer implements AutoCloseable {
 
   private void draw(ScArt art, ScArt.Strip strip, float[] m, int[] color, int blend) {
     ScArt.Atlas atlas = art.atlases.get(strip.atlas());
-    Texture texture = texture(atlas);
+    Texture texture = atlases.texture(atlas);
     float[] p = strip.points();
     int count = p.length / 4;
     if (this.strip.length < count * 6) {
@@ -649,49 +629,6 @@ final class SceneRenderer implements AutoCloseable {
       }
     }
     batch.strip(texture, blend, this.strip, count);
-  }
-
-  private Texture texture(ScArt.Atlas atlas) {
-    byte[] png = null;
-    String key = contents.get(atlas.file());
-    if (key == null) {
-      png = library.atlas(atlas.file());
-      key = contentKey(png);
-      contents.put(atlas.file(), key);
-    }
-    Texture texture = atlases.get(key);
-    if (texture == null) {
-      if (png == null) {
-        png = library.atlas(atlas.file());
-      }
-      Pixmap pixmap = new Pixmap(png, 0, png.length);
-      texture = new Texture(pixmap);
-      texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-      pixmap.dispose();
-      atlases.put(key, texture);
-      atlasBytes += 4L * texture.getWidth() * texture.getHeight();
-    }
-    return texture;
-  }
-
-  /** What identifies an atlas's content: the SHA-256 of its file's bytes. */
-  static String contentKey(byte[] file) {
-    try {
-      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(file));
-    } catch (NoSuchAlgorithmException e) {
-      throw new IllegalStateException(e);
-    }
-  }
-
-  /** Lets go of the least recently drawn atlases, between paints. A later draw loads them again. */
-  private void release() {
-    Iterator<Map.Entry<String, Texture>> eldest = atlases.entrySet().iterator();
-    while (atlasBytes > atlasBytesHeld && eldest.hasNext()) {
-      Texture texture = eldest.next().getValue();
-      atlasBytes -= 4L * texture.getWidth() * texture.getHeight();
-      texture.dispose();
-      eldest.remove();
-    }
   }
 
   private void placeholder(Scene.Placeholder placeholder, int bottomSide) {
@@ -757,7 +694,8 @@ final class SceneRenderer implements AutoCloseable {
     shadows.close();
     actorPainter.close();
     shapes.dispose();
-    atlases.values().forEach(Texture::dispose);
-    atlases.clear();
+    if (ownsAtlases) {
+      atlases.close();
+    }
   }
 }

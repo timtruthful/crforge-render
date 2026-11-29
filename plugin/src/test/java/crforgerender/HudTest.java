@@ -401,7 +401,7 @@ class HudTest {
     held.add(hud.font("Supercell-Magic").atlas());
     held.add(hud.font("SC CCBackBeat").atlas());
     long bytes = held.stream().mapToLong(atlas -> 4L * atlas.width() * atlas.height()).sum();
-    assertThat(SceneRenderer.ATLAS_BYTES_HELD - bytes).isGreaterThanOrEqualTo(400L * 1024 * 1024);
+    assertThat(Atlases.ATLAS_BYTES_HELD - bytes).isGreaterThanOrEqualTo(400L * 1024 * 1024);
   }
 
   @Test

@@ -1,6 +1,7 @@
 package crforgerender.effects;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
 
@@ -36,5 +37,18 @@ class EffectTableTest {
   void aBakeWithoutBuffScalesScalesNothing() {
     EffectTable table = EffectTable.parse("{\"ruins\":[],\"rows\":{},\"effects\":{},\"emitters\":{}}");
     assertThat(table.buffScalePercent("Pulse")).isZero();
+  }
+
+  @Test
+  void aProjectilesOwnersAreGivenUnmodifiable() {
+    EffectTable table =
+        EffectTable.parse(
+            """
+            {"ruins":[],"emitters":{},"effects":{},
+             "rows":{"Archer":{"CHARACTER":{"projectile":"Arrow"}}}}
+            """);
+    assertThat(table.owners("Arrow")).containsExactly("Archer");
+    // One parse serves many battles (CrForgeRenderPlugin.Kept): no caller may change it.
+    assertThatThrownBy(() -> table.owners("Arrow").add("Other")).isInstanceOf(UnsupportedOperationException.class);
   }
 }

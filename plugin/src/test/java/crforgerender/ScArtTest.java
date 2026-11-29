@@ -1,6 +1,7 @@
 package crforgerender;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,5 +37,19 @@ class ScArtTest {
     assertThat(art.top("both")).isEqualTo(-5f);
     assertThat(art.top("empty")).isNaN();
     assertThat(art.top("none")).isNaN();
+  }
+
+  @Test
+  @DisplayName("a parsed file and a parsed roster are held unmodifiable, so one parse can serve many battles")
+  void parsedArtIsUnmodifiable() {
+    ScArt art = ScArt.parse(TOPS);
+    assertThatThrownBy(() -> art.exports.put("other", 9)).isInstanceOf(UnsupportedOperationException.class);
+    assertThatThrownBy(() -> art.clips.remove(1)).isInstanceOf(UnsupportedOperationException.class);
+    assertThatThrownBy(() -> art.shapes.clear()).isInstanceOf(UnsupportedOperationException.class);
+    assertThatThrownBy(() -> art.atlases.clear()).isInstanceOf(UnsupportedOperationException.class);
+    assertThatThrownBy(() -> art.texts.clear()).isInstanceOf(UnsupportedOperationException.class);
+    assertThatThrownBy(() -> art.bounds.clear()).isInstanceOf(UnsupportedOperationException.class);
+    Roster roster = Roster.parse("{\"rows\":{}}");
+    assertThatThrownBy(() -> roster.rows.clear()).isInstanceOf(UnsupportedOperationException.class);
   }
 }

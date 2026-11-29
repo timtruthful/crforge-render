@@ -38,6 +38,11 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
 
   private static boolean nextOffline;
 
+  /** What the plugins constructed from now on share across their battles, or null for nothing. */
+  private static Kept nextKept;
+
+  private final Kept kept;
+
   private final SubTickClock clock;
 
   private final Consumer<String> sceneListener;
@@ -51,7 +56,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   private EffectsHook effects;
   private Arena arena;
 
-  private final ArtLibrary library = new ArtLibrary.Baked();
+  private final ArtLibrary library;
 
   private SceneRenderer renderer;
 
@@ -115,7 +120,76 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     clock = nextClock != null ? nextClock : new SubTickClock.Wall();
     sceneListener = nextSceneListener;
     paintTick = nextPaintTick;
+    kept = nextKept;
+    library = kept != null ? kept.library : new ArtLibrary.Baked();
     audio = new BattleAudio(nextOffline ? cue -> {} : null);
+  }
+
+  /**
+   * What an offline run's plugins share across its battles: the bakes' tables, parsed once (none of
+   * them is changed after its parse: docs/validation.md), the art read from the bake, and the atlases
+   * on the graphics side, which belong to the GL context and outlive the plugins. Each battle's plugin
+   * would otherwise parse the same tables and decode the same atlases again. What is shared changes
+   * no scene and no pixel, only what is parsed and decoded again.
+   */
+  public static final class Kept implements AutoCloseable {
+
+    private final ArtLibrary library = new ArtLibrary.Baked();
+
+    private final Atlases atlases = new Atlases(library);
+
+    private Roster roster;
+
+    private HudData hud;
+
+    private EffectTable effects;
+
+    private Map<String, Actor3d> actors;
+
+    private Arena arena;
+
+    private Kept() {}
+
+    /** Parses the bakes' tables the first time; throws as a plugin does when a bake is missing. */
+    private void parse() {
+      if (roster == null) {
+        roster = ArtLibrary.Baked.roster();
+        hud = ArtLibrary.Baked.hud();
+        effects = ArtLibrary.Baked.effects();
+        actors = ArtLibrary.Baked.actors();
+      }
+    }
+
+    private Arena arena() {
+      if (arena == null) {
+        arena = ArtLibrary.Baked.arena();
+      }
+      return arena;
+    }
+
+    /** How many atlases the plugins sharing these decoded, for the run's report. */
+    public String atlasesDecoded() {
+      return atlases.decodedText();
+    }
+
+    /** Lets go of the atlases and stops the plugins constructed from now on sharing anything. */
+    @Override
+    public void close() {
+      if (nextKept == this) {
+        nextKept = null;
+      }
+      atlases.close();
+    }
+  }
+
+  /**
+   * For an offline run of many battles: the plugins constructed from now on, until the result is
+   * closed, share their tables, their art and their atlases ({@link Kept}). Close it on the GL
+   * thread, after the last of those plugins is closed.
+   */
+  public static Kept keepAcrossBattles() {
+    nextKept = new Kept();
+    return nextKept;
   }
 
   /**
@@ -155,10 +229,18 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
   public void battleStarted(BattleStart battle) {
     if (roster == null) {
       // No art, no plugin: this throws to the host, which goes back to the built-in visualizer.
-      roster = ArtLibrary.Baked.roster();
-      hudData = ArtLibrary.Baked.hud();
-      effectTable = ArtLibrary.Baked.effects();
-      actorRows = ArtLibrary.Baked.actors();
+      if (kept != null) {
+        kept.parse();
+        roster = kept.roster;
+        hudData = kept.hud;
+        effectTable = kept.effects;
+        actorRows = kept.actors;
+      } else {
+        roster = ArtLibrary.Baked.roster();
+        hudData = ArtLibrary.Baked.hud();
+        effectTable = ArtLibrary.Baked.effects();
+        actorRows = ArtLibrary.Baked.actors();
+      }
     }
     this.battle = battle;
     audio.battleStarted(battle);
@@ -169,7 +251,7 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     // The location's art is laid out for the standard arena; any other shows the stand-in ground.
     if (battle.arenaWidthUnits() == Arena.WIDTH && battle.arenaHeightUnits() == Arena.LENGTH) {
       if (arena == null) {
-        arena = ArtLibrary.Baked.arena();
+        arena = kept != null ? kept.arena() : ArtLibrary.Baked.arena();
       }
       stage = new Stage(arena, library, TowerSkins.of(battle, arena.skinSets));
     } else {
@@ -253,7 +335,9 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     SceneRenderer.Playing playing = playing(context, camera, scene.tick());
     if (paintTick == null || paintTick.test(scene.tick())) {
       if (renderer == null) {
-        renderer = new SceneRenderer(library, hudData, roster.shadowLook, actorRows, clock::nanos);
+        renderer =
+            new SceneRenderer(
+                library, hudData, roster.shadowLook, actorRows, clock::nanos, kept == null ? null : kept.atlases);
       }
       renderer.paint(scene, hud == null ? null : hud.at(subTick), camera, selectedSide, selectedSlot, playing);
     }

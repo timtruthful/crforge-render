@@ -8,14 +8,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
-/** One texture for one atlas content, whatever names it is baked under ({@link SceneRenderer#contentKey}). */
+/** One texture for one atlas content, whatever names it is baked under ({@link Atlases#contentKey}). */
 class AtlasContentTest {
 
   @Test
   void theSameBytesHaveOneKeyAndOtherBytesAnother() {
-    assertThat(SceneRenderer.contentKey(new byte[] {1, 2, 3}))
-        .isEqualTo(SceneRenderer.contentKey(new byte[] {1, 2, 3}))
-        .isNotEqualTo(SceneRenderer.contentKey(new byte[] {1, 2, 4}));
+    assertThat(Atlases.contentKey(new byte[] {1, 2, 3}))
+        .isEqualTo(Atlases.contentKey(new byte[] {1, 2, 3}))
+        .isNotEqualTo(Atlases.contentKey(new byte[] {1, 2, 4}));
   }
 
   @Test
@@ -25,8 +25,8 @@ class AtlasContentTest {
     Path roster = Path.of("baked/roster/crforge-render", GameVersion.DATA_VERSION, "sc/chr_lumberjack_evolution_0.png");
     Path effects = Path.of("baked/effects/crforge-render", GameVersion.DATA_VERSION, "sc/fx_chr_lumberjack_evolution_0.png");
     assumeTrue(isPng(roster) && isPng(effects));
-    assertThat(SceneRenderer.contentKey(Files.readAllBytes(effects)))
-        .isEqualTo(SceneRenderer.contentKey(Files.readAllBytes(roster)));
+    assertThat(Atlases.contentKey(Files.readAllBytes(effects)))
+        .isEqualTo(Atlases.contentKey(Files.readAllBytes(roster)));
   }
 
   private static boolean isPng(Path file) throws IOException {

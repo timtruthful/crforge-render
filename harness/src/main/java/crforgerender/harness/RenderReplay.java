@@ -203,6 +203,7 @@ public final class RenderReplay extends ApplicationAdapter {
               GameTables.loadConfigured(),
               clock,
               REFRESHES_A_TICK,
+              null,
               target,
               (tick, refresh) -> {
                 if (stills != null && !(stills.test(tick) && refresh == REFRESHES_A_TICK)) {
@@ -273,9 +274,14 @@ public final class RenderReplay extends ApplicationAdapter {
     // The battles share one load of the tables, which no battle changes (Lockstep's two already do).
     GameTables tables = GameTables.loadConfigured();
     StringBuilder lines = new StringBuilder();
+    String decoded;
     Map<String, String> scenesShas = new LinkedHashMap<>();
-    // The pixel hash runs on another thread, in the order painted, as a single replay's does.
-    try (Readback readback = new Readback()) {
+    // The pixel hash runs on another thread, in the order painted, as a single replay's does. The
+    // battles' plugins share the bakes' tables, parsed once, and the atlases decoded, which change no
+    // scene and no pixel (CrForgeRenderPlugin.Kept): each battle would otherwise parse and decode
+    // them again.
+    try (CrForgeRenderPlugin.Kept kept = CrForgeRenderPlugin.keepAcrossBattles();
+        Readback readback = new Readback()) {
       for (Path replay : replays) {
         List<String> scenes = new ArrayList<>();
         MessageDigest scenesHash = MessageDigest.getInstance("SHA-256");
@@ -286,12 +292,9 @@ public final class RenderReplay extends ApplicationAdapter {
                 tables,
                 clock,
                 1,
+                tick -> tick % SWEEP_PAINT_EVERY == 0,
                 target,
-                (tick, refresh) -> {
-                  if (tick % SWEEP_PAINT_EVERY == 0) {
-                    readback.submit(read(), pixels, null);
-                  }
-                },
+                (tick, refresh) -> readback.submit(read(), pixels, null),
                 () -> {
                   for (String scene : scenes) {
                     byte[] bytes = scene.getBytes(StandardCharsets.UTF_8);
@@ -309,6 +312,7 @@ public final class RenderReplay extends ApplicationAdapter {
         System.out.println(line);
       }
       readback.finish();
+      decoded = kept.atlasesDecoded();
     }
     target.dispose();
     lines
@@ -326,6 +330,8 @@ public final class RenderReplay extends ApplicationAdapter {
         .append(SWEEP_PAINT_EVERY)
         .append(") ")
         .append(HexFormat.of().formatHex(pixels.digest()))
+        .append("\n")
+        .append(decoded)
         .append("\nGL ")
         .append(Gdx.gl.glGetString(GL20.GL_RENDERER))
         .append('\n');
@@ -525,12 +531,24 @@ public final class RenderReplay extends ApplicationAdapter {
   /**
    * Plays one replay through the host, checking the battle against one with no plugin on every tick
    * ({@link Lockstep}).
+   *
+   * <p>Given the ticks painted, a run is told every tick's refreshes, which make its scenes, but binds
+   * and clears the framebuffer only for the ticks painted: the plugin paints only those
+   * ({@link CrForgeRenderPlugin#offline(SubTickClock, java.util.function.Consumer, IntPredicate)}),
+   * so the others leave nothing in it. And a painted refresh is read back, {@code onRefresh}, just
+   * before the next painted one is cleared, or at the end, not as soon as it is painted: software GL
+   * draws it on its own threads while the ticks between are stepped and their scenes made. Nothing
+   * else draws into the framebuffer in between, so it holds the same pixels, and they are given in
+   * the same order.
+   *
+   * @param painted the ticks painted, or null for every one, each read back as soon as it is painted
    */
   private int run(
       Path replayFile,
       GameTables tables,
       FixedClock clock,
       int refreshesATick,
+      IntPredicate painted,
       FrameBuffer target,
       Refresh onRefresh,
       AfterTick afterTick)
@@ -546,21 +564,43 @@ public final class RenderReplay extends ApplicationAdapter {
     target.end();
     host.follow(shown.getSession());
     battles.start();
+    // The painted refresh not yet read back, as {tick, refresh}, when the ticks painted are given.
+    int[] unread = null;
     while (true) {
       int tick = shown.getSession().tick();
       for (int refresh = 1; refresh <= refreshesATick; refresh++) {
         clock.alpha = (float) refresh / refreshesATick;
+        if (painted != null && !painted.test(tick)) {
+          host.present(null, null, null, context);
+          continue;
+        }
         target.begin();
+        if (unread != null) {
+          onRefresh.painted(unread[0], unread[1]);
+        }
         Gdx.gl.glClearColor(0, 0, 0, 1);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
         host.present(null, null, null, context);
-        onRefresh.painted(tick, refresh);
+        if (painted == null) {
+          onRefresh.painted(tick, refresh);
+        } else {
+          unread = new int[] {tick, refresh};
+        }
         target.end();
+        if (painted != null) {
+          // Hands the paint to software GL's threads now, not at the read.
+          Gdx.gl.glFlush();
+        }
       }
       afterTick.run();
       if (!battles.step()) {
         break;
       }
+    }
+    if (unread != null) {
+      target.begin();
+      onRefresh.painted(unread[0], unread[1]);
+      target.end();
     }
     host.close();
     System.out.println(replayFile.getFileName() + ": sim trace sha256 " + battles.sha256());

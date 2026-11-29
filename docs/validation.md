@@ -173,8 +173,8 @@ same 8 shared cores, load average 4 to 15, so each figure is one run and moves w
   raise read the wall clock, so an offline run's pixels depended on its speed.
 - **What changed**, none of it in what the gate holds: the offline clock times those fades, 50 ms a
   tick (`SubTickClock.nanos`); the plugin keeps one texture per atlas content, whatever name it is
-  baked under; the sweep holds 2 GB of atlases (`crforgerender.atlasMegabytes`, set by the sweep's
-  Gradle tasks only; the window and the other gates keep 720 MB); the sweep loads the tables once and
+  baked under; the sweep held 2 GB of atlases (`crforgerender.atlasMegabytes`, set by the sweep's
+  Gradle tasks only; the window and the other gates keep 720 MB; 1 GB since #204, below); the sweep loads the tables once and
   hashes the pixels on another thread, in order, as the other gates do; and its scenes are held battle
   by battle, one line each in `traces/sweep.scenes.sha256`.
 - **Before and after**, the gate as the test step runs it:
@@ -192,10 +192,58 @@ same 8 shared cores, load average 4 to 15, so each figure is one run and moves w
   (about 16.5 min for each of the update's two runs): the cores were busy, so the other thread found
   no free one. Holding more atlases, and each once, is what cut the run, by cutting the decoding.
 
-What is left is mostly painting in software GL (the framebuffer read waits for it), and each
+What was left was mostly painting in software GL (the framebuffer read waits for it), and each
 battle's first decode of the atlases it draws: each battle starts a new plugin, so the HUD's and
-the arena's atlases are decoded again 25 times. Options that would cut more are on
-[#204](https://github.com/timtruthful/crforge-render/issues/204).
+the arena's atlases were decoded again 25 times.
+
+**Cut further** ([#204](https://github.com/timtruthful/crforge-render/issues/204), measured
+2026-11-29 on the same machine, shared with other runs: load average 6 to 13). Wall times move with
+the load, so each run also gives the sweep JVM's CPU time (user and system, its llvmpipe threads
+among them) and its peak resident memory (`VmHWM`), sampled every 2 s:
+
+- **What changed**, none of it in what the gate holds:
+  - The sweep's plugins share one `CrForgeRenderPlugin.Kept`: the bakes' tables (roster, HUD,
+    effects, 3D actors, arena), parsed once, the art read from the bake, and one set of atlases,
+    which belong to the GL context and outlive the plugins. Every table field is final; outside its
+    parser the plugin writes none of their collections or arrays, and the three it could reach
+    (`Roster.rows`, a parsed file's maps, `EffectTable.owners`) are now held unmodifiable in their
+    order (`ScArtTest`, `EffectTableTest`). The window and the single-replay gates still make their
+    own each battle.
+  - On the seven ticks in eight it does not paint, the sweep tells the host the tick's refresh, which
+    makes its scene, but no longer binds and clears the framebuffer: the plugin draws nothing then.
+  - A painted tick is read back just before the next painted one is cleared (or at the battle's
+    end), not at once, after a `glFlush`: llvmpipe draws it on its own threads while the ticks
+    between are stepped and their scenes made. Nothing else draws into the framebuffer in between,
+    and the reads go to the hash in the same order.
+  - The sweep holds 1 GB of atlases (it held 2 GB). Kept across battles, 2 GB stayed full for the
+    whole run.
+- **Before and after**, the whole sweep:
+
+  | Run | `main` (`df48732`) | Shared, 2 GB held | Shared, 1 GB held (this) |
+  |---|---|---|---|
+  | The JVM's run (the whole command) | 618 s (11m35s), load 9 to 7 | 444 s (8m59s), load 7 to 9 | 479 s (8m12s), load 6 to 13 |
+  | The JVM's CPU time | 1,858 s | 1,794 s | 1,823 s |
+  | Peak resident memory | 1.91 GB | 3.35 GB | 2.26 GB |
+  | Atlases decoded | not counted | 179 (2,969 MB as RGBA) | 203 (3,410 MB as RGBA) |
+
+  All three gave the 25 battles' scenes in order `b74f859d…` and the pixel hash `8a86f8b1…`, so
+  the scenes and the pixels are `main`'s; each battle's line was the same. (`main` itself failed
+  the gate on `sweep-03`, whose committed line #218 left behind; #220's update of the sweep's lines
+  rewrote it.)
+- **What the time went to.** The CPU time hardly moved, about 2 percent: the decodes saved are a
+  small part of the work. The run's time fell about a fifth because llvmpipe now draws a paint while
+  the next ticks run, which needs free cores; on a busy machine the gain is smaller. The sweep
+  reports its atlases decoded in `summary.txt`.
+
+What is left is painting itself, in software GL. Options not done, and why:
+
+- Reading the framebuffer through a pixel buffer object would need a GL 3 context; the read is
+  already deferred to the next paint, by which time llvmpipe has drawn it, so it would gain little.
+- Sharding the battles across JVMs is faster on idle cores only: each JVM holds its own tables,
+  atlases and llvmpipe threads, and this machine's cores are shared.
+- Painting fewer ticks than one in eight would weaken what the gate proves.
+- Changing the pixel hash from SHA-256 (no SHA instructions on this CPU) would change the value
+  reported; it runs on its own thread already.
 
 ## The bake's Python and the raw package
 

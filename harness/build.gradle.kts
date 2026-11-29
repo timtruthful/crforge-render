@@ -338,10 +338,12 @@ tasks.register<JavaExec>("renderStills") {
 // those battles (the update twin refuses it: an update writes every line).
 sceneGate("rosterSweep", "Checks traces/sweep/ and reports which rows showed art (needs a GL context).", "traces/sweep", "traces/sweep.scenes.sha256", "render-sweep")
 // A sweep battle draws more atlases than the plugin holds by default (sweep-01: 40 atlases, 944 MB
-// as RGBA, against 720 MB), so with the default it decodes the same ones again and again. The sweep
-// holds 2 GB of them; what is held changes no pixel (docs/validation.md).
+// as RGBA, against 720 MB), so with the default it decodes the same ones again and again. The
+// sweep's battles share one set of atlases (CrForgeRenderPlugin.Kept), and it holds 1 GB of them:
+// 2 GB decoded a few fewer but held 1.1 GB more for the whole run. What is held changes no pixel
+// (docs/validation.md).
 tasks.matching { it.name == "rosterSweep" || it.name == "rosterSweepUpdate" }.configureEach {
-    (this as JavaExec).systemProperty("crforgerender.atlasMegabytes", "2048")
+    (this as JavaExec).systemProperty("crforgerender.atlasMegabytes", "1024")
 }
 tasks.named<JavaExec>("rosterSweep") {
     (findProperty("crforge.battles") as String?)?.let { systemProperty("crforgerender.battles", it) }

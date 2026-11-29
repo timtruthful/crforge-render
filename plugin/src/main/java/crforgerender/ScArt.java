@@ -3,6 +3,7 @@ package crforgerender;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -121,28 +122,36 @@ final class ScArt {
     }
   }
 
-  final Map<String, Integer> exports = new HashMap<>();
+  final Map<String, Integer> exports;
 
-  final Map<Integer, Clip> clips = new HashMap<>();
+  final Map<Integer, Clip> clips;
 
-  final Map<Integer, List<Strip>> shapes = new HashMap<>();
+  final Map<Integer, List<Strip>> shapes;
 
-  final Map<Integer, Atlas> atlases = new HashMap<>();
+  final Map<Integer, Atlas> atlases;
 
   final float[] matrices;
 
   final int[] colors;
 
   /** Each clip's children's names, in the HUD's bake only. */
-  private final Map<Integer, String[]> names = new HashMap<>();
+  private final Map<Integer, String[]> names;
 
   /** Text fields by id, in the HUD's bake only. */
-  final Map<Integer, TextField> texts = new HashMap<>();
+  final Map<Integer, TextField> texts;
 
   /** Each clip's reach on its first frame, left, top, right and bottom, in the HUD's bake only. */
-  final Map<Integer, float[]> bounds = new HashMap<>();
+  final Map<Integer, float[]> bounds;
 
   private ScArt(JsonValue root) {
+    // Filled here, then held unmodifiable: one parse can serve many battles (ArtLibrary.Baked).
+    Map<String, Integer> exports = new HashMap<>();
+    Map<Integer, Clip> clips = new HashMap<>();
+    Map<Integer, List<Strip>> shapes = new HashMap<>();
+    Map<Integer, Atlas> atlases = new HashMap<>();
+    Map<Integer, String[]> names = new HashMap<>();
+    Map<Integer, TextField> texts = new HashMap<>();
+    Map<Integer, float[]> bounds = new HashMap<>();
     for (JsonValue export : root.get("exports")) {
       exports.put(export.name(), export.asInt());
     }
@@ -184,6 +193,13 @@ final class ScArt {
           Integer.valueOf(atlas.name()),
           new Atlas(atlas.getString("file"), atlas.getInt("width"), atlas.getInt("height")));
     }
+    this.exports = Collections.unmodifiableMap(exports);
+    this.clips = Collections.unmodifiableMap(clips);
+    this.shapes = Collections.unmodifiableMap(shapes);
+    this.atlases = Collections.unmodifiableMap(atlases);
+    this.names = Collections.unmodifiableMap(names);
+    this.texts = Collections.unmodifiableMap(texts);
+    this.bounds = Collections.unmodifiableMap(bounds);
   }
 
   private static Clip clip(JsonValue value) {

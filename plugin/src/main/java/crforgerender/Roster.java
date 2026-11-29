@@ -3,6 +3,7 @@ package crforgerender;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -116,7 +117,7 @@ final class Roster {
     }
   }
 
-  final Map<String, Row> rows = new HashMap<>();
+  final Map<String, Row> rows;
 
   /** Null for a roster that names none, which draws no shadows. */
   final ShadowLook shadowLook;
@@ -134,9 +135,12 @@ final class Roster {
                 look.getInt("offsetX"),
                 look.getInt("offsetY"),
                 look.getInt("blurDistance"));
+    Map<String, Row> found = new HashMap<>();
     for (JsonValue row : root.get("rows")) {
-      rows.put(row.name(), row(row));
+      found.put(row.name(), row(row));
     }
+    // Held unmodifiable, in the same order: one parse can serve many battles (CrForgeRenderPlugin.Kept).
+    rows = Collections.unmodifiableMap(found);
   }
 
   private static Row row(JsonValue value) {
