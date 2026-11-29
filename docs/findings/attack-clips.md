@@ -86,7 +86,7 @@ The renderer now follows it (`AttackClips.timing`, `ClipClock`, the effects hook
 
 - The period is read at the held step's index, which the update lets go every time for these rows, so the client reads it outside the step list (as `attack-clips-004`); every step of the two rows has 1200, so the period is taken as 1200 (**Believed**: the read lands on one of them).
 - What the evolved Inferno Dragon's clip shows past its last frame (the unwrapped schedule runs on) was not read: the renderer holds the last frame (**Believed**).
-- The beam's own sound is not played at all: [#182](https://github.com/timtruthful/crforge-render/issues/182) (`audio-beams`).
+- The beam's own sound plays as each stage starts since #182 (`audio-beams`, [`audio-bake.md`](audio-bake.md), "The inferno beams"); whether its events loop is [#225](https://github.com/timtruthful/crforge-render/issues/225).
 - The art row is the client's: `InfernoDragon` names `sc/chr_baby_dragon.sc` and `inferno_dragon` in the 16.635.3 table itself, not a fallback (Known, data).
 
 - **`DisableAttackAnimationFrameMatching`** on a step plays that step's clip at its own rate from when its slot was entered, not on the schedule (`attack-clips-006`). Only `ElectroWizardHero`'s list sets it, and that is no 2D roster row. The bake leaves a row that would need it on `attack1` and lists it as a gap.

@@ -760,7 +760,8 @@ final class Actors3d {
     float viewX = bottomSide == 0 ? track.headingX : -track.headingX;
     float viewY = bottomSide == 0 ? track.headingY : -track.headingY;
     float yaw = Pose3d.yaw(actor, viewX, viewY);
-    int lift = entity.air() ? Projection.lift(actor.flyingHeight) : 0;
+    // At its height as the battle tells it, as a 2D character's (Scene.Units.lift).
+    int lift = Projection.lift(entity.characterHeight());
     List<Scene.RiderPose> riders = new ArrayList<>();
     boolean gives = givesFrame(Scene.Units.action(entity, actor.ingamePathfindVisible), track.forcing);
     for (int k = 0; k < actor.riders.size(); k++) {
@@ -779,8 +780,8 @@ final class Actors3d {
         riders);
   }
 
-  /** The lift of an actor's health bar: as a 2D flyer's, its row's flying height through the projection. */
+  /** The lift of an actor's health bar: as a 2D character's, its told height through the projection. */
   int lift(EntityFrame entity) {
-    return entity.air() ? Projection.lift(actors.get(entity.name()).flyingHeight) : 0;
+    return Projection.lift(entity.characterHeight());
   }
 }

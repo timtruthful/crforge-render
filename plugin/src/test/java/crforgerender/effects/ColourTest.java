@@ -5,8 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import org.crforge.presentation.AttackFrame;
-import org.crforge.presentation.DashFrame;
-import org.crforge.presentation.DashMoment;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
@@ -618,39 +617,48 @@ class ColourTest {
     assertThat(stretched.none()).isFalse();
   }
 
-  private static TickFrame dashed(int tick, DashMoment moment, EntityFrame entity) {
-    List<DashFrame> dashes = moment == null ? List.of() : List.of(new DashFrame(entity.id(), moment));
+  private static TickFrame dashed(int tick, int windupMs, EntityFrame entity) {
+    EntityFrame told = leap(entity, 0, new DashTimerFrame(windupMs, 0, 0));
     return new TickFrame(
-        tick, tick * 50, false, -1, List.of(entity), false, 1, List.of(), 0, 0, 0, 0, 0, List.of(), List.of(),
-        List.of(), dashes);
+        tick, tick * 50, false, -1, List.of(told), false, 1, List.of(), 0, 0, 0, 0, 0, List.of(), List.of(),
+        List.of(), List.of());
+  }
+
+  /** The entity as told, with a character height and dash timers (fork PR #23). */
+  private static EntityFrame leap(EntityFrame e, int characterHeight, DashTimerFrame timers) {
+    return new EntityFrame(
+        e.id(), e.kind(), e.side(), e.name(), e.x(), e.y(), e.radius(), e.hitPoints(), e.maxHitPoints(),
+        e.shield(), e.maxShield(), e.air(), e.king(), e.state(), e.deploying(), e.hidden(), e.hasTarget(),
+        e.targetX(), e.targetY(), e.headingX(), e.headingY(), e.aimX(), e.aimY(), e.height(), e.statuses(),
+        e.isClone(), e.level(), e.attack(), e.chargeProgress(), e.charging(), e.forcedAnimation(),
+        e.carrierId(), e.animationParameters(), e.maker(), e.warping(), characterHeight, timers);
   }
 
   @Test
-  void a_dash_wind_up_loops_the_rows_dash_filter_colour_and_matrix_until_the_dash_starts() {
+  void a_dash_wind_up_loops_the_rows_dash_filter_colour_and_matrix_while_its_told_timer_runs() {
     Effects effects = effects();
     EntityFrame leaper = troop(4, 0, "Leaper", 1000, 1000);
-    effects.tick(dashed(0, null, leaper), 0);
+    effects.tick(dashed(0, 0, leaper), 0);
     assertThat(effects.look(4, 0)).isNull();
-    effects.tick(dashed(1, DashMoment.WINDUP_STARTED, leaper), 0);
+    effects.tick(dashed(1, 150, leaper), 0);
     Look look = effects.look(4, 0);
     assertThat(look.mulA()).isEqualTo(151);
     assertThat(look.tx()).isEqualTo(0.5f);
-    effects.tick(dashed(2, null, leaper), 0);
+    effects.tick(dashed(2, 100, leaper), 0);
     assertThat(effects.look(4, 0).mulA()).isEqualTo(200);
-    effects.tick(dashed(3, DashMoment.STARTED, leaper), 0);
+    effects.tick(dashed(3, 0, leaper), 0);
     assertThat(effects.look(4, 0)).isNull();
   }
 
   @Test
-  void a_dash_wind_up_with_no_start_told_ends_where_its_timer_would_run_out() {
+  void a_dash_wind_up_timer_the_dash_s_start_reloads_keeps_the_filter_until_it_is_cleared() {
     Effects effects = effects();
     EntityFrame leaper = troop(4, 0, "Leaper", 1000, 1000);
-    effects.tick(dashed(0, null, leaper), 0);
-    // DashCooldown 200: loaded and stepped on its start (150 left), out on the fourth tick.
-    effects.tick(dashed(1, DashMoment.WINDUP_STARTED, leaper), 0);
-    effects.tick(dashed(3, null, leaper), 0);
+    effects.tick(dashed(0, 0, leaper), 0);
+    effects.tick(dashed(1, 150, leaper), 0);
+    effects.tick(dashed(4, 200, leaper), 0);
     assertThat(effects.look(4, 0)).isNotNull();
-    effects.tick(dashed(4, null, leaper), 0);
+    effects.tick(dashed(5, 0, leaper), 0);
     assertThat(effects.look(4, 0)).isNull();
   }
 }

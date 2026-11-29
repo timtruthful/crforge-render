@@ -15,11 +15,12 @@ import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import org.crforge.presentation.AttackFrame;
-import org.crforge.presentation.DashFrame;
-import org.crforge.presentation.DashMoment;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.StatusFrame;
 import org.crforge.presentation.TickFrame;
 
@@ -465,17 +466,6 @@ final class Scene {
 
       int lastAttackFrame = -1;
 
-      /**
-       * The ticks this unit's dash moments were told (fork PR #14), {@link DashClips#NONE} for none:
-       * the wind-up's start until its dash starts, and the dash's start and landing while it dashes
-       * (docs/findings/dash-leap.md).
-       */
-      int windUpTick = DashClips.NONE;
-
-      int dashStartTick = DashClips.NONE;
-
-      int dashLandTick = DashClips.NONE;
-
       Unit(int directions, int firstTick, SplittableRandom random) {
         this.firstTick = firstTick;
         facing = new Facing(directions);
@@ -641,10 +631,6 @@ final class Scene {
       for (EntityFrame entity : frame.entities()) {
         told.put(entity.id(), entity);
       }
-      Map<Integer, List<DashMoment>> dashes = new TreeMap<>();
-      for (DashFrame dash : frame.dashes()) {
-        dashes.computeIfAbsent(dash.id(), key -> new ArrayList<>()).add(dash.moment());
-      }
       Map<Integer, Unit> kept = new TreeMap<>();
       for (EntityFrame entity : frame.entities()) {
         Roster.Row row = row(entity);
@@ -679,7 +665,6 @@ final class Scene {
           unit.state = entity.state();
           unit.stateTick = frame.tick();
         }
-        dashMoments(unit, entity, dashes.getOrDefault(entity.id(), List.of()), frame.tick());
         if (row.turretMovement() >= 0 && (entity.headingX() != 0 || entity.headingY() != 0)) {
           unit.headingX = entity.headingX();
           unit.headingY = entity.headingY();
@@ -694,28 +679,6 @@ final class Scene {
       units.clear();
       units.putAll(kept);
       shots(frame);
-    }
-
-    /**
-     * Keeps a unit's told dash moments: a wind-up's start until the dash starts, and the dash's start
-     * and landing until the unit is told out of DASHING (DashClips).
-     */
-    private static void dashMoments(Unit unit, EntityFrame entity, List<DashMoment> moments, int tick) {
-      if (entity.state() != EntityState.DASHING) {
-        unit.dashStartTick = DashClips.NONE;
-        unit.dashLandTick = DashClips.NONE;
-      }
-      for (DashMoment moment : moments) {
-        switch (moment) {
-          case WINDUP_STARTED -> unit.windUpTick = tick;
-          case STARTED -> {
-            unit.windUpTick = DashClips.NONE;
-            unit.dashStartTick = tick;
-            unit.dashLandTick = DashClips.NONE;
-          }
-          case LANDED -> unit.dashLandTick = tick;
-        }
-      }
     }
 
     /**
@@ -1018,7 +981,25 @@ final class Scene {
      * lands at its target's height, so it meets the flyer where the flyer is drawn.
      */
     int lift(EntityFrame entity) {
-      return entity.air() ? Projection.lift(row(entity).flyingHeight()) : 0;
+      return lift(entity, null, 1f);
+    }
+
+    /**
+     * How far up the screen an entity's art shows: a character at its height as the battle tells it
+     * ({@code EntityFrame.characterHeight}, fork PR #23: a flyer's FlyingHeight, a dash's arc to
+     * JumpHeight and back, a river jump), tweened between ticks and placed through the client's
+     * world-to-screen step (docs/findings/projectile-pose.md, "Height on screen"; Believed for
+     * characters, step 5). Anything else shows on the ground.
+     *
+     * @param previous the entity as told the tick before, or null
+     * @param share how far between the two ticks it is drawn, 0 to 1
+     */
+    int lift(EntityFrame entity, EntityFrame previous, float share) {
+      if (!isCharacter(entity)) {
+        return 0;
+      }
+      int before = previous == null ? entity.characterHeight() : previous.characterHeight();
+      return Projection.lift(before + (entity.characterHeight() - before) * share);
     }
 
     /** An entity's sprites at a tick, at a point, each with its paint group. */
@@ -1111,7 +1092,8 @@ final class Scene {
      * A deploy ghost's unit (docs/findings/hud.md, "The deploy ghost"): its body as it stands, as a
      * unit first seen at its creation point stands, at an alpha; null for a row with no 2D art of its
      * own. The client makes each of a play's characters for its ghost; their own look (clip, tint,
-     * facing) was not read.
+     * facing) was not read. A flyer's ghost stands at its row's FlyingHeight, the height the battle
+     * makes it at.
      *
      * @param name the unit's row name
      * @param side the side playing it
@@ -1130,7 +1112,9 @@ final class Scene {
               GHOST_ID, row.kind().equals("BUILDING") ? EntityKind.BUILDING : EntityKind.TROOP, side, name,
               Math.round(x), Math.round(y), 0, 1, 1, 0, 0, row.flyingHeight() > 0, false, EntityState.STANDING,
               false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, EntityFrame.NO_LEVEL,
-              AttackFrame.NONE);
+              AttackFrame.NONE, EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE,
+              EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, row.flyingHeight(),
+              DashTimerFrame.NONE);
       int directions = directions(row, side);
       Unit unit = new Unit(directions, 0, new SplittableRandom(0));
       unit.facing.start(side == bottomSide ? 0 : directions - 1, 0);
@@ -1199,14 +1183,14 @@ final class Scene {
       ScArt art = library.art(row.sc());
       float scale = GAME_UNITS_PER_CLIP_UNIT * row.scalePercent() / 100f * buffFactor(entity);
       float alpha = entity.hidden() ? HIDDEN_ALPHA : 1f;
-      int lift = lift(entity);
+      int lift = lift(entity, previous, share);
       String token = token(entity, row, clips);
       if (ATTACK.equals(token) && unit.attackToken != null) {
         token = unit.attackToken;
       }
       if (entity.state() == EntityState.MOVING
           && !entity.deploying()
-          && DashClips.windingUp(unit.windUpTick, row.dash().cooldownMs(), tick)) {
+          && DashClips.windingUp(entity.dashTimers())) {
         // The client's MOVING branch takes slot 4 or 1 while the dash wind-up runs, over the
         // charge's slot (docs/findings/dash-leap.md).
         String windUp = DashClips.windUpToken(row, clips);
@@ -1307,8 +1291,8 @@ final class Scene {
               case SCHEDULE ->
                   ClipClock.attackFrame(attack.timerMs(), period, clip.durationMs(), clip.frameCount(), label);
             };
-      } else if (dashFrame(row, unit, entity, tick, token, clip) >= 0) {
-        frame = dashFrame(row, unit, entity, tick, token, clip);
+      } else if (dashFrame(row, entity, token, clip) >= 0) {
+        frame = dashFrame(row, entity, token, clip);
       } else if (token.startsWith("deploy") && row.deployTimeMs() > 0) {
         frame =
             Math.min(
@@ -1324,10 +1308,10 @@ final class Scene {
     }
 
     /**
-     * The frame a run variant shows by its labels while a dash winds up, flies or lands
-     * (DashClips), or -1 where that rule does not time it.
+     * The frame a run variant shows by its labels while a dash winds up, flies or lands, by the told
+     * dash timers (DashClips), or -1 where that rule does not time it.
      */
-    private static int dashFrame(Roster.Row row, Unit unit, EntityFrame entity, int tick, String token, ScArt.Clip clip) {
+    private static int dashFrame(Roster.Row row, EntityFrame entity, String token, ScArt.Clip clip) {
       if (!token.startsWith("dash") && !token.startsWith("jump")) {
         return -1;
       }
@@ -1335,8 +1319,7 @@ final class Scene {
       if (!dashing && entity.state() != EntityState.MOVING) {
         return -1;
       }
-      return DashClips.frame(
-          clip, row.dash(), dashing, unit.windUpTick, unit.dashStartTick, unit.dashLandTick, tick);
+      return DashClips.frame(clip, row.dash(), dashing, entity.dashTimers());
     }
 
     private void effect(
@@ -1632,7 +1615,7 @@ final class Scene {
           poses.put(entity.id(), turret);
         }
         if (hp >= 0 && entity.kind() != EntityKind.PROJECTILE) {
-          int lift = units.lift(entity);
+          int lift = units.lift(entity, from, alpha);
           paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, lift, Float.NaN, entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
         }
       } else {

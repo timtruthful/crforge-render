@@ -107,7 +107,7 @@ The character loader names its columns from a table, so `FIND` reaches no reader
 | `LandingEffect`, from a dash | The dashing update, as the dash ends, with the landing's area damage | On the API's dash landing (`DashMoment.LANDED`, fork PR #14; `audio-032`) | Known (code) |
 | `DashStartEffect` | The targeting update, as the dash wind-up timer starts | On the API's wind-up start (`DashMoment.WINDUP_STARTED`; `audio-032`) | Known (code) |
 | `ChargeEffect` | The graphics update, as a `MOVING` unit whose charge progress is 10000 or more takes the charge's slot 3, which needs a clip | As the told charge progress reaches 10000 while `MOVING`, for a row with a `charge1` clip (`audio-032`) | Known (code); the slot's clip Believed `charge1` |
-| `DashEffect` | Only the preload reads its accessor; a search of the whole logic and battle graphics for a load of the row's `+0xf8` finds no other reader (`audio-037`, #202) | Silent | Not established |
+| `DashEffect` | The character graphics update spawns it at the unit while its logic state is 3 (`DASHING`), in a stretch Ghidra had not made a function of, after the searches of `audio-037` found only the preload ([`dash-leap.md`](dash-leap.md), `dash-leap-002`) | As a unit is first told `DASHING` (`audio-dash-charge`) | Known (code) |
 | `TakeDamageEffect` | An accessor with one caller, not followed | Nothing to sound: no row sets it | Known (data) |
 
 **A card play** (issue #79, `audio-030`). In 16.402.20 the logic's play routine resolves the spell row the card puts down in its form, calls the battle graphics' play handler, which plays that row's `CastSound` (an FMOD event named by its path, either side), and then spawns the row's `Effect` at the placed point with no owner. The API now tells each play (`TickFrame.plays`), so the play's tick cues the `CastSound` and then the `Effect`'s sounds. The bake reads the five card tables with their TOML overrides, which match crforge's decoded tables on all 375 rows: 286 rows' `Effect` is `CharacterDeploy`, so every troop play but `ElectroGiant`'s sounds `ui_battle_general_character_deploy`, and 87 rows set a `CastSound`. **A Mirror's play** (`audio-036`) is, in the client, the play of the card it repeats, its `CastSound` and `Effect`, and then the Mirror's own `Effect` (`deploy_mirror`, which sounds `card_epic_mirror_deploy`); the Mirror's own `CastSound` is never played. The cue does the same, taking the repeated card as the side's last play that was not a Mirror's, as the effects plugin does (**Believed**: the logic's store of it was not read).
@@ -116,7 +116,20 @@ The dash wind-up, a dash's end and a charge each needed a moment the API did not
 
 **An area's `HitEffect`** (issue #188, `audio-037`). The area's update plays it on the area's own graphics once per hit pass, after the pass's hits and whether or not anything was hit. A pass runs on the step of the row's `HitSpeedOffset`, then every `HitSpeed` while that is a step or more, the test the fork ports as `filterHitDue`. The API tells no pass, and an area's first update falls on the tick it is first told or the next, by how it was made, so the sound waits for the fork to tell the pass (#200).
 
-**Still open:** an area's `SpawnEffect`, a character's `DashEffect` and a buff's `MarkEffect`, whose readers two searches have not found (#202). They are silent and tracked in [`../parity/audio.md`](../parity/audio.md).
+**Still open:** an area's `SpawnEffect` and a buff's `MarkEffect`, whose readers two searches have not found (#202); a character's `DashEffect` was found since (`dash-leap-002`). They are silent and tracked in [`../parity/audio.md`](../parity/audio.md).
+
+## The inferno beams (issue #182)
+
+The beams' stage effects, `TargettedDamageEffect1` to `3`, carry their sounds on 16.635.3: the Inferno Tower's `inferno_beam_lvl1` to `3` each sound `card_rare_inferno_tower_loop`, the Inferno Dragon's and its evolution's `inferno_dragon_beam_lvl1` to `3` sound `card_legendary_inferno_dragon_beam_lvl1` to `3`, and the Mighty Miner's `mighty_miner_beam`, `_lv2` and `_lv3` sound its `atk_loop`, `atk_hit` and (stages 2 and 3) `atk_vo` events. Every one is a `Loop` effect without `ForcedLength`, its sounds at `Time` 0, and none sets `KillLoopingSoundsOnEnd` or `EnemyVersion` (Known, data 16.635.3).
+
+| What | Read | Tag |
+|---|---|---|
+| When a stage's effect plays | The effects plugin's rule (`beam-stages` in [`../parity/effects.md`](../parity/effects.md)): from the first strike on a victim while the attack holds, its stage by the battle's attack timer, crforge's window walk over `VariableDamageTime1` and `2`; it stops as either leaves, the attacker stops attacking or it strikes another | Derived, as the effects plugin's |
+| Its sounds | On W-16's clock a `Loop` effect without `ForcedLength` never restarts, so each sound starts once, as the stage's effect starts (`audio-021`) | Known (code, 16.402.20) |
+| Whether a stage's stop cuts its sound | The effect run's stop (its virtual `+0x10`) stops each component's child, then, only when the effect's data byte `+0xae` is set, hands each component's sound to the sound system's release: an FMOD `keyOff` for an event with a sustain point, nothing for one without. `+0xae` is loaded from `KillLoopingSoundsOnEnd`. No beam effect sets it, so a stage's sound is not released as the next starts | Known (code, 16.402.20) |
+| Whether the events loop | The bake's timeline read finds no loop region (`TRNS`) on any of them, so each plays its timeline once (the dragon's `lvl1`, 0.62 s); an instrument's own loop mode and a sustain point are not parsed | Believed (the bake's read) |
+
+The run's destructor releases its sounds the same way whatever the flag; when a stopped run is deleted was not read. So the renderer sounds each stage's effect as it starts, held by the attacker (none is delayed, so the hold cuts nothing), and plays each event once. Provenance: `audio-040` in [`../provenance/audio.md`](../provenance/audio.md).
 
 ## Hero and evolved forms (issue #116)
 

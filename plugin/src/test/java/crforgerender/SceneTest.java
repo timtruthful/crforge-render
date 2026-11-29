@@ -16,8 +16,7 @@ import java.util.function.ToIntFunction;
 import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.BattleStart;
-import org.crforge.presentation.DashFrame;
-import org.crforge.presentation.DashMoment;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
@@ -1223,7 +1222,7 @@ class SceneTest {
   }
 
   @Test
-  @DisplayName("a flying row's art and bar lift while the battle says it flies, and not once it holds it down")
+  @DisplayName("a flying row's art and bar lift by the height the battle tells, and not once it holds it down")
   void liftFollowsTheBattlesAir() {
     String roster =
         ROSTER.replace(
@@ -1233,9 +1232,12 @@ class SceneTest {
       TickFrame frame =
           tick(
               0,
-              new EntityFrame(
-                  7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 0, 0, air, false,
-                  EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0));
+              leap(
+                  new EntityFrame(
+                      7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 0, 0, air, false,
+                      EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0),
+                  air ? 3000 : 0,
+                  DashTimerFrame.NONE));
       units.tick(frame, 0);
       List<Scene.Item> items = Scene.of(null, frame, 1f, units, 0).items();
       // The projection shows half the height.
@@ -1254,9 +1256,12 @@ class SceneTest {
             "\"scalePercent\":87,", "\"scalePercent\":87,\"flyingHeight\":3000,\"blueTop\":\"b\",");
     Scene.Units units = new Scene.Units(Roster.parse(roster), LIBRARY);
     EntityFrame flyer =
-        new EntityFrame(
-            7, EntityKind.TROOP, 0, "Archer", 4000, 9000, 500, 50, 100, 0, 0, true, false,
-            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0);
+        leap(
+            new EntityFrame(
+                7, EntityKind.TROOP, 0, "Archer", 4000, 9000, 500, 50, 100, 0, 0, true, false,
+                EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0),
+            3000,
+            DashTimerFrame.NONE);
     EntityFrame unknown =
         new EntityFrame(
             8, EntityKind.BUILDING, 1, "Unknown", 6000, 9000, 500, 50, 100, 0, 0, false, false,
@@ -1292,9 +1297,12 @@ class SceneTest {
     String roster = ROSTER.replace("\"scalePercent\":87,", "\"scalePercent\":87,\"flyingHeight\":3000,");
     Scene.Units units = new Scene.Units(Roster.parse(roster), LIBRARY);
     EntityFrame flyer =
-        new EntityFrame(
-            7, EntityKind.TROOP, 1, "Archer", 4000, 9000, 500, 50, 100, 0, 0, true, false,
-            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0);
+        leap(
+            new EntityFrame(
+                7, EntityKind.TROOP, 1, "Archer", 4000, 9000, 500, 50, 100, 0, 0, true, false,
+                EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0),
+            3000,
+            DashTimerFrame.NONE);
     // The battle's homing shot ends at its target's place and height (ProjectileFlight.snapToTarget).
     EntityFrame shot = projectile("Dart", 0, 4000, 9000, 4000, 9000, 3000);
     TickFrame frame = tick(0, flyer, shot);
@@ -1487,14 +1495,28 @@ class SceneTest {
     return new Scene.Units(Roster.parse(roster), library);
   }
 
-  private static TickFrame dashTick(int tick, EntityState state, DashMoment... moments) {
-    List<DashFrame> dashes = new ArrayList<>();
-    for (DashMoment moment : moments) {
-      dashes.add(new DashFrame(7, moment));
-    }
+  private static TickFrame dashTick(int tick, EntityState state, DashTimerFrame timers) {
+    return dashTick(tick, state, 0, timers);
+  }
+
+  private static TickFrame dashTick(int tick, EntityState state, int height, DashTimerFrame timers) {
     return new TickFrame(
-        tick, tick * 50, false, -1, List.of(unit(7, 0, 0, 0, state)), false, 0, List.of(), 0, 0, 0, 0, 0,
-        List.of(), List.of(), List.of(), dashes);
+        tick, tick * 50, false, -1, List.of(leap(unit(7, 0, 0, 0, state), height, timers)), false, 0, List.of(),
+        0, 0, 0, 0, 0);
+  }
+
+  private static DashTimerFrame windUp(int ms) {
+    return new DashTimerFrame(ms, 0, 0);
+  }
+
+  /** The entity as told, with a character height and dash timers (fork PR #23). */
+  private static EntityFrame leap(EntityFrame e, int characterHeight, DashTimerFrame timers) {
+    return new EntityFrame(
+        e.id(), e.kind(), e.side(), e.name(), e.x(), e.y(), e.radius(), e.hitPoints(), e.maxHitPoints(),
+        e.shield(), e.maxShield(), e.air(), e.king(), e.state(), e.deploying(), e.hidden(), e.hasTarget(),
+        e.targetX(), e.targetY(), e.headingX(), e.headingY(), e.aimX(), e.aimY(), e.height(), e.statuses(),
+        e.isClone(), e.level(), e.attack(), e.chargeProgress(), e.charging(), e.forcedAnimation(),
+        e.carrierId(), e.animationParameters(), e.maker(), e.warping(), characterHeight, timers);
   }
 
   private static Scene.Sprite shown(Scene.Units units, TickFrame frame) {
@@ -1503,33 +1525,61 @@ class SceneTest {
   }
 
   @Test
-  @DisplayName("a dash shows the run variant by its labels: charge in the wind-up, jump in flight, recover after")
+  @DisplayName("a dash shows the run variant by its told timers: charge in the wind-up, jump in flight, recover after")
   void aDashShowsTheVariantByItsLabels() {
+    // The Mega Knight's timers as the fork tells them (fork PR #23's live drive): DashCooldown 900,
+    // DashConstantTime 800, DashLandingTime 300.
     Scene.Units units = leaper(3000);
-    assertThat(shown(units, dashTick(100, EntityState.MOVING)).clip()).isEqualTo("m_run1_1");
-    // The wind-up: loaded with 900 and stepped once on its start, so 50 of 900 have run.
-    Scene.Sprite windUp = shown(units, dashTick(101, EntityState.MOVING, DashMoment.WINDUP_STARTED));
+    assertThat(shown(units, dashTick(100, EntityState.MOVING, DashTimerFrame.NONE)).clip()).isEqualTo("m_run1_1");
+    Scene.Sprite windUp = shown(units, dashTick(101, EntityState.MOVING, windUp(850)));
     assertThat(windUp.clip()).isEqualTo("m_jump1_1");
     assertThat(windUp.frame()).isEqualTo(13 * 50 / 900);
-    assertThat(shown(units, dashTick(117, EntityState.MOVING)).frame()).isEqualTo(13 * 850 / 900);
-    // The flight: DashConstantTime whole on the start's tick, 50 less each tick after.
-    Scene.Sprite start = shown(units, dashTick(118, EntityState.DASHING, DashMoment.STARTED));
+    assertThat(shown(units, dashTick(117, EntityState.MOVING, windUp(50))).frame()).isEqualTo(13 * 850 / 900);
+    Scene.Sprite start =
+        shown(units, dashTick(118, EntityState.DASHING, new DashTimerFrame(0, 750, 0)));
     assertThat(start.clip()).isEqualTo("m_jump1_1");
-    assertThat(start.frame()).isEqualTo(14);
-    assertThat(shown(units, dashTick(126, EntityState.DASHING)).frame()).isEqualTo(14 + 400 * 39 / 800);
-    // The landing hold: 100 of 300 on the landing's tick.
-    assertThat(shown(units, dashTick(134, EntityState.DASHING, DashMoment.LANDED)).frame()).isEqualTo(54 + 30 * 100 / 300);
-    assertThat(shown(units, dashTick(137, EntityState.DASHING)).frame()).isEqualTo(54 + 30 * 250 / 300);
-    assertThat(shown(units, dashTick(138, EntityState.MOVING)).clip()).isEqualTo("m_run1_1");
+    assertThat(start.frame()).isEqualTo(14 + 50 * 39 / 800);
+    assertThat(shown(units, dashTick(126, EntityState.DASHING, new DashTimerFrame(0, 350, 0))).frame())
+        .isEqualTo(14 + 450 * 39 / 800);
+    assertThat(shown(units, dashTick(134, EntityState.DASHING, new DashTimerFrame(0, -50, 100))).frame())
+        .isEqualTo(54 + 30 * 100 / 300);
+    assertThat(shown(units, dashTick(137, EntityState.DASHING, new DashTimerFrame(0, -50, 250))).frame())
+        .isEqualTo(54 + 30 * 250 / 300);
+    assertThat(shown(units, dashTick(138, EntityState.MOVING, new DashTimerFrame(0, -50, 0))).clip())
+        .isEqualTo("m_run1_1");
   }
 
   @Test
-  @DisplayName("a wind-up shows idle for a row without JumpHeight, and ends where its timer would run out")
+  @DisplayName("a wind-up shows idle for a row without JumpHeight while its told timer runs, and ends as it is cleared")
   void aWindUpWithoutJumpHeightShowsIdle() {
     Scene.Units units = leaper(0);
-    assertThat(shown(units, dashTick(101, EntityState.MOVING, DashMoment.WINDUP_STARTED)).clip()).isEqualTo("m_idle1_1");
-    assertThat(shown(units, dashTick(117, EntityState.MOVING)).clip()).isEqualTo("m_idle1_1");
-    // No dash start told: the timer would have run out on 118.
-    assertThat(shown(units, dashTick(118, EntityState.MOVING)).clip()).isEqualTo("m_run1_1");
+    assertThat(shown(units, dashTick(101, EntityState.MOVING, windUp(850))).clip()).isEqualTo("m_idle1_1");
+    assertThat(shown(units, dashTick(105, EntityState.MOVING, windUp(650))).clip()).isEqualTo("m_idle1_1");
+    // The battle clears the timer before its dash (a target lost): the run shows again.
+    assertThat(shown(units, dashTick(106, EntityState.MOVING, DashTimerFrame.NONE)).clip()).isEqualTo("m_run1_1");
+  }
+
+  @Test
+  @DisplayName("a DASHING unit whose wind-up timer the dash's start reloaded shows its variant's charge frames")
+  void aReloadedTimerShowsTheChargeInDashing() {
+    // A row without DashLandingTime reloads its timer with DashCooldown at the dash's start.
+    Scene.Units units = leaper(0);
+    Scene.Sprite start = shown(units, dashTick(118, EntityState.DASHING, windUp(800)));
+    assertThat(start.clip()).isEqualTo("m_jump1_1");
+    assertThat(start.frame()).isEqualTo(13 * 100 / 900);
+  }
+
+  @Test
+  @DisplayName("a character shows at half its told height, tweened between ticks, and its bar with it")
+  void aCharacterShowsAtItsToldHeight() {
+    Scene.Units units = leaper(3000);
+    TickFrame before = dashTick(102, EntityState.DASHING, 1000, new DashTimerFrame(0, 650, 0));
+    TickFrame after = dashTick(103, EntityState.DASHING, 1500, new DashTimerFrame(0, 600, 0));
+    units.tick(before, 0);
+    assertThat(first(null, before, 1f, units).lift()).isEqualTo(500);
+    units.tick(after, 0);
+    assertThat(first(before, after, 0.5f, units).lift()).isEqualTo(625);
+    assertThat(first(before, after, 1f, units).lift()).isEqualTo(750);
+    assertThat(units.lift(after.entities().get(0))).isEqualTo(750);
   }
 }

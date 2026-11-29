@@ -259,8 +259,6 @@ final class Actor3d {
 
   final String name;
 
-  final int flyingHeight;
-
   final int hitSpeedMs;
 
   final int loadTimeMs;
@@ -371,7 +369,6 @@ final class Actor3d {
   private Actor3d(JsonValue root, Actor3d carrier, String name) {
     this.name = name;
     JsonValue row = carrier == null ? root.get("row") : null;
-    flyingHeight = row == null ? 0 : row.getInt("flyingHeight");
     hitSpeedMs = row == null ? 0 : row.getInt("hitSpeedMs");
     loadTimeMs = row == null ? 0 : row.getInt("loadTimeMs");
     deployTimeMs = row == null ? 0 : row.getInt("deployTimeMs");

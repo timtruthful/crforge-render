@@ -1,10 +1,10 @@
 {
  "bakes": {
   "audio": {
-   "code": "50a36ce7c4d3a791e4c6aeaf92470580a25e6f2b60c4703fd45df8cedb9c325d",
+   "code": "ee710e7a77a028c57dd74005e46d6f06744a0348ee89b3cff19139d66233ce5b",
    "files": {
     "audio-gaps.tsv": "b70152b76277534193af7cd171b27ac585b0fc399625d827162d9f33d8dbdf93",
-    "audio-manifest.tsv": "44a14275039266e9cee7dfc209a9ec65a05e1900f55affbd654d619e2de08305",
+    "audio-manifest.tsv": "6cd133eae0d02b5f584580f7947a592c2f7adc274bee21cf412301806546bb21",
     "samples/card_champion_archer_queen/0.wav": "af425a62212ce72ec674754817c55f787c241aae10b6b898244615e316e7ffc8",
     "samples/card_champion_archer_queen/1.wav": "717962df21b27cbb309f3f65c922de1a7d871b56efa8c98eb7dce5b00bab28f5",
     "samples/card_champion_archer_queen/2.wav": "17c573702a925492a6b466a958829abe81df4f662a4806bde368f7ebde3df845",
@@ -57,10 +57,16 @@
     "samples/card_champion_little_prince/8.wav": "a97aa68ffbf53879bf50cb2ee49abb16bdc5a55a23bdb11b4374de4e6209543c",
     "samples/card_champion_mighty_miner/0.wav": "f32a26298caf7e62b628c5f7ffdbfdd679d6282fc8520f5fade60d43122c9bd0",
     "samples/card_champion_mighty_miner/10.wav": "9e2cebd77633ff376a1596daa25b92c87ac6774ff84a0f7feca86b92a42941ff",
+    "samples/card_champion_mighty_miner/11.wav": "6e6ca3d990ccb94a1d30139de820a42c7e83c6b7c09234f6c3ee2e0ca5147554",
+    "samples/card_champion_mighty_miner/12.wav": "e3f8e35d7ee3f560b5eed86a8a75833ea8f26e1f914710c3cc63f0d7c1e86bfc",
     "samples/card_champion_mighty_miner/13.wav": "13ebe8c9848eee562ab5c8600ae4581d7ef05d7793005f9d19100aff6fe7511d",
     "samples/card_champion_mighty_miner/14.wav": "d8a96e61af5cca198fa752bc38fd43c2d41a129dc028d60662cec3b76d3da6fd",
+    "samples/card_champion_mighty_miner/2.wav": "c549f3cb19da66eb4473f6d56f2c5fa0706317f32a37cff7ff35f72c72911bbf",
     "samples/card_champion_mighty_miner/3.wav": "7c4b13ecdaf569b06002f7ac7a25e20a4fa7c2d20bf9388d577902241f805cd3",
+    "samples/card_champion_mighty_miner/4.wav": "23ee7337fd883c084c51ef75dab2dec29c3d028f77bc2cd5c62be0fe5b05bede",
     "samples/card_champion_mighty_miner/5.wav": "de46d263b0ce87b13f7bf0ff92e0a6802a8d593a317728c3a956460a8c55f2ea",
+    "samples/card_champion_mighty_miner/7.wav": "e8a439a796ec5b642bc37aa0d4f78ac200e0d8e0782b1e1785444bce4eb68381",
+    "samples/card_champion_mighty_miner/8.wav": "d5c2e66c62b9ae09a2bfaa2e1dc63145a0a925da62daf11ded023a90b7af543f",
     "samples/card_champion_monk/2.wav": "1aed75840337821dca49d35f09ad89d30d52de1988d4c872f8813b094783ea43",
     "samples/card_champion_monk/3.wav": "c3905560875f3b0163796b9a3a4b2e8f4093016425f0afc9358aa4923385324c",
     "samples/card_champion_monk/4.wav": "fa06875123eb48d1f0a95ebfb0fae7fbffd28c7ebb38414e7cf7bad0e2d4bb10",
@@ -701,6 +707,7 @@
     "samples/card_legendary_ice_wizard/9.wav": "a7995ce16b71ff87475caca02885c0205bf099b05adfe25621da17bf225f60e3",
     "samples/card_legendary_inferno_dragon/0.wav": "d9581a42a7739a7e968841d523959d43b1875f2a9cb98a708ca254a9e7b1b4f4",
     "samples/card_legendary_inferno_dragon/1.wav": "c00104c9ceee49148332c8081bc4e2171d604892211c22686414912b0ca31ff0",
+    "samples/card_legendary_inferno_dragon/2.wav": "5b2b03889a5b6d114362ee4a7d68230424a176e19da7983725028875a2ba754c",
     "samples/card_legendary_inferno_dragon/3.wav": "76fe7fd5436f16df37a6e7565e5c9bcf939d6befd416643bdd326e45c82e358b",
     "samples/card_legendary_inferno_dragon/4.wav": "3060cc3eb684b5ac161faf70f4ec51cf6e208c3127691139502db7a0c666e4fc",
     "samples/card_legendary_lava_hound/0.wav": "cb8a28e290bfe89eb316d47019f4d4983940613986c2f48a85a4589c060910b2",
@@ -949,6 +956,7 @@
     "samples/card_rare_ice_golem/2.wav": "f6232494adf263ad43bd92688dca82fbce1e901bb056970e3e3716a9f53e7028",
     "samples/card_rare_ice_golem/3.wav": "731e4f94fe551840d2f2109ef86881f8eff6f078d789496594be23434afa3178",
     "samples/card_rare_inferno_tower/0.wav": "48edb3eea48437e76d8440bc5dd506855dcbf2285efacee9c24fc09a63d3f261",
+    "samples/card_rare_inferno_tower/1.wav": "a8a8c90b149e6cf7a7a82be2ebdbade009e137dafb96109d877e8e0fab35cf03",
     "samples/card_rare_megaminion/0.wav": "d91dbd7d64df0e66f9381f4675945c386e90e036da489b5e76c269a171372905",
     "samples/card_rare_megaminion/1.wav": "ba3e10c013e8e68507d2eb91ed83d5530eadb8142b9a637c59ee10252ca0f919",
     "samples/card_rare_megaminion/2.wav": "8b4ebf2504e5a81a07a67ff6e4278802c14feb8bd563905cb3eab7445df9cf7a",
@@ -1072,7 +1080,7 @@
     "samples/uncategorized/2.wav": "b41ab14b40c1e49b4069986d01560b92278a4944205d94cd25f48f6d5b0a253e",
     "samples/uncategorized/3.wav": "58b1fa16b265a6e57e6a3cbc393ba2dffc491a0f1094371eb9b17334315db29a"
    },
-   "tree": "d801619dc386b9614a90102b2488717d491bdc521d4df352ad8dcbbd228af9a7"
+   "tree": "5c765d16cfc2a3fdc73ab2152677f9b4feb959044139a189d4c89e8ebf910a3e"
   },
   "effects": {
    "code": "a8d3e4530cb79fc8407df261f6b7beeef563270d5cbc6d71e79782c405c0faf7",

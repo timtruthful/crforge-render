@@ -70,7 +70,7 @@ The captain saw shots land under flying units rather than at them. Checked again
 
 So in the client a shot and its flying target both show at half the target's height, and meet there. The renderer drew projectiles at half their height, by step 4, but lifted flyers by their whole `FlyingHeight`: the shot ended half a `FlyingHeight` below the flyer it hit. That is the captain's report, and the cause is the flyer's lift, not the shot.
 
-The renderer now lifts a flyer by half its `FlyingHeight`, through the same `Projection.lift` as a projectile's height. The API has no height for a character, so `FlyingHeight` from the row stands in for the battle's, which step 1 shows to be the same value while the unit flies. Its health bar moves with it.
+The renderer now lifts a flyer by half its `FlyingHeight`, through the same `Projection.lift` as a projectile's height. Its health bar moves with it. Since fork PR #23 the API tells every character's height (`EntityFrame.characterHeight`), so the battle's own value is drawn, tweened between ticks: a flyer's `FlyingHeight` (the value the row's column stood in for before, step 1), a Mega Knight's leap and a river jump ([`dash-leap.md`](dash-leap.md), #181).
 
 Not settled: a client recording would show whether flyers sit at half height (step 5), and the rule is 16.402.20's (see the version difference).
 

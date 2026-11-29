@@ -115,7 +115,11 @@ public final class CueRules {
     EntityState state;
     boolean charged;
     boolean dashing;
-    int windUpTick = -1;
+    /** The tick it was first told attacking, kept while it goes on attacking; -1 when it is not. */
+    int attackingSince = -1;
+    /** Whom its beam reaches, -1 for no beam, and the stage last sounded, 0 for none yet. */
+    int beamVictim = -1;
+    int beamStage;
     boolean died;
     List<String> buffs = List.of();
     final Map<String, Integer> buffSince = new HashMap<>();
@@ -185,7 +189,6 @@ public final class CueRules {
     plays(frame, cues);
     if (told) {
       dashes(frame, entities, cues);
-      windUps(frame);
     }
     for (UiSound sound : interfaceSounds) {
       global(frame.tick(), sound.name(), sound.side(), Cue.Kind.SOUND, cues);
@@ -223,6 +226,7 @@ public final class CueRules {
       impacts(frame.tick(), alive, cues);
     }
     strikes(frame, alive, cues);
+    beams(frame.tick(), entities, alive, cues);
     deaths(frame, alive, cues);
     if (told) {
       limits(frame.tick(), alive, cues);
@@ -318,34 +322,6 @@ public final class CueRules {
   }
 
   /**
-   * Keeps each unit's told dash wind-up start until its dash starts: while the wind-up runs the client
-   * shows no run, so no footsteps sound (docs/findings/dash-leap.md).
-   */
-  private void windUps(TickFrame frame) {
-    for (DashFrame dash : frame.dashes()) {
-      Track track = tracks.get(dash.id());
-      if (track == null) {
-        continue;
-      }
-      switch (dash.moment()) {
-        case WINDUP_STARTED -> track.windUpTick = frame.tick();
-        case STARTED -> track.windUpTick = -1;
-        case LANDED -> {
-          // Nothing of the wind-up's.
-        }
-      }
-    }
-  }
-
-  /**
-   * Whether a unit's told wind-up runs at a tick: its timer, loaded with DashCooldown and stepped by 50
-   * on its start's tick, is above 0, at an unscaled step.
-   */
-  static boolean windingUp(int windUpTick, int cooldownMs, int tick) {
-    return windUpTick >= 0 && cooldownMs > 0 && cooldownMs - TICK_MS * (tick - windUpTick + 1) > 0;
-  }
-
-  /**
    * `ProjectileEffect` as a projectile first appears: the client fires it in the attack's fire
    * routine as the projectile is made (W-05 G6, closed on 16.402.20). The API does not tell whose
    * projectile it is, so the row is the nearest of its side's entities whose row fires this
@@ -410,7 +386,79 @@ public final class CueRules {
         moment = "DamageEffectSpecial";
       }
       sounds(frame.tick(), attacker.name, moment, attacker.side, strike.victimId(), cues);
+      if (manifest.beamTimesMs(attacker.name) != null && attacker.beamVictim != strike.victimId()) {
+        attacker.beamVictim = strike.victimId();
+        attacker.beamStage = 0;
+      }
     }
+  }
+
+  /**
+   * Each lasting beam's stage sounds (audio-beams): a row with a `TargettedDamageEffect1` holds a beam
+   * from its first strike on a victim until it stops attacking, either leaves or it strikes another,
+   * and plays the stage effect its attack timer has reached, switching as the stage does, as the
+   * effects plugin draws it (docs/parity/effects.md, beam-stages). Each stage's effect sounds as it
+   * starts, held by the attacker. The stage effects are `Loop` effects without `ForcedLength`, so each
+   * sound starts once; their data sets no `KillLoopingSoundsOnEnd`, so 16.402.20's effect run stop
+   * releases none of them as the next stage starts (docs/findings/audio-bake.md).
+   */
+  private void beams(int tick, List<EntityFrame> entities, Map<Integer, Track> alive, List<Cue> cues) {
+    Map<Integer, EntityFrame> now = new HashMap<>();
+    for (EntityFrame entity : entities) {
+      now.put(entity.id(), entity);
+    }
+    for (EntityFrame attacker : entities) {
+      Track track = alive.get(attacker.id());
+      if (attacker.state() == EntityState.ATTACKING) {
+        track.attackingSince = track.attackingSince < 0 ? tick : track.attackingSince;
+      } else {
+        track.attackingSince = -1;
+      }
+      if (track.beamVictim < 0) {
+        continue;
+      }
+      int[] times = manifest.beamTimesMs(attacker.name());
+      if (times == null || track.attackingSince < 0 || !now.containsKey(track.beamVictim)) {
+        track.beamVictim = -1;
+        track.beamStage = 0;
+        continue;
+      }
+      int stage = stage(times, attackTimerMs(attacker, track, tick));
+      if (stage != track.beamStage) {
+        track.beamStage = stage;
+        held(tick, attacker.name(), "TargettedDamageEffect" + stage, attacker.side(), attacker.id(), null, cues);
+      }
+    }
+  }
+
+  /**
+   * An attacker's attack timer: the battle's own, told on its frame; else, for a frame built without
+   * attack timing, derived from the tick it began attacking with the load time credited, as the
+   * effects plugin derives it.
+   */
+  private int attackTimerMs(EntityFrame attacker, Track track, int tick) {
+    if (attacker.attack().hitSpeedMs() > 0) {
+      return attacker.attack().timerMs();
+    }
+    Row row = manifest.row(attacker.name());
+    int load = row == null ? 0 : row.loadTimeMs();
+    return load + (tick - track.attackingSince + 1) * TICK_MS;
+  }
+
+  /**
+   * The stage an attack timer has reached: the battle's window walk, each stage's
+   * `VariableDamageTime` taken off the timer in turn, the third holding (crforge
+   * AttackSequence.windowAt), as the effects plugin's.
+   */
+  static int stage(int[] times, int timerMs) {
+    if (times[0] <= 0) {
+      return 1;
+    }
+    int left = timerMs - times[0];
+    if (left < 0) {
+      return 1;
+    }
+    return left - times[1] < 0 ? 2 : 3;
   }
 
   /**
@@ -700,9 +748,9 @@ public final class CueRules {
       // no new attack; a derived one starts again.
       track.attackTimerMs = entity.attack().hitSpeedMs() > 0 ? entity.attack().timerMs() : -1;
     }
-    boolean windingUp =
-        entity.state() == EntityState.MOVING
-            && windingUp(track.windUpTick, manifest.dashCooldownMs(entity.name()), tick);
+    // While the battle's dash wind-up timer runs the client shows the run variant or idle, not the
+    // run, so no footsteps sound (docs/findings/dash-leap.md); the timer is told (fork PR #23).
+    boolean windingUp = entity.state() == EntityState.MOVING && entity.dashTimers().windupMs() > 0;
     if (!windingUp && isRunning(entity.state(), manifest.ingamePathfindVisible(entity.name()))) {
       track.runTicks++;
       if (!row.loopMove()) {

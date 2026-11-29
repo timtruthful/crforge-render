@@ -1,5 +1,7 @@
 package crforgerender;
 
+import org.crforge.presentation.DashTimerFrame;
+
 /**
  * A dashing unit's clip, by client 16.402.20's character graphics update (docs/findings/dash-leap.md;
  * approximated: code 16.402.20, art 16.635).
@@ -16,38 +18,17 @@ package crforgerender;
  * {@code jump_end} over {@code DashConstantTime} while the dash flies, then from {@code recover_start} to
  * {@code recover_end} over {@code DashLandingTime} while it holds after landing.
  *
- * <p>The battle tells the wind-up's start, the dash's start and its landing (fork PR #14), not the
- * timers: each is counted from its told tick at an unscaled 50 ms a tick. The wind-up timer is loaded
- * and stepped on its start's tick; the flight's time is whole at the dash's start's tick; the landing
- * hold reads 100 on its landing's tick (the fork seeds it at 50 and its state visit adds 50 the same
- * tick, which the hold's told length bears out).
+ * <p>The battle tells the three timers the rule reads after each tick (fork PR #23, {@link
+ * DashTimerFrame}): the targeting component's wind-up timer ({@code +0x48}), the movement component's
+ * flight time left ({@code +0x218}) and the entity's landing hold ({@code +0x1f0}).
  */
 final class DashClips {
 
-  /** A tick, in the timers' milliseconds. */
-  static final int TICK_MS = ClipClock.TICK_MS;
-
-  /** No tick told. */
-  static final int NONE = -1;
-
   private DashClips() {}
 
-  /**
-   * Whether a told wind-up still runs at a tick: from its start until its timer, loaded with {@code
-   * DashCooldown} and stepped by 50 on its start's tick, reaches 0, where the dash starts.
-   *
-   * @param windUpTick the tick the wind-up was told to start, {@link #NONE} for none since the last
-   *     dash start
-   * @param cooldownMs the row's DashCooldown
-   * @param tick the tick shown
-   */
-  static boolean windingUp(int windUpTick, int cooldownMs, int tick) {
-    return windUpTick != NONE && cooldownMs > 0 && timer(windUpTick, cooldownMs, tick) > 0;
-  }
-
-  /** The wind-up timer at a tick: loaded and stepped once on its start's tick. */
-  static int timer(int windUpTick, int cooldownMs, int tick) {
-    return cooldownMs - TICK_MS * (tick - windUpTick + 1);
+  /** Whether the dash wind-up timer runs: above 0, where the client shows the wind-up. */
+  static boolean windingUp(DashTimerFrame timers) {
+    return timers.windupMs() > 0;
   }
 
   /**
@@ -71,50 +52,46 @@ final class DashClips {
 
   /**
    * The frame of a variant clip by its labels, or -1 where the client's label rule does not time it
-   * (a label pair missing, or no told moment to count from).
+   * (a label pair missing, or no timer running). In DASHING: with the wind-up timer above 0, from
+   * {@code charge_start} to {@code charge_end} by it; else with no landing hold and flight time left,
+   * from {@code jump_start} to {@code jump_end} by the time flown, at most {@code jump_end}; else with a
+   * landing hold, from {@code recover_start} to {@code recover_end} by it, at most {@code recover_end}.
+   * Outside DASHING, the charge's while the wind-up timer runs, for a row with JumpHeight.
    *
    * @param clip the clip shown
    * @param dash the row's dash columns
-   * @param dashing whether the unit is told DASHING; else it is told MOVING in a wind-up
-   * @param windUpTick the told wind-up's start, {@link #NONE} for none
-   * @param startTick the told dash start of this dash, {@link #NONE} for none
-   * @param landTick the told landing of this dash, {@link #NONE} for none
-   * @param tick the tick shown
+   * @param dashing whether the unit is told DASHING; else it is told MOVING
+   * @param timers the unit's dash timers as told this tick
    */
-  static int frame(
-      ScArt.Clip clip, Roster.Dash dash, boolean dashing, int windUpTick, int startTick, int landTick, int tick) {
-    if (!dashing || windingUp(windUpTick, dash.cooldownMs(), tick)) {
-      if (!windingUp(windUpTick, dash.cooldownMs(), tick)) {
-        return -1;
-      }
-      int start = clip.label("charge_start");
-      int end = clip.label("charge_end");
-      if (start < 0 || end < 0) {
-        return -1;
-      }
-      int elapsed = dash.cooldownMs() - timer(windUpTick, dash.cooldownMs(), tick);
-      return clamp(clip, start + (end - start) * elapsed / dash.cooldownMs());
+  static int frame(ScArt.Clip clip, Roster.Dash dash, boolean dashing, DashTimerFrame timers) {
+    if (windingUp(timers) && (dashing || dash.jumpHeight() > 0)) {
+      return labelled(clip, "charge", dash.cooldownMs() - timers.windupMs(), dash.cooldownMs(), false);
     }
-    if (landTick != NONE && dash.landingTimeMs() > 0) {
-      int start = clip.label("recover_start");
-      int end = clip.label("recover_end");
-      if (start < 0 || end < 0) {
-        return -1;
-      }
-      int held = 2 * TICK_MS + TICK_MS * (tick - landTick);
-      return clamp(clip, Math.min(start + (end - start) * held / dash.landingTimeMs(), end));
+    if (!dashing) {
+      return -1;
     }
-    if (startTick != NONE && dash.constantTimeMs() > 0) {
-      int remaining = dash.constantTimeMs() - TICK_MS * (tick - startTick);
-      int start = clip.label("jump_start");
-      int end = clip.label("jump_end");
-      if (remaining <= 0 || start < 0 || end < 0) {
-        return -1;
-      }
-      int flown = dash.constantTimeMs() - remaining;
-      return clamp(clip, Math.min(start + flown * (end - start) / dash.constantTimeMs(), end));
+    if (timers.landingHoldMs() < 1 && timers.flightTimeLeftMs() > 0) {
+      int flown = dash.constantTimeMs() - timers.flightTimeLeftMs();
+      return labelled(clip, "jump", flown, dash.constantTimeMs(), true);
+    }
+    if (timers.landingHoldMs() >= 1) {
+      return labelled(clip, "recover", timers.landingHoldMs(), dash.landingTimeMs(), true);
     }
     return -1;
+  }
+
+  /**
+   * A frame between a label pair's start and end, {@code part / whole} of the way; -1 where a label is
+   * missing or the whole is not above 0.
+   */
+  private static int labelled(ScArt.Clip clip, String pair, int part, int whole, boolean capped) {
+    int start = clip.label(pair + "_start");
+    int end = clip.label(pair + "_end");
+    if (start < 0 || end < 0 || whole <= 0) {
+      return -1;
+    }
+    int frame = start + (end - start) * part / whole;
+    return clamp(clip, capped ? Math.min(frame, end) : frame);
   }
 
   private static int clamp(ScArt.Clip clip, int frame) {

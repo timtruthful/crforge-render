@@ -98,7 +98,7 @@ public final class AudioManifest {
   private final Map<String, int[]> attackTimings = new HashMap<>();
 
   /** Each dashing row's DashCooldown, its wind-up's length, by name. */
-  private final Map<String, Integer> dashCooldowns = new HashMap<>();
+  private final Map<String, int[]> beamTimes = new HashMap<>();
 
   private AudioManifest(
       String version,
@@ -154,7 +154,7 @@ public final class AudioManifest {
     Map<String, String> plays = new HashMap<>();
     Set<String> mirrors = new HashSet<>();
     Map<String, int[]> attackTimings = new HashMap<>();
-    Map<String, Integer> dashCooldowns = new HashMap<>();
+    Map<String, int[]> beamTimes = new HashMap<>();
     try (BufferedReader lines = new BufferedReader(text)) {
       String line;
       while ((line = lines.readLine()) != null) {
@@ -176,7 +176,7 @@ public final class AudioManifest {
           case "pathfindvisible" -> pathfindVisible.add(f[1]);
           case "attacktiming" ->
               attackTimings.put(f[1], new int[] {Integer.parseInt(f[2]), Integer.parseInt(f[3])});
-          case "dash" -> dashCooldowns.put(f[1], Integer.parseInt(f[2]));
+          case "beam" -> beamTimes.put(f[1], new int[] {Integer.parseInt(f[2]), Integer.parseInt(f[3])});
           case "hit" ->
               hits.put(
                   f[1],
@@ -242,7 +242,7 @@ public final class AudioManifest {
             Set.copyOf(pathfindVisible), Map.copyOf(hits), Map.copyOf(plays),
             Set.copyOf(mirrors));
     manifest.attackTimings.putAll(attackTimings);
-    manifest.dashCooldowns.putAll(dashCooldowns);
+    manifest.beamTimes.putAll(beamTimes);
     return manifest;
   }
 
@@ -327,9 +327,13 @@ public final class AudioManifest {
     return timing != null && timing[1] != 0;
   }
 
-  /** A dashing row's DashCooldown, the length of its dash wind-up; 0 for a row that does not dash. */
-  public int dashCooldownMs(String row) {
-    return dashCooldowns.getOrDefault(row, 0);
+  /**
+   * A beam row's stage times, its `VariableDamageTime1` and `VariableDamageTime2`, for a row with a
+   * `TargettedDamageEffect1` (the inferno beams, audio-beams); null for any other row.
+   */
+  public int[] beamTimesMs(String row) {
+    int[] times = beamTimes.get(row);
+    return times == null ? null : times.clone();
   }
 
   /**

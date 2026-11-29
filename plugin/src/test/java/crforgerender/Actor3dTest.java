@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.crforge.presentation.AnimationParameterFrame;
 import org.crforge.presentation.AttackFrame;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
@@ -78,6 +79,16 @@ class Actor3dTest {
     return new EntityFrame(
         id, EntityKind.TROOP, side, "Giantling", 3000, 9000, 750, 50, 100, 0, 0, true, false, state,
         deploying, false, false, 0, 0, hx, hy, 0, 0, 0, List.of(), false, 3);
+  }
+
+  /** The entity as told, with a character height and dash timers (fork PR #23). */
+  private static EntityFrame leap(EntityFrame e, int characterHeight, DashTimerFrame timers) {
+    return new EntityFrame(
+        e.id(), e.kind(), e.side(), e.name(), e.x(), e.y(), e.radius(), e.hitPoints(), e.maxHitPoints(),
+        e.shield(), e.maxShield(), e.air(), e.king(), e.state(), e.deploying(), e.hidden(), e.hasTarget(),
+        e.targetX(), e.targetY(), e.headingX(), e.headingY(), e.aimX(), e.aimY(), e.height(), e.statuses(),
+        e.isClone(), e.level(), e.attack(), e.chargeProgress(), e.charging(), e.forcedAnimation(),
+        e.carrierId(), e.animationParameters(), e.maker(), e.warping(), characterHeight, timers);
   }
 
   private static TickFrame tick(int tick, EntityFrame... entities) {
@@ -428,10 +439,12 @@ class Actor3dTest {
   }
 
   @Test
-  void aSceneDrawsTheActorAtItsFlyingHeightInsteadOfAStandIn() {
+  void aSceneDrawsTheActorAtItsToldHeightInsteadOfAStandIn() {
     Actors3d actors = new Actors3d(Map.of("Giantling", actor()));
     Scene.Units units = new Scene.Units(Roster.parse("{\"rows\":{}}"), null);
-    TickFrame frame = tick(10, giantling(7, 0, EntityState.MOVING, false, 0, 1));
+    // The battle tells a flyer at its row's FlyingHeight.
+    TickFrame frame =
+        tick(10, leap(giantling(7, 0, EntityState.MOVING, false, 0, 1), 3000, DashTimerFrame.NONE));
     actors.tick(frame);
     Scene scene = Scene.of(null, frame, 1f, units, null, actors, 0, null);
     assertThat(scene.items()).noneMatch(item -> item.placeholder() != null);

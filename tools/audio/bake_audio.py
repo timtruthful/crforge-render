@@ -82,9 +82,12 @@ PATHFIND_VISIBLE = "IngamePathfindVisible"
 # step's `VisualHitSpeed` and whether its attack sequence's mode is not `None`, as client 16.402.20's
 # loader builds them. The wind-up sound follows the clip's schedule, which these change.
 ATTACK_SEQUENCE_MODES = {"None": 0, "StaticLoop": 1, "HittimeLoop": 2, "Hittime": 3, "Manual": 4}
-# A dashing row's wind-up length, `DashCooldown`: the client shows no run while the wind-up runs, so
-# no footsteps sound then (docs/findings/dash-leap.md).
-DASH_COOLDOWN = "DashCooldown"
+# A beam row's stage effects (the inferno beams, audio-beams): each held by the attacker from the
+# tick its attack reaches that stage while its beam holds, as the effects plugin plays them
+# (docs/parity/effects.md, beam-stages). A `beam` line gives the stage times, `VariableDamageTime1`
+# and `VariableDamageTime2`, the battle's window walk over its attack timer.
+BEAM = ("TargettedDamageEffect1", "TargettedDamageEffect2", "TargettedDamageEffect3")
+BEAM_TIMES = ("VariableDamageTime1", "VariableDamageTime2")
 # `DestroyAtLimitEffect` fires only on a row with `DestroyAtLimit`, as it leaves at its spawn limit
 # (audio-025); a row without the flag keeps no such moment.
 LIMIT = ("DestroyAtLimitEffect", "DestroyAtLimit")
@@ -1040,7 +1043,7 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
     moment_lines = [
         m
         for m in moments
-        if m.startswith(("override\t", "kamikaze\t", "pathfindvisible\t", "attacktiming\t", "dash\t", "hit\t", "play\t", "mirror\t"))
+        if m.startswith(("override\t", "kamikaze\t", "pathfindvisible\t", "attacktiming\t", "beam\t", "hit\t", "play\t", "mirror\t"))
         or m.split("\t")[5] in plans
     ]
     for m in moments:
@@ -1160,6 +1163,11 @@ def walk_rows(rows, effects, read_asset):
         held = []
         if isinstance(continuous, str) and continuous:
             held = moment_effects(effects, name, CONTINUOUS, continuous, gaps)
+        beam = row_value(rows, kind, name, BEAM[0])
+        for column in BEAM:
+            effect = row_value(rows, kind, name, column)
+            if isinstance(effect, str) and effect:
+                held.extend(moment_effects(effects, name, column, effect, gaps))
         if row_value(rows, kind, name, KAMIKAZE):
             # Listed even when silent: a kamikaze's end sounds no death effect.
             moments.append("kamikaze\t%s" % name)
@@ -1190,9 +1198,9 @@ def walk_rows(rows, effects, read_asset):
         visual, moded = attack_timing(rows, kind, name)
         if visual > 0:
             moments.append("attacktiming\t%s\t%d\t%d" % (name, visual, moded))
-        cooldown = row_value(rows, kind, name, DASH_COOLDOWN)
-        if isinstance(cooldown, int) and cooldown > 0:
-            moments.append("dash\t%s\t%d" % (name, cooldown))
+        if isinstance(beam, str) and beam:
+            times = [row_value(rows, kind, name, c) for c in BEAM_TIMES]
+            moments.append("beam\t%s\t%d\t%d" % ((name,) + tuple(t if isinstance(t, int) else 0 for t in times)))
         add_moments(effects, name, found, keys, moments, gaps)
         add_moments(effects, name, held, keys, moments, gaps, lasting=True)
     return keys, moments, row_lines, gaps

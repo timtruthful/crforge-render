@@ -96,20 +96,11 @@ public final class Effects {
   /** Each dashing unit's held DashEffect, by unit id, while it is told DASHING (dashing). */
   private final Map<Integer, EffectRun> dashing = new HashMap<>();
 
-  /** Each unit's DashFilter while its told wind-up runs, by unit id (windUpLook). */
-  private final Map<Integer, WindUp> windUps = new HashMap<>();
-
-  /** A dash wind-up's filter on a unit, and the last tick its wind-up can run to. */
-  private static final class WindUp {
-    final Looks.Running filter;
-
-    final int lastTick;
-
-    WindUp(Looks.Running filter, int lastTick) {
-      this.filter = filter;
-      this.lastTick = lastTick;
-    }
-  }
+  /**
+   * Each unit's DashFilter while its told wind-up timer runs, by unit id (windUpLook); null for a
+   * unit whose timer runs and whose row has no filter to show.
+   */
+  private final Map<Integer, Looks.Running> windUps = new HashMap<>();
 
   /** A lasting beam: whom it reaches, at which stage, and what plays it. */
   private static final class Beam {
@@ -229,8 +220,8 @@ public final class Effects {
       charged(entity);
       lastingStart(entity);
       dashing(entity);
+      windUpLook(entity);
     }
-    windUpsEnd();
     if (!first) {
       dashes(frame, now);
     }
@@ -434,60 +425,35 @@ public final class Effects {
       if (column != null && entity != null) {
         fire(column, entity);
       }
-      if (entity != null) {
-        windUpLook(dash, entity);
-      }
     }
   }
 
   /**
    * A dash wind-up's look: 16.402.20's character graphics update makes the row's DashFilter, looping
    * and with its transform flag, while the targeting component's dash wind-up timer ({@code +0x48})
-   * is above 0, and drops it as the timer is not (docs/findings/dash-leap.md). The timer is loaded
-   * with DashCooldown as the wind-up starts, and stepped by 50 the same visit, so it runs out
-   * DashCooldown / 50 ticks on, where the dash starts. The API tells the start and the dash's start
-   * (fork PR #14), not the timer: the filter plays from the told start to the told dash start, or to
-   * where the timer would run out at an unscaled step, or to the unit's leaving. A wind-up cut short
-   * and a timer reloaded by the dash's start (a row with no DashLandingTime) are not told, nor a step
-   * a buff scales (docs/parity/effects.md, dash-filter).
+   * is above 0 and it holds none, and deletes it as the timer is not (docs/findings/dash-leap.md).
+   * The battle tells the timer after each tick (fork PR #23, {@code DashTimerFrame.windupMs}), so the
+   * filter shows on each tick told with it above 0: a wind-up the battle clears early, a step a buff
+   * scales and a timer the dash's start reloads are as the battle holds them.
    */
-  private void windUpLook(DashFrame dash, EntityFrame entity) {
-    switch (dash.moment()) {
-      case WINDUP_STARTED -> {
-        Row row = entityRow(entity);
-        if (row == null || row.dashFilter() == null || row.dashCooldownMs() <= 0) {
-          return;
-        }
-        stopWindUp(entity.id());
-        Looks.Running filter = looks.start(entity.id(), table.ownFilter(row.dashFilter()), true, true);
-        if (filter != null) {
-          int ticks = (row.dashCooldownMs() + TICK_MS - 1) / TICK_MS;
-          windUps.put(entity.id(), new WindUp(filter, tick + ticks - 2));
-        }
-      }
-      case STARTED -> stopWindUp(entity.id());
-      case LANDED -> {
-        // Nothing of the wind-up's.
-      }
+  private void windUpLook(EntityFrame entity) {
+    boolean running = entity.dashTimers().windupMs() > 0;
+    if (running && !windUps.containsKey(entity.id())) {
+      Row row = entityRow(entity);
+      Looks.Running filter =
+          row == null || row.dashFilter() == null
+              ? null
+              : looks.start(entity.id(), table.ownFilter(row.dashFilter()), true, true);
+      windUps.put(entity.id(), filter);
+    } else if (!running && windUps.containsKey(entity.id())) {
+      stopWindUp(entity.id());
     }
   }
 
-  /** Drops the wind-up looks whose timer has run out by now. */
-  private void windUpsEnd() {
-    windUps.entrySet().removeIf(
-        held -> {
-          if (tick > held.getValue().lastTick) {
-            held.getValue().filter.stop();
-            return true;
-          }
-          return false;
-        });
-  }
-
   private void stopWindUp(int id) {
-    WindUp held = windUps.remove(id);
+    Looks.Running held = windUps.remove(id);
     if (held != null) {
-      held.filter.stop();
+      held.stop();
     }
   }
 

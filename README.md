@@ -108,7 +108,7 @@ It opens crforge's replay viewer (`:harness:runWindow`), drawn by the plugin, on
 
 The rest of this section is the individual steps.
 
-Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `9494faa0` (presentation API 1.8, which tells each area effect's hit passes, each made unit's maker and the action or buff row its making ran, and whether a character is warping) or later, at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
+Needs JDK 21 (`JAVA_HOME`), and a checkout of the crforge fork, `7230f365` (presentation API 1.9, which tells each area effect's hit passes, each made unit's maker and the action or buff row its making ran, whether a character is warping, and a character's height and its dash timers) or later, at `../crforge-fork`, or named with `-Pcrforge.fork=<dir>` or `CRFORGE_FORK`. It is an included build, so Gradle writes its build output into that checkout.
 
 crforge is a separate checkout by design (bring your own crforge, bring your own plugin). Clone both side by side, with git-lfs installed, so the fork is at `../crforge-fork`:
 

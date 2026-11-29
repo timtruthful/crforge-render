@@ -414,10 +414,32 @@ class Tables(unittest.TestCase):
         }
         with mock.patch.object(bake, "clips_of", return_value=("-", "-")):
             keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
-        self.assertIn("dash\tLeaper\t900", moments)
+        # The wind-up's length is not listed: the battle tells the wind-up timer (fork PR #23).
+        self.assertFalse(any(m.startswith("dash\t") for m in moments))
         self.assertTrue(any(m.startswith("moment\tLeaper\tDashEffect\t") for m in moments))
         # A one-step row is not timed by its VisualHitSpeed; the variable damage makes two steps, Hittime.
         self.assertEqual([m for m in moments if m.startswith("attacktiming")], ["attacktiming\tInferno\t1200\t1"])
+
+    def test_a_beam_rows_stage_effects_are_held_moments_with_its_stage_times(self):
+        rows = {}
+        bake.read_rows(
+            '[CHARACTER.Inferno]\nVariableDamageTime1 = 2000\nVariableDamageTime2 = 2000\n'
+            'TargettedDamageEffect1 = "beam1"\nTargettedDamageEffect2 = "beam2"\nTargettedDamageEffect3 = "silent"\n',
+            rows,
+        )
+        effects = {
+            "beam1": {"Loop": True, "RenderableComponents": [{"Sound": "soundbanks/b/beam1"}]},
+            "beam2": {"Loop": True, "RenderableComponents": [{"Sound": "soundbanks/b/beam2"}]},
+            "silent": {"Loop": True, "RenderableComponents": []},
+        }
+        with mock.patch.object(bake, "clips_of", return_value=("-", "-")):
+            keys, moments, row_lines, gaps = bake.walk_rows(rows, effects, None)
+        self.assertIn("beam\tInferno\t2000\t2000", moments)
+        # A Loop effect without ForcedLength starts its sound once: no repeat.
+        self.assertIn("moment\tInferno\tTargettedDamageEffect1\t0\t0\tb/beam1\t0", moments)
+        self.assertIn("moment\tInferno\tTargettedDamageEffect2\t1\t0\tb/beam2\t0", moments)
+        self.assertFalse(any("TargettedDamageEffect3" in m for m in moments))
+        self.assertEqual(len([r for r in row_lines if r.startswith("row\tInferno\t")]), 1)
 
     def test_a_step_that_disables_frame_matching_leaves_the_row_untimed(self):
         rows = {

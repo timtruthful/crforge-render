@@ -13,6 +13,7 @@ import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.CardPlayFrame;
 import org.crforge.presentation.DashFrame;
 import org.crforge.presentation.DashMoment;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
@@ -851,20 +852,75 @@ class CueRulesTest {
 
   @Test
   void noFootstepsSoundWhileAToldDashWindUpRuns() throws IOException {
-    AudioManifest manifest = AudioManifest.read(new StringReader(MANIFEST + "\ndash\tArcher\t900"));
-    CueRules rules = new CueRules(manifest);
+    CueRules rules = new CueRules(manifest());
     EntityFrame archer = unit(1, 0, "Archer", EntityState.MOVING);
     List<Integer> steps = new ArrayList<>();
     for (int t = 0; t < 40; t++) {
-      List<DashFrame> dashes = t == 2 ? List.of(new DashFrame(1, DashMoment.WINDUP_STARTED)) : List.of();
-      for (Cue cue : rules.tick(dashed(t, dashes, archer))) {
+      // The battle's wind-up timer runs from 2 to 18: 850 down to 50.
+      int windupMs = t >= 2 && t <= 18 ? 850 - 50 * (t - 2) : 0;
+      for (Cue cue : rules.tick(dashed(t, List.of(), leap(archer, 0, new DashTimerFrame(windupMs, 0, 0))))) {
         if (cue.event().equals("b/step")) {
           steps.add(cue.tick());
         }
       }
     }
-    // The wind-up runs from 2 to 18, its timer out on 19.
     assertThat(steps).isNotEmpty().noneMatch(t -> t >= 2 && t <= 18);
     assertThat(steps).anyMatch(t -> t > 18);
+  }
+
+  private static final String BEAMS =
+      String.join(
+          "\n",
+          "row\tInferno\tCHARACTER\t400\t1200\t1000\t-\t-\t0\t-",
+          "beam\tInferno\t2000\t2000",
+          "moment\tInferno\tTargettedDamageEffect1\t0\t0\tb/beam1\t0",
+          "moment\tInferno\tTargettedDamageEffect2\t0\t0\tb/beam2\t0",
+          "moment\tInferno\tTargettedDamageEffect3\t0\t0\tb/beam3\t0",
+          event("b/beam1"),
+          event("b/beam2"),
+          event("b/beam3"));
+
+  @Test
+  void aBeamSoundsEachStageAsItsAttackTimerReachesIt() throws IOException {
+    CueRules rules = new CueRules(AudioManifest.read(new StringReader(MANIFEST + "\n" + BEAMS)));
+    EntityFrame pekka = unit(5, 1, "Pekka", EntityState.STANDING);
+    EntityFrame knight = unit(6, 1, "Pekka", EntityState.STANDING);
+    rules.tick(told(0, List.of(), List.of(), told(4, "Inferno", EntityState.MOVING, 0, 400), pekka, knight));
+    // The first strike starts the beam at stage 1; each stage sounds once as the timer reaches it.
+    assertThat(beamEvents(rules.tick(told(1, List.of(), List.of(new StrikeFrame(4, 5, false)),
+        told(4, "Inferno", EntityState.ATTACKING, 400, 400), pekka, knight)))).containsExactly("b/beam1");
+    assertThat(beamEvents(rules.tick(told(2, List.of(), List.of(new StrikeFrame(4, 5, false)),
+        told(4, "Inferno", EntityState.ATTACKING, 1950, 400), pekka, knight)))).isEmpty();
+    assertThat(beamEvents(rules.tick(told(3, List.of(), List.of(),
+        told(4, "Inferno", EntityState.ATTACKING, 2000, 400), pekka, knight)))).containsExactly("b/beam2");
+    assertThat(beamEvents(rules.tick(told(4, List.of(), List.of(),
+        told(4, "Inferno", EntityState.ATTACKING, 4000, 400), pekka, knight)))).containsExactly("b/beam3");
+    // A strike on another restarts it at stage 1, by the battle's timer.
+    assertThat(beamEvents(rules.tick(told(5, List.of(), List.of(new StrikeFrame(4, 6, false)),
+        told(4, "Inferno", EntityState.ATTACKING, 400, 400), pekka, knight)))).containsExactly("b/beam1");
+    // It ends as the attacker stops attacking; a later attack's first strike starts it again.
+    assertThat(beamEvents(rules.tick(told(6, List.of(), List.of(),
+        told(4, "Inferno", EntityState.MOVING, 0, 400), pekka, knight)))).isEmpty();
+    assertThat(beamEvents(rules.tick(told(7, List.of(), List.of(),
+        told(4, "Inferno", EntityState.ATTACKING, 2400, 400), pekka, knight)))).isEmpty();
+    List<Cue> cues = rules.tick(told(8, List.of(), List.of(new StrikeFrame(4, 6, false)),
+        told(4, "Inferno", EntityState.ATTACKING, 2450, 400), pekka, knight));
+    assertThat(beamEvents(cues)).containsExactly("b/beam2");
+    assertThat(cues.stream().filter(cue -> cue.event().startsWith("b/beam")).findFirst().orElseThrow().entity())
+        .isEqualTo(4);
+  }
+
+  private static List<String> beamEvents(List<Cue> cues) {
+    return events(cues).stream().filter(event -> event.startsWith("b/beam")).toList();
+  }
+
+  /** The entity as told, with a character height and dash timers (fork PR #23). */
+  private static EntityFrame leap(EntityFrame e, int characterHeight, DashTimerFrame timers) {
+    return new EntityFrame(
+        e.id(), e.kind(), e.side(), e.name(), e.x(), e.y(), e.radius(), e.hitPoints(), e.maxHitPoints(),
+        e.shield(), e.maxShield(), e.air(), e.king(), e.state(), e.deploying(), e.hidden(), e.hasTarget(),
+        e.targetX(), e.targetY(), e.headingX(), e.headingY(), e.aimX(), e.aimY(), e.height(), e.statuses(),
+        e.isClone(), e.level(), e.attack(), e.chargeProgress(), e.charging(), e.forcedAnimation(),
+        e.carrierId(), e.animationParameters(), e.maker(), e.warping(), characterHeight, timers);
   }
 }
