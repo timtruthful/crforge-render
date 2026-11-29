@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The HUD bake's font rule, its masks, its bar offsets, its replay framing, its cards' deploy columns and frames. Usage: python -I tools/bake/test_bake_hud.py (with requirements.txt installed)."""
+"""The HUD bake's font rule, its masks, its bar rows and offsets, its replay framing, its cards' deploy columns, frames and top diamonds. Usage: python -I tools/bake/test_bake_hud.py (with requirements.txt installed)."""
 import os
 import sys
 import unittest
@@ -7,6 +7,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from bake_hud import (  # noqa: E402
+    BAR_ROWS,
     BASE_FORM,
     CARD_FORMS,
     FRAME_FILES,
@@ -21,6 +22,7 @@ from bake_hud import (  # noqa: E402
     holds_overlay,
     replay_framing,
     summon_delay,
+    top_diamond,
     unit_bar,
 )
 
@@ -402,6 +404,30 @@ class CardFrameTest(unittest.TestCase):
 
     def test_a_frame_is_taken_from_the_hud_file_first(self):
         self.assertEqual(FRAME_FILES, ("sc/ui.sc", "sc/ui_card_items.sc"))
+
+
+class TopDiamondTest(unittest.TestCase):
+    EVO = {
+        "BattleTopDiamondExportName": "card_item_evolution_cycle",
+        "BattleLegendaryTopDiamondExportName": "card_item_evolution_cycle_legendary",
+    }
+
+    def test_a_legendary_card_takes_the_legendary_diamond(self):
+        self.assertEqual(top_diamond(self.EVO, "Legendary"), "card_item_evolution_cycle_legendary")
+
+    def test_any_other_rarity_takes_the_default_champion_too(self):
+        # FUN_00ed50c0 asks only the rarity row's Legendary test.
+        for rarity in ("Common", "Rare", "Epic", "Champion", ""):
+            self.assertEqual(top_diamond(self.EVO, rarity), "card_item_evolution_cycle")
+
+    def test_a_form_naming_none_has_none(self):
+        self.assertEqual(top_diamond({}, "Common"), "")
+
+
+class BarRowsTest(unittest.TestCase):
+    def test_the_king_towers_summoner_row_is_baked(self):
+        self.assertIn("Summoner", BAR_ROWS)
+        self.assertIn("Tower", BAR_ROWS)
 
 
 if __name__ == "__main__":

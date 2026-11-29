@@ -575,13 +575,88 @@ class HudTest {
 
   @Test
   void barRowsLeftOutFallBackToTheirOwnSize() {
-    assertThat(HudData.barRow("Summoner", EntityKind.TOWER)).isEqualTo("Tower");
+    // A king tower takes its own Summoner row, which the bake keeps with its mask; a tower naming
+    // neither Summoner nor Tower takes Tower.
+    assertThat(HudData.barRow("Summoner", EntityKind.TOWER)).isEqualTo("Summoner");
+    assertThat(HudData.barRow("Tower", EntityKind.TOWER)).isEqualTo("Tower");
+    assertThat(HudData.barRow(null, EntityKind.TOWER)).isEqualTo("Tower");
     assertThat(HudData.barRow("Small_EV1", EntityKind.TROOP)).isEqualTo("Small");
     assertThat(HudData.barRow("Shield_small", EntityKind.TROOP)).isEqualTo("Small");
     assertThat(HudData.barRow("High_2_Segments", EntityKind.TROOP)).isEqualTo("High");
     // A row the bake keeps only for its offset names no bar.
     assertThat(HudData.barRow("", EntityKind.BUILDING)).isEqualTo("Medium");
     assertThat(HudData.barRow(null, EntityKind.BUILDING)).isEqualTo("Medium");
+  }
+
+  @Test
+  void aBarClipIsDrawnOnItsStopFrameWhereItHasOne() {
+    // The Summoner clips' intro ends on `stop`, frame 61 of 62; the other bars have one frame.
+    ScArt.Clip summoner = new ScArt.Clip(60, java.util.Map.of("stop", 61), new int[0], new int[0], new int[62][0]);
+    assertThat(HudPainter.barClipFrame(summoner)).isEqualTo(61);
+    ScArt.Clip tower = new ScArt.Clip(60, java.util.Map.of(), new int[0], new int[0], new int[1][0]);
+    assertThat(HudPainter.barClipFrame(tower)).isZero();
+    ScArt.Clip pastEnd = new ScArt.Clip(60, java.util.Map.of("stop", 9), new int[0], new int[0], new int[2][0]);
+    assertThat(HudPainter.barClipFrame(pastEnd)).isZero();
+    assertThat(HudPainter.barClipFrame(null)).isZero();
+  }
+
+  @Test
+  void aCardsTopDiamondIsItsSlotsForm() {
+    HudData.Icon icon =
+        new HudData.Icon(
+            "hud_ui_spells", "knight", "card_item_frame", "card_item_frame_evolution", "card_item_frame_hero",
+            "card_item_evolution_cycle", "card_item_hero_top_in_game");
+    // An evolution slot's card, whatever its next play: the evolution diamond.
+    assertThat(icon.top(new CardFrame("Knight", 3, 11, false, true, 0, 2, false, false)))
+        .isEqualTo("card_item_evolution_cycle");
+    assertThat(icon.top(new CardFrame("Knight", 3, 11, false, true, 2, 2, true, false)))
+        .isEqualTo("card_item_evolution_cycle");
+    // A hero slot's card, told by its hero play.
+    assertThat(icon.top(new CardFrame("Knight", 3, 11, false, true, 0, 0, false, true)))
+        .isEqualTo("card_item_hero_top_in_game");
+    // Neither slot.
+    assertThat(icon.top(new CardFrame("Knight", 3, 11, false, true, 0, 0, false, false))).isEmpty();
+    assertThat(new HudData.Icon("hud_ui_spells", "knight", "card_item_frame").top(
+            new CardFrame("Knight", 3, 11, false, true, 0, 2, false, false)))
+        .isEmpty();
+  }
+
+  @Test
+  void anEvolutionDiamondShowsItsNeedsSetOnTheCountsFrame() {
+    ScArt.Clip set = new ScArt.Clip(60, java.util.Map.of(), new int[0], new int[0], new int[3][0]);
+    ScArt.Clip cycle = new ScArt.Clip(60, java.util.Map.of(), new int[0], new int[0], new int[100][0]);
+    // Need 2, count 1, settled: only dark_elixir_cycle2, on frame 1, its cycle1 filled.
+    HudPainter.CycleValues settled = new HudPainter.CycleValues(2, 1, -1);
+    assertThat(settled.hidden("dark_elixir_cycle2")).isFalse();
+    assertThat(settled.hidden("dark_elixir_cycle1")).isTrue();
+    assertThat(settled.hidden("dark_elixir_cycle5")).isTrue();
+    assertThat(settled.hidden("evo_glow")).isFalse();
+    assertThat(settled.frame("dark_elixir_cycle2", set)).isEqualTo(1);
+    assertThat(settled.frame("cycle1", cycle)).isEqualTo(99);
+    assertThat(settled.frame("cycle2", cycle)).isEqualTo(-1);
+    assertThat(settled.frame("evo_glow", cycle)).isEqualTo(-1);
+    // The count is held on the set's last frame.
+    assertThat(new HudPainter.CycleValues(2, 7, -1).frame("dark_elixir_cycle2", set)).isEqualTo(2);
+    // A hand card that arrived half a second ago plays its newest cycle from its first frame, at 60 a
+    // second; those before it stand filled.
+    HudPainter.CycleValues arriving = new HudPainter.CycleValues(2, 2, 0.5f);
+    assertThat(arriving.frame("cycle2", cycle)).isEqualTo(30);
+    assertThat(arriving.frame("cycle1", cycle)).isEqualTo(99);
+    assertThat(new HudPainter.CycleValues(2, 2, 5f).frame("cycle2", cycle)).isEqualTo(99);
+    // Count 0: the set's first frame, no cycle.
+    assertThat(new HudPainter.CycleValues(2, 0, 0.1f).frame("dark_elixir_cycle2", set)).isZero();
+    assertThat(new HudPainter.CycleValues(2, 0, 0.1f).frame("cycle1", cycle)).isEqualTo(-1);
+  }
+
+  @Test
+  void aSlotsCardHasBeenThereSinceItArrived() {
+    Hud.Panel panel =
+        new Hud.Panel(
+            0, 0, 0, 0, List.of(CardFrame.NONE, CardFrame.NONE), CardFrame.NONE, Hud.LONG_AGO, Hud.NOT_FULL,
+            List.of(20, Hud.LONG_AGO));
+    assertThat(panel.sinceArrival(0, 0.5f)).isCloseTo(20.5f * Hud.TICK_SECONDS, within(1e-5f));
+    assertThat(panel.sinceArrival(1, 0)).isEqualTo(-1);
+    assertThat(panel.sinceArrival(2, 0)).isEqualTo(-1);
   }
 
   /** The camera's art units a game unit along the arena (docs/parity/README.md, camera). */

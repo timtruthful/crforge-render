@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import org.crforge.presentation.CardForm;
+import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.EntityKind;
 
 /** The HUD bake's tables (tools/bake/bake_hud.py): bars, card icons, labels and fonts. */
@@ -42,11 +43,36 @@ final class HudData {
    *     one), for a card with an evolved row; empty for none
    * @param heroFrame the same of its hero form ({@code card_item_frame_hero} and its legendary one), for
    *     a card with a hero row; empty for none
+   * @param evolvedTop the battle top diamond its display adds in an evolution slot ({@code
+   *     card_item_evolution_cycle} or its legendary one, 16.402.20 {@code FUN_00a0b0a8}), for a card with
+   *     an evolved row; empty for none
+   * @param heroTop the same in a hero slot ({@code card_item_hero_top_in_game} or its legendary one), for
+   *     a card with a hero row; empty for none
    */
-  record Icon(String sc, String export, String frame, String evolvedFrame, String heroFrame) {
+  record Icon(
+      String sc, String export, String frame, String evolvedFrame, String heroFrame, String evolvedTop, String heroTop) {
 
     Icon(String sc, String export, String frame) {
       this(sc, export, frame, "", "");
+    }
+
+    Icon(String sc, String export, String frame, String evolvedFrame, String heroFrame) {
+      this(sc, export, frame, evolvedFrame, heroFrame, "", "");
+    }
+
+    /**
+     * The battle top diamond a card's display adds, empty for none: its slot's form's (16.402.20, {@code
+     * FUN_00a0b0a8} with the display's flag bit 9, which both the hand's and the next card's displays set,
+     * takes the form {@code FUN_00ed4c2c} gives of the card's form flags, the evolution form before the
+     * hero). The fork tells an evolution slot's card by its {@link CardFrame#evolutionNeed} and a hero
+     * slot's by {@link CardFrame#hero}, which it sets whenever that card's next play is not evolved; a card
+     * in both slots has no need told, so takes none here (docs/parity/README.md, hand-input).
+     */
+    String top(CardFrame card) {
+      if (card.evolutionNeed() > 0) {
+        return evolvedTop;
+      }
+      return card.hero() ? heroTop : "";
     }
 
     /** The frame clip of a form, empty for none. */
@@ -207,7 +233,9 @@ final class HudData {
               card.getString("export"),
               card.getString("frame", ""),
               card.getString("evolvedFrame", ""),
-              card.getString("heroFrame", "")));
+              card.getString("heroFrame", ""),
+              card.getString("evolvedTop", ""),
+              card.getString("heroTop", "")));
       if (card.getBoolean("manaUnknown", false)) {
         manaUnknown.add(card.name());
       }
@@ -448,17 +476,23 @@ final class HudData {
 
   /**
    * The clips of an entity's bar. A row the bake leaves out falls back to the row of its own size:
-   * a king tower's `Summoner` clip holds a mask, and evolved, shield and segmented rows are not baked
-   * (docs/parity/README.md, hud-gaps).
+   * evolved, shield and segmented rows are not baked (docs/parity/README.md, hud-gaps).
    */
+  /** A king tower's bar row (csv_client/health_bars.csv, the KingTower rows' HealthBar). */
+  static final String SUMMONER = "Summoner";
+
   BarRow bar(String name, EntityKind kind) {
     return bars.get(barRow(units.containsKey(name) ? units.get(name).row() : null, kind));
   }
 
-  /** The baked row standing for a table's row. */
+  /**
+   * The baked row standing for a table's row. A tower takes its row's own `Tower` or `Summoner`, a king
+   * tower's (16.402.20 resolves a row's HealthBar by name, {@code FUN_00edff7c} through {@code
+   * FUN_00f1a674}); a tower naming neither takes `Tower`.
+   */
   static String barRow(String row, EntityKind kind) {
     if (kind == EntityKind.TOWER) {
-      return "Tower";
+      return SUMMONER.equals(row) ? SUMMONER : "Tower";
     }
     if (row == null) {
       return "Medium";

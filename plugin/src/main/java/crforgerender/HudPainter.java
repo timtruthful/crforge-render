@@ -142,6 +142,9 @@ final class HudPainter {
 
   private int viewHeight;
 
+  /** The battle's time in milliseconds while a paint runs, the clock of a top diamond's own timelines. */
+  private int hudTime;
+
   /** While a clip is measured rather than drawn: the least and most x its vertices reach. */
   private float[] measure;
 
@@ -267,6 +270,7 @@ final class HudPainter {
     batch.begin(projection);
     ScArt art = library.art(UI);
     int time = hud.tick() * ClipClock.TICK_MS;
+    hudTime = time;
     float centre = stageWidth / 2;
     // In a replay the client takes these two layouts, side 0's view at the bottom.
     Hud.Panel bottom = hud.panels().get(0);
@@ -480,9 +484,26 @@ final class HudPainter {
     ScArt art = library.art(UI);
     Integer id = art.exports.get(export);
     if (id != null) {
-      clip(art, id, 0, matrix, NO_TINT, 0, time, "", new BarValues(bar), 0);
+      clip(art, id, barClipFrame(art.clips.get(id)), matrix, NO_TINT, 0, time, "", new BarValues(bar), 0);
     }
   }
+
+  /**
+   * The frame a bar's clip is drawn on: its {@code stop} label's, where it has one, else its first. Only a
+   * king tower's {@code Summoner} clips ({@code hp_player_wizard}, {@code hp_enemy_wizard}) have more than
+   * one frame: 62, an intro that slides the bar in under its mask and ends on {@code stop}. What plays that
+   * intro on the client was not read, so the bar is drawn settled (docs/parity/README.md, hud-gaps).
+   */
+  static int barClipFrame(ScArt.Clip clip) {
+    if (clip == null) {
+      return 0;
+    }
+    int stop = clip.label(BAR_STOP);
+    return stop >= 0 && stop < clip.frameCount() ? stop : 0;
+  }
+
+  /** The label a bar's clip ends its intro on. */
+  static final String BAR_STOP = "stop";
 
   private void export(ScArt art, String name, int frame, float x, float y, int time, Values values) {
     Integer id = art.exports.get(name);
@@ -853,6 +874,25 @@ final class HudPainter {
       boolean inHand,
       boolean selected,
       float alpha) {
+    card(card, m, left, top, right, bottom, inHand, selected, alpha, -1);
+  }
+
+  /**
+   * @param arrived for a hand card, how long ago in seconds its card came into its slot, whose top
+   *     diamond plays its newest cycle from then; -1 for the next card, or a card there since before
+   *     this run's first frame, whose cycles stand filled
+   */
+  private void card(
+      CardFrame card,
+      float[] m,
+      float left,
+      float top,
+      float right,
+      float bottom,
+      boolean inHand,
+      boolean selected,
+      float alpha,
+      float arrived) {
     HudData.Icon icon = card.name().isEmpty() ? null : data.icon(card.name());
     if (icon == null) {
       return;
@@ -891,6 +931,9 @@ final class HudPainter {
               0, 0, "", new Values() {}, 0);
         }
       }
+    }
+    if (display != null) {
+      topDiamond(card, icon, SceneRenderer.compose(m, display, 0), alpha, arrived);
     }
     if (display != null) {
       // The cost badge, the hand item's +0x1d8 piece and the next card display's +0xb0 piece:
@@ -953,6 +996,89 @@ final class HudPainter {
         },
         0);
   }
+
+  /**
+   * A card display's battle top diamond, added over its frame and icon and under its cost badge at the
+   * display's origin (16.402.20, {@code FUN_00a0b0a8}, the last piece the display's set-up {@code
+   * FUN_00a0ab14} adds, before the hand item's badge; docs/findings/hud.md, "A battle top diamond"). An
+   * evolution slot's diamond, {@code card_item_evolution_cycle}, shows the cycles of the card's evolved
+   * play by the client's {@code FUN_00e08e40}: of its children {@code dark_elixir_cycle1} to {@code 5}
+   * only the one for the evolved row's DarkElixirCost, on the frame of the count; its {@code cycle}
+   * children up to the count stand on their last frame, filled, but the hand item plays the newest from
+   * its first as its card arrives, where the next card's display stands it filled too. A hero slot's
+   * diamond, {@code card_item_hero_top_in_game}, is an empty clip in 16.635.3.
+   */
+  private void topDiamond(CardFrame card, HudData.Icon icon, float[] at, float alpha, float arrived) {
+    String top = icon.top(card);
+    if (top.isEmpty()) {
+      return;
+    }
+    ScArt art = library.art(data.frameFile(top));
+    Integer id = art.exports.get(top);
+    if (id == null) {
+      return;
+    }
+    Values cycles = new CycleValues(card.evolutionNeed(), card.evolutionCount(), arrived);
+    clip(art, id, 0, at, faded(NO_TINT, alpha), 0, hudTime, "", cycles, 0);
+  }
+
+  /**
+   * What an evolution cycle diamond's children show (16.402.20, {@code FUN_00e08e40} and {@code
+   * FUN_00e08fa4}): {@code dark_elixir_cycle<need>} alone, on the count's frame (held on its last), its
+   * {@code cycle<k>} for {@code k} below the count on their last frame, and {@code cycle<count>} on its
+   * last too, or played once from its first since {@code arrived} seconds ago when that is not -1. The
+   * {@code evo_glow} under it plays its own timeline (Believed: the hand item restarts it only when it is
+   * stopped, and the clip it is made in plays).
+   */
+  static final class CycleValues implements Values {
+    private final int need;
+
+    private final int count;
+
+    private final float arrived;
+
+    CycleValues(int need, int count, float arrived) {
+      this.need = need;
+      this.count = count;
+      this.arrived = arrived;
+    }
+
+    @Override
+    public boolean hidden(String name) {
+      return name.startsWith(CYCLE_SET) && !name.equals(CYCLE_SET + need);
+    }
+
+    @Override
+    public int frame(String name, ScArt.Clip child) {
+      int last = child.frameCount() - 1;
+      if (name.equals(CYCLE_SET + need)) {
+        return Math.clamp(count, 0, last);
+      }
+      if (name.startsWith(CYCLE) && !name.startsWith(CYCLE_SET)) {
+        int k = parse(name.substring(CYCLE.length()));
+        if (k >= 1 && k < count) {
+          return last;
+        }
+        if (k == count) {
+          return arrived < 0 ? last : (int) Math.clamp((long) (arrived * child.fps()), 0, last);
+        }
+      }
+      return -1;
+    }
+
+    private static int parse(String digits) {
+      try {
+        return Integer.parseInt(digits);
+      } catch (NumberFormatException e) {
+        return -1;
+      }
+    }
+  }
+
+  /** The evolution cycle diamond's children: one set for each need, and each set's cycles. */
+  static final String CYCLE_SET = "dark_elixir_cycle";
+
+  static final String CYCLE = "cycle";
 
   /** The child of an evolved or hero frame the client puts the form's icon in (16.402.20, {@code FUN_00a0bb28}). */
   static final String FORM_ICON_CHILD = "card_image_evo";
@@ -1266,7 +1392,7 @@ final class HudPainter {
           } else if (i != dragged) {
             card(
                 hand.get(i), matrix, left, field.top() + raise, left + cell, field.bottom() + raise, true,
-                i == selectedSlot, 1);
+                i == selectedSlot, 1, panel.sinceArrival(i, subTick));
           }
         }
         if (nextReached) {
@@ -1278,7 +1404,9 @@ final class HudPainter {
           float left = field.left() + dragged * cell;
           float[] placed =
               dragMatrix(matrix, left + cell / 2, (field.top() + field.bottom()) / 2, drag, dragFade, viewWidth, viewHeight);
-          card(hand.get(dragged), placed, left, field.top(), left + cell, field.bottom(), true, true, dragFade);
+          card(
+              hand.get(dragged), placed, left, field.top(), left + cell, field.bottom(), true, true, dragFade,
+              panel.sinceArrival(dragged, subTick));
         }
         return true;
       }
@@ -1316,7 +1444,7 @@ final class HudPainter {
               ? null
               : iconOnStage(card, nextMatrix, nextBox[0], nextBox[1], nextBox[2], nextBox[3], false);
       float[] placed = to == null || from == null ? m : SceneRenderer.compose(arrivalMatrix(from, to, seconds), m, 0);
-      card(card, placed, left, top, right, bottom, true, false, 1);
+      card(card, placed, left, top, right, bottom, true, false, 1, seconds);
     }
 
     /**

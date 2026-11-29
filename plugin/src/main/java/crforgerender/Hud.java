@@ -166,6 +166,20 @@ record Hud(
     }
 
     /**
+     * How long ago a slot's card came into it, in seconds, or -1 when the card has been there since before
+     * this run's first frame.
+     *
+     * @param slot the hand slot
+     * @param subTick how far the refresh is towards the next tick, 0 to 1
+     */
+    float sinceArrival(int slot, float subTick) {
+      if (slot < 0 || slot >= arrivalAgeTicks.size() || arrivalAgeTicks.get(slot) >= LONG_AGO) {
+        return -1;
+      }
+      return (arrivalAgeTicks.get(slot) + subTick) * TICK_SECONDS;
+    }
+
+    /**
      * The share of the bar the `ghost` covers: the elixir in whole hundredths over the bar's (a code
      * read of 16.402.20), 0 to 1. It moves with the elixir.
      */

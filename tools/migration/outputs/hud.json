@@ -1,11 +1,11 @@
 {
- "code": "40295323a843ae3b9e56425ad760be0ae1485c13e7f46f1ce6827d6cb1136442",
+ "code": "46a383e335994d74c85017b940743aa6fdfd2a6a91feb07f27d29cafb3a875d2",
  "files": {
-  "hud-manifest.json": "e3d57aeecdf78410d3db0fb6566e231c64b9a3b0427ccc184cde3dbe377220b3",
-  "hud.json": "acc8a5b5660b498c95ecce3de3fb9204c9ffcacb28630732971d719c08d39bf1",
+  "hud-manifest.json": "345d1873e0e393bb98ef47f903630c88b44bbfbeb4e83078dbd7ff565e079c5c",
+  "hud.json": "9725eb3ddeb77f84c2be50a803dc9af88e906eb1453b247a2378e513b9e48018",
   "sc/hud_font_backbeat.png": "bb261882536b4658fb72c57c75dc25445dd1d37575b223d4513124e6a213f6c9",
   "sc/hud_font_magic.png": "c3fd63fa708599c0f0563b6d5a23ffd3470519da731362a1c851e55513e36c60",
-  "sc/hud_ui.json": "9c40682857905b0b5de06cfaa557aab4e3912406950e7b3b79087348c134baac",
+  "sc/hud_ui.json": "e6c31d7c3ce184af4181269ce6804b81d2d4e4e69a684b0300e8b884b0c248e5",
   "sc/hud_ui_0.png": "963def90aee25c277916ac6c02ccd359806eb311695aaf00c503a966ec6f9041",
   "sc/hud_ui_1.png": "e42c643f64a1ab5f0a6202f822ba7ebaa3a48481f4818786332bef5fc85e1018",
   "sc/hud_ui_2.png": "fcdaf672bda52987d4a9240e17691853d0cae90e39b561fe517bda98edae57c1",
@@ -52,7 +52,7 @@
   "sc/hud_ui_card_icegolem_hero_0.png": "674e96ac6861a4d07ab898f3b43f81ff8fd33fd62fd8d38c0237d0ee98747395",
   "sc/hud_ui_card_inferno_dragon_evolution.json": "bc5ad26242e150e90557be6dcaae8589bf0c431de869857b35a876c72ec60dc9",
   "sc/hud_ui_card_inferno_dragon_evolution_0.png": "a1eeb1524f86a278e5ec1b201f54655cf6bc940e968d5ae30f7b4566ceead8f7",
-  "sc/hud_ui_card_items.json": "a2e137661e6e36c71f5772144ee715726cc2f7a2edeee2a8acb68daa7ec3f98b",
+  "sc/hud_ui_card_items.json": "f3b32641d8df9fe6b675ef990db19673f7eae4c0da9221952d6a974ffdaf6661",
   "sc/hud_ui_card_items_0.png": "c4535d1233f9c48416a98214db057a5aa7645ad3ce6e8c41fd6a6848a1ea8f0d",
   "sc/hud_ui_card_knight_hero.json": "38e546d6c176619d52a3d7f95b8917814564a2a1d28e8938bba389883fadd186",
   "sc/hud_ui_card_knight_hero_0.png": "9d6cbf514e423ddbd3aa5185d1b7c18aa65dbb33e288943e484577724c200b9d",
@@ -106,5 +106,5 @@
   "sc/hud_ui_spells_0.png": "063d8d2960a516a25563932cd3ee69a7ee460dd2433100d007df7da1567c0ea9",
   "sc/hud_ui_spells_1.png": "4fd71803761703abe7bedceb1ce87a94db4687ca97d5babf39440d79a0084918"
  },
- "tree": "3a2bc8b5187acb2c277c714ba763d8ddf31674030d8e6ffd4604ac05dc3ed9e7"
+ "tree": "8751d4b0b1b15931dd6a366f28318956573d478040381b2de2d676b215e9ea19"
 }

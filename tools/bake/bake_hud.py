@@ -5,13 +5,14 @@ Reads the asset split (`innerApk` in version.properties) out of the XAPK into a 
 runs anything from it. From it:
 
   assets/sc/ui.sc, ui_<n>.sctx      the HUD's clips, their child names and text fields, and its bars
-  assets/sc/ui_card_items.sc        the card display's frames that sc/ui.sc does not hold (the hero form's)
+  assets/sc/ui_card_items.sc        the card display's frames and top diamonds that sc/ui.sc does not hold
+                                    (the hero form's)
   assets/sc/ui_spells.sc and others the hand's card icons, by each card row's IconSWF and IconFile
   assets/csv_logic/spells_*.csv     the card rows
   assets/csv_client/health_bars.csv which clips a health bar row uses
   assets/csv_client/client_globals.csv  how much of the battle a replay shows, and where
   assets/csv_logic/**               each entity row's HealthBar, HealthBarOffsetY and its Blue and Red
-  assets/csv_logic/card_forms.toml  each card form's frame clips by rarity
+  assets/csv_logic/card_forms.toml  each card form's frame clips and battle top diamonds by rarity
   assets/csv_client/texts.csv       the labels' English text
   assets/font/supercell-magic_0.ttf and sc_ccbackbeatregular.ttf  the two fonts the HUD's fields name
 
@@ -125,9 +126,19 @@ FRAME_FILES = ("sc/ui.sc", "sc/ui_card_items.sc")
 MASK_KINDS = (38, 39, 40)
 FRAME_COLUMNS = {"Champion": "ChampionFrameExportName", "Legendary": "LegendaryFrameExportName"}
 FRAME_DEFAULT = "DefaultFrameExportName"
+# The battle top diamond a card display adds over its frame while its flag bit 9 is set, as both the hand's
+# and the next card's displays have it (16.402.20, FUN_00a0b0a8; the hand item's flags 0x200 from the table
+# at 0x0043c848, the next card's descriptor 0x200): the card form row of the card's slot, its
+# BattleLegendaryTopDiamondExportName for a Legendary card, else its BattleTopDiamondExportName (FUN_00ed50c0
+# by the rarity row's virtual +0x160, the Legendary test; a Champion takes the default). The baked key, and
+# the form row: an evolution slot's card takes the evolution form's, a hero slot's the hero form's.
+TOP_FORMS = {"evolvedTop": "EvoForm", "heroTop": "HeroForm"}
+TOP_LEGENDARY = "BattleLegendaryTopDiamondExportName"
+TOP_DEFAULT = "BattleTopDiamondExportName"
 UI_SKIP = {"cheer_button_blue", "cheer_button_red", "clan_icon", "elixir_warning", "bar_refund", "shadow"}
-# Summoner's clip holds a mask: Tower's stands in (docs/parity/README.md, hud-gaps).
-BAR_ROWS = ("Small", "Medium", "High", "Tower")
+# The bar rows the plugin draws. Summoner, a king tower's (its row's HealthBar, which 16.402.20 resolves by
+# name, FUN_00edff7c through FUN_00f1a674), holds a mask the bake keeps (docs/findings/hud.md, "Health bars").
+BAR_ROWS = ("Small", "Medium", "High", "Tower", "Summoner")
 CARD_TABLES = ("spells_characters", "spells_buildings", "spells_other", "spells_evolved", "spells_hero_form")
 ICON_DEFAULT = "sc/ui_spells.sc"
 LABELS = (
@@ -594,6 +605,14 @@ def card_frame(form, rarity):
     return value if isinstance(value, str) else ""
 
 
+def top_diamond(form, rarity):
+    """The battle top diamond a card display adds for a card of a rarity in a card form row: the form's
+    BattleLegendaryTopDiamondExportName for Legendary, else its BattleTopDiamondExportName (16.402.20,
+    FUN_00ed50c0). Empty when the form names none."""
+    value = form.get(TOP_LEGENDARY if rarity == "Legendary" else TOP_DEFAULT, "")
+    return value if isinstance(value, str) else ""
+
+
 def child_reach(hud_file, export, child):
     """A child's bounds on an export's first frame through its own matrix, in the export's units:
     [left, top, right, bottom], or None."""
@@ -724,8 +743,17 @@ def run_bake(args, apk):
         form_rows[key] = forms.get(form_name)
         if not isinstance(form_rows[key], dict):
             raise Refused("card_forms has no row %s" % form_name)
+    top_rows = {}
+    for key, form_name in TOP_FORMS.items():
+        top_rows[key] = forms.get(form_name)
+        if not isinstance(top_rows[key], dict):
+            raise Refused("card_forms has no row %s" % form_name)
     frames = sorted(
-        {card_frame(row, rarity) for row in form_rows.values() for rarity in list(FRAME_COLUMNS) + [""]} - {""}
+        (
+            {card_frame(row, rarity) for row in form_rows.values() for rarity in list(FRAME_COLUMNS) + [""]}
+            | {top_diamond(row, rarity) for row in top_rows.values() for rarity in ("Legendary", "")}
+        )
+        - {""}
     )
     frame_files = {}
     for export in frames:
@@ -847,6 +875,16 @@ def run_bake(args, apk):
                 frame = card_frame(form_row, rarity)
                 if frame:
                     cards[name][key] = frame
+            # The battle top diamond of the card's evolution and hero forms where it has those rows: a
+            # display adds its slot's form's, the evolution form's before the hero's (FUN_00ed4c2c).
+            for key, top_row in top_rows.items():
+                if (key == "evolvedTop" and "evolved" not in cards[name]) or (
+                    key == "heroTop" and "hero" not in cards[name]
+                ):
+                    continue
+                top = top_diamond(top_row, rarity)
+                if top:
+                    cards[name][key] = top
 
     header, rows = table_rows(apk, "assets/csv_client/texts.csv")
     sources["assets/csv_client/texts.csv"] = short_sha(apk.read("assets/csv_client/texts.csv"))
