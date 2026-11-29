@@ -6,11 +6,11 @@ run to run (principle 2, "Tick-perfect and deterministic"). This page lists ever
 them today, where each runs, and what none of them proves yet. Provenance: `w20-gates` in
 [`../provenance/w20-gates.md`](../provenance/w20-gates.md).
 
-"Every committed trace" means `traces/*.json` and every `traces/<folder>/*.json`: today the Archer
-duel, the multi-unit battle, the MinionGiant battle (`minion-giant`, the first 3D actor), the battle of the 3D forms that followed (`3d-forms`), the battle of the Ronin and the hero Goblins, whose attacks are ASM `Random` states (`3d-random`), the battle of the hero Berserker and the hero Bowler, whose attacks the battle's attack sequence index picks (`3d-sequences`), the battle of the hero Wizard on the ground, whose wings are effect materials (`3d-wings`), the battle of the hero Knight, whose states are ASM `Selector`s on `EquipState`, with and without its shield (`3d-shield`), the battle of the evolved Angry Barbarians and the hero Barbarian Barrel, whose states are ASM `Selector`s on `PropState`, the value the battle sets (`3d-props`), the battle of the hero Electro Wizard, the hero Elite Archer and the hero Mega Minion (`3d-heroes`), the battle of the hero Dark Prince, which gets off its rhino (`3d-darkprince`), both sides' Lightning and a Mirror repeating one (`card-plays`), and the 25 sweep battles. `SimTracesTest`, `:harness:simTraces` and
-`audioReplay` enumerate `traces/` themselves, so they pick up any new trace. The render gates
-(`renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`, `renderHeroes3d`, `renderDarkPrince3d`, `renderCardPlays`) are named trace by trace in `tools/validate/validate.sh`,
-so a new top-level trace is not plugin-gated until it is added there.
+"Every committed trace" means `traces/*.json` and every `traces/<folder>/*.json`: today the traces
+of the render gates below, and the 25 sweep battles. `SimTracesTest`, `:harness:simTraces` and
+`audioReplay` enumerate `traces/` themselves, so they pick up any new trace. The render gates are
+named trace by trace in `tools/validate/validate.sh` (`SCENE_GATES`), so a new top-level trace is
+not plugin-gated until it is added there and to [the list below](#the-render-gates).
 
 ## What "the same battle" means
 
@@ -34,10 +34,45 @@ same step. The shown battle's lines, hashed, are its **simulation trace**.
 | `SimTracesTest`, the repeat half | 2 (simulation) | As above | Every committed trace | `:harness:test`, every PR | None |
 | `SimTracesTest`, the gate's own tests | 1 | A step listener that draws from the battle's RNG; a shown battle stepped ahead | The first committed trace | `:harness:test`, every PR | None |
 | `:harness:simTraces`, twice | 1 and 2 (simulation) | As `SimTracesTest` | Every committed trace | `tools/validate/validate.sh sim`: two fresh JVMs, whose hash files must be equal. A PR that touches a trace or the battle gate; the full validation | None |
-| `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`, `renderHeroes3d`, `renderDarkPrince3d`, `renderCardPlays` | 1 | The plugin itself, through crforge's real `PresentationHost`, painting | The duel, the battle, the sweep, the MinionGiant battle, the 3D forms' battle, the Ronin's and hero Goblins' battle, the hero Berserker's and hero Bowler's battle, the hero Wizard's battle, the hero Knight's battle, the evolved Angry Barbarians' and hero Barbarian Barrel's battle, the hero Electro Wizard's, Elite Archer's and Mega Minion's battle, the hero Dark Prince's battle: every committed trace | A PR, for the gates it touches; the full validation, for all |  Yes: GL, the bake (`renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`, `renderHeroes3d` and `renderDarkPrince3d` the 3D bake too) |
-| The same eleven, scene hash | 2 (presentation) | The plugin | Every committed trace; the sweep's hashes are one file per battle (`traces/sweep.scenes/`) | A PR, for the gates it touches: the author's `--update` run, then its test step's in a fresh JVM (for the sweep, the battles whose files the PR changed: an update plays every battle, so a file it left unchanged was given twice). The full validation, for all | Yes |
+| Every render gate ([below](#the-render-gates)) | 1 | The plugin itself, through crforge's real `PresentationHost`, painting | Each gate's own trace (below): every committed trace | A PR, for the gates it touches; the full validation, for all | Yes: GL, the bake (a gate marked 3D below, the 3D bake too) |
+| The same gates, scene hash | 2 (presentation) | The plugin | Every committed trace; the sweep's hashes are one file per battle (`traces/sweep.scenes/`) | A PR, for the gates it touches: the author's `--update` run, then its test step's in a fresh JVM (for the sweep, the battles whose files the PR changed: an update plays every battle, so a file it left unchanged was given twice). The full validation, for all | Yes |
 | `audioReplay` | 1, and 2 (sound) | The plugin's sound (`BattleAudio`) through the host's tick path | Every committed trace; `-Pcrforge.only` names some | A PR, for the cue logs it touches (`cues:<trace>`); the full validation, for all | No; needs the sound bake |
 | Pixels and PCM | 3 | — | — | Reported only | `pixel-determinism`, `audio-pcm-determinism`: tracked gaps |
+
+## The render gates
+
+One item a gate, in the order of their task names, each with its trace (`harness/build.gradle.kts`,
+`sceneGate`; `tools/validate/validate.sh`, `SCENE_GATES`). Each holds its scenes to
+`traces/<trace>.scenes.sha256` beside its trace. A new gate takes its place in this order, so two
+new gates in flight together rarely meet on one line.
+
+- `renderActor`: `traces/minion-giant.json`, the MinionGiant battle, the first 3D actor. 3D.
+
+- `renderBattle`: `traces/roster-battle.json`, the multi-unit battle.
+
+- `renderCardPlays`: `traces/card-plays.json`, both sides' Lightning and a Mirror repeating one, their spell effects.
+
+- `renderDarkPrince3d`: `traces/3d-darkprince.json`, the battle of the hero Dark Prince, on foot and its rhino after its ability, which gets it off its rhino. 3D.
+
+- `renderForms3d`: `traces/3d-forms.json`, the battle of the 3D forms that followed the first. 3D.
+
+- `renderHeroes3d`: `traces/3d-heroes.json`, the battle of the hero Electro Wizard, the hero Elite Archer and the hero Mega Minion. 3D.
+
+- `renderProps3d`: `traces/3d-props.json`, the battle of the evolved Angry Barbarians and the hero Barbarian Barrel, whose states are ASM `Selector`s on `PropState`, the value the battle sets. 3D.
+
+- `renderRandom3d`: `traces/3d-random.json`, the battle of the Ronin and the hero Goblins, whose attacks are ASM `Random` states. 3D.
+
+- `renderSequences3d`: `traces/3d-sequences.json`, the battle of the hero Berserker and the hero Bowler, whose attacks the battle's attack sequence index picks. 3D.
+
+- `renderShield3d`: `traces/3d-shield.json`, the battle of the hero Knight, whose states are ASM `Selector`s on `EquipState`, with and without its shield. 3D.
+
+- `renderSlice`: `traces/archer-duel.json`, the Archer duel.
+
+- `renderWings3d`: `traces/3d-wings.json`, the battle of the hero Wizard on the ground, whose wings are effect materials. 3D.
+
+- `rosterSweep`: `traces/sweep/`, the 25 sweep battles, every roster trace, its scene hashes one file a battle (`traces/sweep.scenes/<battle>.sha256`).
+
+"3D" marks a gate that needs the 3D bake as well as the others.
 
 Every pull request runs the rows of `:harness:test`, and of the others only those it touches
 ([`../validation.md`](../validation.md)). The full validation runs all of them, on demand

@@ -48,6 +48,51 @@ EFFECTS = """# Effects
 | `screen-shake` | tracked-gap | 62 effects | No shake | `effects-bake` |
 """
 
+ENTRIES = """# Parity
+
+## Format
+
+```
+#### `example`
+
+**State:** matched
+```
+
+### Units
+
+Prose about the section, naming #99, which no entry holds.
+
+#### `king-attack`
+
+**State:** tracked-gap
+
+**What is matched:** Nothing
+
+**What is not, and what is missing:** Follow-up: [#53](https://github.com/o/r/issues/53)
+
+A second paragraph, naming issue #54; see [the actors](#the-3d-actors).
+
+**Provenance:** `king-tower`
+
+#### `audio-deploy-timer`, `audio-emotes`
+
+**State:** `approximated`
+
+#### `sim-parity` (W-20 gate 1)
+
+**State:** matched
+
+**What holds:** Held (#7)
+
+### Not an entry
+
+No state line follows this heading, so it holds no row, and #8 belongs to none.
+
+| Subject | State | What is matched | What is not, and what is missing | Provenance |
+|---|---|---|---|---|
+| `camera` | approximated | The factors | Issue #43 | `arena-camera` |
+"""
+
 
 def issue(number, labels=(), milestone=None, body="", title=None, state="OPEN"):
     return {"number": number, "title": title or f"issue {number}", "state": state,
@@ -72,6 +117,14 @@ class ParityTest(unittest.TestCase):
     def test_a_table_ends_at_the_first_line_that_is_not_one(self):
         rows = status.parse_parity(PARITY.replace("| `camera`", "\n| `camera`"), "README.md")
         self.assertEqual([r.ids[0] for r in rows], ["king-attack"])
+
+    def test_reads_entries_from_their_heading_to_the_next_and_tables_beside_them(self):
+        rows = status.parse_parity(ENTRIES, "README.md")
+        self.assertEqual([r.ids for r in rows], [("king-attack",), ("audio-deploy-timer", "audio-emotes"),
+                                                 ("sim-parity",), ("camera",)])
+        self.assertEqual([r.state for r in rows], ["tracked-gap", "approximated", "matched", "approximated"])
+        self.assertEqual([r.line for r in rows], [15, 27, 31, 43])
+        self.assertEqual([set(r.issues) for r in rows], [{53, 54}, set(), {7}, {43}])
 
     def test_state_problems_name_a_state_outside_the_list(self):
         rows = status.parse_parity(PARITY, "README.md")

@@ -4,9 +4,8 @@
 #   tools/validate/validate.sh [--update] [--out DIR] [--frames SPEC] ITEM...
 #
 # ITEM is one of:
-#   renderSlice renderBattle rosterSweep renderActor renderForms3d renderRandom3d
-#   renderSequences3d renderWings3d renderShield3d renderProps3d renderHeroes3d
-#   renderDarkPrince3d
+#   a render gate's name: any of SCENE_GATES below (listed in docs/parity/gates.md,
+#   "The render gates")
 #                       a scene gate: the battle gate on every tick, and the scenes held to the
 #                       committed traces/<trace>.scenes.sha256, in a fresh JVM
 #   rosterSweep:<battle>[,...]

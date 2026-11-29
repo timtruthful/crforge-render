@@ -36,8 +36,12 @@ GAP_LABEL = "gaps"
 Row = collections.namedtuple("Row", "file line ids state issues")
 Issue = collections.namedtuple("Issue", "number title labels milestone milestone_number body")
 
-# A parity table is one whose header starts `| Subject | State |`; other tables (the states
-# themselves, the gate list, the generated per-form tables) are not rows.
+# A parity row is either an entry, a heading whose next line that is not blank starts `**State:**`
+# and which runs to the next heading (docs/parity/README.md, "Format"), or a line of a table whose
+# header starts `| Subject | State |`; other tables (the states themselves, the gate list, the
+# generated per-form tables) are not rows.
+_HEADING = re.compile(r"^#{2,6}[ \t]+(.+?)[ \t#]*$")
+_STATE_LINE = re.compile(r"^\*\*State:?\*\*:?[ \t]*(.*)$")
 _ISSUE_IN_ROW = re.compile(r"(?:(?<![\w/&])#|/issues/)(\d+)\b")
 # `Parity: `row-id`, `row-id``, also bold or as a list item.
 _PARITY_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Parity(?:\*\*)?[ \t]*:(?:\*\*)?(.*)$", re.I | re.M)
@@ -51,10 +55,34 @@ def _cells(line):
 
 
 def parse_parity(text, file):
-    """The rows of every `| Subject | State |` table in one parity file, in order."""
+    """The rows of one parity file, entries and `| Subject | State |` table lines, in order."""
+    lines = text.splitlines()
     rows = []
     in_table = False
-    for number, line in enumerate(text.splitlines(), 1):
+    entry = None  # [line number, ids, state, issues] of the entry being read
+    fenced = False  # inside a ``` block, which holds examples, not rows
+
+    def close():
+        if entry:
+            rows.append(Row(file, entry[0], entry[1], entry[2], frozenset(entry[3])))
+
+    for number, line in enumerate(lines, 1):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        heading = _HEADING.match(line)
+        if heading:
+            close()
+            entry = None
+            following = next((l for l in lines[number:] if l.strip()), "")  # the next line not blank
+            state = _STATE_LINE.match(following.strip())
+            if state:
+                ids = tuple(re.findall(r"`([^`]+)`", heading.group(1))) or (heading.group(1),)
+                entry = [number, ids, state.group(1).strip("`* "), set()]
+        if entry is not None:
+            entry[3].update(int(n) for n in _ISSUE_IN_ROW.findall(line))
         if not line.lstrip().startswith("|"):
             in_table = False
             continue
@@ -67,7 +95,8 @@ def parse_parity(text, file):
         ids = tuple(re.findall(r"`([^`]+)`", cells[0])) or (cells[0],)
         issues = frozenset(int(n) for n in _ISSUE_IN_ROW.findall(line))
         rows.append(Row(file, number, ids, cells[1].strip("`* "), issues))
-    return rows
+    close()
+    return sorted(rows, key=lambda row: row.line)
 
 
 def parity_rows(parity_dir):

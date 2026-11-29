@@ -31,7 +31,7 @@ tools/validate/validate.sh [--update] [--out DIR] [--frames SPEC] ITEM...
 
 | Item | What it runs |
 |---|---|
-| `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`, `renderHeroes3d`, `renderDarkPrince3d`, `renderCardPlays` | That scene gate: the battle gate on every tick, the scenes held to `traces/<trace>.scenes.sha256`, its stills written to `DIR/<task>/frames/` (`--frames`, below) |
+| A render gate's name: any of [`parity/gates.md`](parity/gates.md), "The render gates" (`renderBattle`, `rosterSweep`, ...) | That scene gate: the battle gate on every tick, the scenes held to `traces/<trace>.scenes.sha256`, its stills written to `DIR/<task>/frames/` (`--frames`, below) |
 | `rosterSweep:<battle>[,...]` | The sweep gate on only those battles of `traces/sweep/` (`rosterSweep:sweep-03,sweep-11`, `-Pcrforge.battles`), each held to its own file, `traces/sweep.scenes/<battle>.sha256`. Not with `--update`, which writes every battle's file and so plays every battle |
 | `cues:<name>[,...]` | `:harness:audioReplay -Pcrforge.only=<names>`: those traces' cue logs (`traces/<name>.cues.txt`), or a sweep folder's hashes (`sweep` for `traces/sweep.cues/`, one file a battle); no other trace is played |
 | `sim` | `:harness:simTraces` twice, in fresh JVMs; the two files must be equal |
@@ -131,10 +131,56 @@ entry, so a HUD change and an effects change collided there too (#198 and #199).
 - **The same battle, or the same single trace.** Two changes that move one battle's scenes or
   cues still rewrite the same file, and the second must run that gate's update again on the merged
   code: neither committed value is what the merged code gives.
-- **The documents' indexes** (`README.md`, `docs/parity/README.md`, `docs/findings/README.md`,
-  `docs/provenance/README.md`): their conflicts are text that a rebase resolves by hand, with no
-  run to repeat. Splitting them is tracked in
-  [#230](https://github.com/timtruthful/crforge-render/issues/230).
+- **The same entry's same paragraph.** Two changes to one paragraph of one document still meet
+  on its line, as they would in any layout: the documents below are laid out so that only this
+  case conflicts.
+
+### The documents, and pull requests in flight together
+
+Git merges two changes cleanly only when at least one unchanged line lies between them: two edits
+to neighbouring lines, or two lines added at the same place, conflict. The documents every change
+touches are laid out so that independent changes touch lines with a blank line between them
+([#230](https://github.com/timtruthful/crforge-render/issues/230)):
+
+| Document | Layout |
+|---|---|
+| The parity lists (`docs/parity/README.md`, `effects.md`, `audio.md`) | One entry a row: its heading, then its state and each column as a paragraph, a blank line between each ([`parity/README.md`](parity/README.md), "Format"). A paragraph that lists many things, such as `3d-forms` and `3d-remaining`, and the 3D section's list of rows and traces, take one paragraph or item a sentence or a group. The summary at the top is one item an area, with no counts the entries already hold |
+| The render gates | Listed once, one item a gate in the order of their names, with each gate's trace, in [`parity/gates.md`](parity/gates.md), "The render gates". `README.md`, this page and `.no-mistakes.yaml` point there instead of naming every gate on one line |
+| The findings and provenance indexes | One item a file, in the order of the file names, a blank line between each |
+
+`tools/status/status.py` reads the parity entries as it read the table rows: the same 221 rows,
+each with the same state and the same issues, when the tables were turned into entries.
+
+**What was measured.** Each merge into `main`, to `08e7cc8` (#243), replayed as above onto the
+commit before the merge just ahead of it (`git merge-tree`, then `git diff -U0` of each change to
+see what the two met on, 2026-11-29; an upper bound again, as some were built on the one before):
+
+- `docs/parity/README.md`, 10 conflicts: in 8 the two changes edited the same row, most often the
+  census row `3d-forms`, whose one cell listed every 3D form, then `camera`, `hand-input` and
+  `tower-bars-under-panels` twice each; in the other 2 they edited neighbouring rows only
+  (`3d-riders` added at the end of its table beside a change to `3d-migration`; `area-effects`
+  beside `3d-forms`). The 3D section's paragraph naming every row (3), the summary paragraph,
+  which counted the 3D forms again (1), and the line naming the provenance files (1) met too, each
+  in a pair that also met on a row. In the new layout two
+  changes to different rows, or to different paragraphs or sentences of one census row, merge;
+  two to the same paragraph of a row still meet.
+- `docs/parity/gates.md`, 4, and `README.md`, 9 (2 of those on the gates): the lines naming every
+  render gate and every committed trace on one line, which each new gate rewrote; they are now one
+  list. `README.md`'s others met on its layout block (4), its fork line (2) and its command list
+  and build notes.
+- `docs/findings/README.md` and `docs/provenance/README.md`, 7 each: items added at the end of the
+  index, or edited beside one another.
+- **Held on synthetic pairs.** Six pairs of changes made on `main` and on the new layout and
+  merged with `git merge-tree` (2026-11-29): edits to the neighbouring rows `3d-migration` and
+  `3d-remaining`, to two sentences of `3d-forms`, to `camera`'s two columns, two new findings items
+  each placed as its layout places it, edits to the neighbouring findings items `area-scale.md` and
+  `aim-angles.md`, and two new render gates. All six conflicted on `main` and merged on the new
+  layout.
+- What stays shared: `README.md`'s layout block and fork line (the commit the build needs, a real
+  dependency), the
+  same sentence of one entry, and the lists that are code (`SCENE_GATES` in
+  `tools/validate/validate.sh`, `sceneGate` in `harness/build.gradle.kts`), where two new gates
+  still add a line each at the same place: a hand resolution, keeping both.
 
 After a rebase, a conflict in a split result file means the two changes moved the same battle or
 the same bake: run that gate's `--update`, or the bake and `committed.py write --only <bake>`, on
