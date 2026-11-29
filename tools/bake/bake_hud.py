@@ -428,18 +428,41 @@ class HudFile:
         return value, sorted(textures)
 
 
-def unit_bar(row):
-    """A row's bar and its offsets, or None for a row with none of them. A row with an offset and no
-    HealthBar keeps its offset; its empty bar name stands for the plugin's Medium fallback.
-    offsetYBlue and offsetYRed are what the client adds for the viewer's own side and for the
-    other (HealthBarOffsetYBlue and HealthBarOffsetYRed, docs/findings/hud.md)."""
+def bar_by_hitpoints(minimums, hitpoints):
+    """The health_bars.csv row a character row naming no HealthBar takes (16.402.20, the character loader
+    FUN_00edff7c through FUN_00f1a674): over the rows in the table's order, the first with a
+    MinimumHitpointValue (FUN_00f42144, -1 for none), replaced by each later one whose value is below the
+    row's hit points and above the kept one's. The hit points are the row's at level index 0
+    (FUN_00ee0110 through FUN_00f7e418, which gives the row's Hitpoints itself at that index). minimums is
+    [(row name, MinimumHitpointValue or None)] in the table's order; None when no row has a value."""
+    kept, kept_value = None, None
+    for name, value in minimums:
+        if value is None:
+            continue
+        if kept is None or (value < hitpoints and value > kept_value):
+            kept, kept_value = name, value
+    return kept
+
+
+def unit_bar(row, minimums=None):
+    """A row's bar and its offsets, or None for a row with none of them. offsetYBlue and offsetYRed are
+    what the client adds for the viewer's own side and for the other (HealthBarOffsetYBlue and
+    HealthBarOffsetYRed, docs/findings/hud.md). With minimums (a CHARACTER or BUILDING row, see
+    bar_by_hitpoints), a row naming no HealthBar takes the row its hit points choose, marked "fallback";
+    else its empty bar name stands for the plugin's Medium fallback."""
     bar = row.get("HealthBar") or ""
     offset = number(row, "HealthBarOffsetY")
     blue = number(row, "HealthBarOffsetYBlue")
     red = number(row, "HealthBarOffsetYRed")
-    if not bar and not offset and not blue and not red:
+    fallback = None
+    if not bar and minimums is not None:
+        fallback = bar_by_hitpoints(minimums, number(row, "Hitpoints"))
+    if not bar and not fallback and not offset and not blue and not red:
         return None
-    return {"bar": bar, "offsetY": offset, "offsetYBlue": blue, "offsetYRed": red}
+    entry = {"bar": bar or fallback or "", "offsetY": offset, "offsetYBlue": blue, "offsetYRed": red}
+    if fallback:
+        entry["fallback"] = True
+    return entry
 
 
 def holds_overlay(row):
@@ -776,8 +799,11 @@ def run_bake(args, apk):
     sources["assets/csv_client/health_bars.csv"] = short_sha(apk.read("assets/csv_client/health_bars.csv"))
     columns = {name: header.index(name) for name in header}
     bars = {}
+    minimums = []
     for row in rows:
         name = row[columns["Name"]]
+        value = row[columns["MinimumHitpointValue"]].strip()
+        minimums.append((name, int(value) if value else None))
         if name in BAR_ROWS:
             exports = {
                 "player": row[columns["PlayerExportName"]],
@@ -802,7 +828,8 @@ def run_bake(args, apk):
     for name in sorted(rows_by_name.by_name):
         for section, key in rows_by_name.by_name[name]:
             if section in ENTITY_SECTIONS:
-                entry = unit_bar(rows_by_name.merged((section, key)))
+                characters = section in ("CHARACTER", "BUILDING")
+                entry = unit_bar(rows_by_name.merged((section, key)), minimums if characters else None)
                 if entry:
                     units[name] = entry
             if section in ("CHARACTER", "BUILDING") and holds_overlay(rows_by_name.merged((section, key))):

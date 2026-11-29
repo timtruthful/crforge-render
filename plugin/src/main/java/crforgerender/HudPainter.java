@@ -484,22 +484,34 @@ final class HudPainter {
     ScArt art = library.art(UI);
     Integer id = art.exports.get(export);
     if (id != null) {
-      clip(art, id, barClipFrame(art.clips.get(id)), matrix, NO_TINT, 0, time, "", new BarValues(bar), 0);
+      clip(art, id, barClipFrame(art.clips.get(id), bar.introMs()), matrix, NO_TINT, 0, time, "", new BarValues(bar), 0);
     }
   }
 
   /**
-   * The frame a bar's clip is drawn on: its {@code stop} label's, where it has one, else its first. Only a
-   * king tower's {@code Summoner} clips ({@code hp_player_wizard}, {@code hp_enemy_wizard}) have more than
-   * one frame: 62, an intro that slides the bar in under its mask and ends on {@code stop}. What plays that
-   * intro on the client was not read, so the bar is drawn settled (docs/parity/README.md, hud-gaps).
+   * The frame a bar's clip is drawn on. Only a king tower's {@code Summoner} clips ({@code
+   * hp_player_wizard}, {@code hp_enemy_wizard}) have more than one frame: 62, an intro that slides the
+   * bar in under its mask and ends on {@code stop}. The King's controller holds them (16.402.20,
+   * docs/findings/hud.md, "Health bars"): on frame 0 while the King sleeps, then played from frame 0 to
+   * their last at the clip's own rate as it wakes. A bar the controller does not hold, and a clip of
+   * one frame, is drawn on its {@code stop} label's frame, where it has one, else its first.
+   *
+   * @param clip the bar's clip, or null
+   * @param introMs the bar's {@link Scene.Bar#introMs}
    */
-  static int barClipFrame(ScArt.Clip clip) {
+  static int barClipFrame(ScArt.Clip clip, int introMs) {
     if (clip == null) {
       return 0;
     }
+    int frames = clip.frameCount();
+    if (introMs != Scene.Bar.NO_INTRO && frames > 1) {
+      if (introMs < 0) {
+        return 0;
+      }
+      return (int) Math.min(frames - 1, (long) introMs * clip.fps() / 1000);
+    }
     int stop = clip.label(BAR_STOP);
-    return stop >= 0 && stop < clip.frameCount() ? stop : 0;
+    return stop >= 0 && stop < frames ? stop : 0;
   }
 
   /** The label a bar's clip ends its intro on. */

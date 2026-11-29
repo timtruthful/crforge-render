@@ -23,6 +23,7 @@ from bake_hud import (  # noqa: E402
     replay_framing,
     summon_delay,
     top_diamond,
+    bar_by_hitpoints,
     unit_bar,
 )
 
@@ -167,6 +168,40 @@ class UnitBarTest(unittest.TestCase):
 
     def test_a_row_with_neither_is_left_out(self):
         self.assertIsNone(unit_bar({}))
+
+    # health_bars.csv on 16.635.3, in its order (shortened): rows with no MinimumHitpointValue take no part.
+    MINIMUMS = [
+        ("Small", 0),
+        ("Medium", 75),
+        ("High", 150),
+        ("Tower", None),
+        ("Summoner", None),
+        ("Small_EV1", 0),
+        ("Medium_EV1", 75),
+        ("High_EV1", 150),
+        ("High_2_Segments", 150),
+    ]
+
+    def test_a_row_naming_no_bar_takes_the_greatest_minimum_below_its_hit_points(self):
+        # The first row with a value, replaced by each later one above it and below the hit points:
+        # a later row with the same value never replaces the kept one.
+        self.assertEqual(bar_by_hitpoints(self.MINIMUMS, 1000), "High")
+        self.assertEqual(bar_by_hitpoints(self.MINIMUMS, 151), "High")
+        self.assertEqual(bar_by_hitpoints(self.MINIMUMS, 150), "Medium")
+        self.assertEqual(bar_by_hitpoints(self.MINIMUMS, 76), "Medium")
+        self.assertEqual(bar_by_hitpoints(self.MINIMUMS, 75), "Small")
+        self.assertEqual(bar_by_hitpoints(self.MINIMUMS, 0), "Small")
+        self.assertIsNone(bar_by_hitpoints([("Tower", None)], 1000))
+
+    def test_a_character_row_naming_no_bar_takes_its_fallback(self):
+        # Tesla on 16.635.3: an offset, no HealthBar, Hitpoints 450 at level index 0.
+        self.assertEqual(
+            unit_bar({"HealthBarOffsetY": "-15", "Hitpoints": 450}, self.MINIMUMS),
+            {"bar": "High", "offsetY": -15, "offsetYBlue": 0, "offsetYRed": 0, "fallback": True},
+        )
+        self.assertEqual(unit_bar({"Hitpoints": 60}, self.MINIMUMS)["bar"], "Small")
+        # A row naming its bar keeps it.
+        self.assertEqual(unit_bar({"HealthBar": "Medium", "Hitpoints": 9000}, self.MINIMUMS)["bar"], "Medium")
 
 
 class ReplayFramingTest(unittest.TestCase):

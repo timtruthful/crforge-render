@@ -580,6 +580,9 @@ class HudTest {
     assertThat(HudData.barRow("Summoner", EntityKind.TOWER)).isEqualTo("Summoner");
     assertThat(HudData.barRow("Tower", EntityKind.TOWER)).isEqualTo("Tower");
     assertThat(HudData.barRow(null, EntityKind.TOWER)).isEqualTo("Tower");
+    // A tower row naming no bar takes the row of its size its hit points chose in the bake.
+    assertThat(HudData.barRow("Small", EntityKind.TOWER)).isEqualTo("Small");
+    assertThat(HudData.barRow("High", EntityKind.TOWER)).isEqualTo("High");
     assertThat(HudData.barRow("Small_EV1", EntityKind.TROOP)).isEqualTo("Small");
     assertThat(HudData.barRow("Shield_small", EntityKind.TROOP)).isEqualTo("Small");
     assertThat(HudData.barRow("High_2_Segments", EntityKind.TROOP)).isEqualTo("High");
@@ -591,13 +594,30 @@ class HudTest {
   @Test
   void aBarClipIsDrawnOnItsStopFrameWhereItHasOne() {
     // The Summoner clips' intro ends on `stop`, frame 61 of 62; the other bars have one frame.
+    int none = Scene.Bar.NO_INTRO;
     ScArt.Clip summoner = new ScArt.Clip(60, java.util.Map.of("stop", 61), new int[0], new int[0], new int[62][0]);
-    assertThat(HudPainter.barClipFrame(summoner)).isEqualTo(61);
+    assertThat(HudPainter.barClipFrame(summoner, none)).isEqualTo(61);
     ScArt.Clip tower = new ScArt.Clip(60, java.util.Map.of(), new int[0], new int[0], new int[1][0]);
-    assertThat(HudPainter.barClipFrame(tower)).isZero();
+    assertThat(HudPainter.barClipFrame(tower, none)).isZero();
     ScArt.Clip pastEnd = new ScArt.Clip(60, java.util.Map.of("stop", 9), new int[0], new int[0], new int[2][0]);
-    assertThat(HudPainter.barClipFrame(pastEnd)).isZero();
-    assertThat(HudPainter.barClipFrame(null)).isZero();
+    assertThat(HudPainter.barClipFrame(pastEnd, none)).isZero();
+    assertThat(HudPainter.barClipFrame(null, none)).isZero();
+  }
+
+  @Test
+  void aKingTowersBarPlaysItsIntroAsTheKingWakes() {
+    // The King's controller holds the bar's clips: frame 0 asleep, then frame 0 to the last at the
+    // clip's rate from the wake, and the last from then on.
+    ScArt.Clip summoner = new ScArt.Clip(30, java.util.Map.of("stop", 61), new int[0], new int[0], new int[62][0]);
+    assertThat(HudPainter.barClipFrame(summoner, Scene.Bar.ASLEEP)).isZero();
+    assertThat(HudPainter.barClipFrame(summoner, 0)).isZero();
+    assertThat(HudPainter.barClipFrame(summoner, 1000)).isEqualTo(30);
+    assertThat(HudPainter.barClipFrame(summoner, 2033)).isEqualTo(60);
+    assertThat(HudPainter.barClipFrame(summoner, 2034)).isEqualTo(61);
+    assertThat(HudPainter.barClipFrame(summoner, 600_000)).isEqualTo(61);
+    // A clip of one frame has no intro to play, whatever the controller says.
+    ScArt.Clip tower = new ScArt.Clip(30, java.util.Map.of(), new int[0], new int[0], new int[1][0]);
+    assertThat(HudPainter.barClipFrame(tower, Scene.Bar.ASLEEP)).isZero();
   }
 
   @Test

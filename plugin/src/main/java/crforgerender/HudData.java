@@ -486,12 +486,14 @@ final class HudData {
   }
 
   /**
-   * The baked row standing for a table's row. A tower takes its row's own `Tower` or `Summoner`, a king
-   * tower's (16.402.20 resolves a row's HealthBar by name, {@code FUN_00edff7c} through {@code
-   * FUN_00f1a674}); a tower naming neither takes `Tower`.
+   * The baked row standing for a table's row. 16.402.20 resolves a row's HealthBar by name ({@code
+   * FUN_00edff7c} through {@code FUN_00f1a674}), and for a row naming none the bake has already put the
+   * row its hit points choose ({@code MinimumHitpointValue}, docs/findings/hud.md, "Health bars"). A
+   * tower takes its row's own `Tower` or `Summoner`, a king tower's, or the row of its size that the
+   * bake resolved for it; a tower the bake does not know takes `Tower`.
    */
   static String barRow(String row, EntityKind kind) {
-    if (kind == EntityKind.TOWER) {
+    if (kind == EntityKind.TOWER && (row == null || row.isEmpty() || row.equals("Tower") || SUMMONER.equals(row))) {
       return SUMMONER.equals(row) ? SUMMONER : "Tower";
     }
     if (row == null) {

@@ -250,6 +250,9 @@ final class Scene {
    *     anything else
    * @param level the entity's level, counted from 1 as the match counts a card's level, or {@link
    *     EntityFrame#NO_LEVEL} for a frame that tells none
+   * @param introMs for a king tower, how long its bar's intro has run, in milliseconds: from the
+   *     tick the King woke, or {@link #ASLEEP} before it ({@link Stage#barIntroMs}); {@link
+   *     #NO_INTRO} for any other bar
    */
   record Bar(
       int id,
@@ -262,7 +265,30 @@ final class Scene {
       float anchor,
       int hitPoints,
       int maxHitPoints,
-      int level) {}
+      int level,
+      int introMs) {
+
+    /** A bar whose clips the King's controller does not hold: drawn settled, on {@code stop}. */
+    static final int NO_INTRO = Integer.MIN_VALUE;
+
+    /** A king tower's bar while the King sleeps: on its intro's first frame. */
+    static final int ASLEEP = -1;
+
+    Bar(
+        int id,
+        String name,
+        EntityKind kind,
+        int side,
+        float x,
+        float y,
+        int lift,
+        float anchor,
+        int hitPoints,
+        int maxHitPoints,
+        int level) {
+      this(id, name, kind, side, x, y, lift, anchor, hitPoints, maxHitPoints, level, NO_INTRO);
+    }
+  }
 
   /**
    * A body's clip drawn again as a shape on the ground (docs/findings/character-shadow.md). Its
@@ -1091,9 +1117,11 @@ final class Scene {
     /**
      * A deploy ghost's unit (docs/findings/hud.md, "The deploy ghost"): its body as it stands, as a
      * unit first seen at its creation point stands, at an alpha; null for a row with no 2D art of its
-     * own. The client makes each of a play's characters for its ghost; their own look (clip, tint,
-     * facing) was not read. A flyer's ghost stands at its row's FlyingHeight, the height the battle
-     * makes it at.
+     * own. The client makes each of a play's characters for its ghost; their clip and tint were not
+     * read. Each frame the ghost's update turns each of them towards the other side's leader
+     * (16.402.20, {@code FUN_009e4eb4} through {@code FUN_01084d04} and {@code FUN_00e35d5c}), so it
+     * faces the other side's King tower where one stands, else the side's forward view. A flyer's
+     * ghost stands at its row's FlyingHeight, the height the battle makes it at.
      *
      * @param name the unit's row name
      * @param side the side playing it
@@ -1101,8 +1129,9 @@ final class Scene {
      * @param y its creation point along
      * @param tick the tick shown, which runs its idle clip
      * @param alpha its alpha, 0 to 1
+     * @param leader the other side's King tower as {x, y} in game units, or null for none
      */
-    Sprite ghost(String name, int side, float x, float y, int tick, float alpha) {
+    Sprite ghost(String name, int side, float x, float y, int tick, float alpha, int[] leader) {
       Roster.Row row = roster.row(name);
       if (row == null || !row.hasOwnArt() || !(row.kind().equals("CHARACTER") || row.kind().equals("BUILDING"))) {
         return null;
@@ -1118,6 +1147,9 @@ final class Scene {
       int directions = directions(row, side);
       Unit unit = new Unit(directions, 0, new SplittableRandom(0));
       unit.facing.start(side == bottomSide ? 0 : directions - 1, 0);
+      if (leader != null) {
+        unit.facing.update(leader[0] - Math.round(x), leader[1] - Math.round(y), bottomSide, 0);
+      }
       unit.state = EntityState.STANDING;
       Sprite body = body(row, unit, entity, tick, x, y, null, 1f);
       return body == null ? null : body.withAlpha(body.alpha() * alpha);
@@ -1596,7 +1628,7 @@ final class Scene {
         if (pose != null) {
           poses.put(entity.id(), pose);
         }
-        paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, stage.barAnchor(entity, bottomSide), entity.hitPoints(), entity.maxHitPoints(), entity.level()), null));
+        paint.groups.get(BARS).add(new Item(null, null, new Bar(entity.id(), entity.name(), entity.kind(), entity.side(), x, y, 0, stage.barAnchor(entity, bottomSide), entity.hitPoints(), entity.maxHitPoints(), entity.level(), stage.barIntroMs(entity, latest.tick())), null));
       } else if (shown != null) {
         if (isCharacter(entity)) {
           paint.addOwn(OBJECT, new Item(null, null, null, null, shown));

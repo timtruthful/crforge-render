@@ -15,6 +15,7 @@ import org.crforge.presentation.CardCommand;
 import org.crforge.presentation.CardFrame;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.DeployArea;
+import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.PlacementPreview;
 import org.crforge.presentation.PresentContext;
 import org.crforge.presentation.PresentationPlugin;
@@ -389,8 +390,9 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
       // The client's ghost units keep the drag alpha from their making to the drag's end; the ghost's
       // own fade, 1 less the card's, is its placement marker's and level text's, not drawn.
       float alpha = hudData.dragObjectAlpha();
+      int[] leader = leader(latest, selectedSide);
       for (PlacementPreview.PlacedUnit unit : placement.units()) {
-        Scene.Sprite ghost = units.ghost(unit.name(), selectedSide, unit.x(), unit.y(), tick, alpha);
+        Scene.Sprite ghost = units.ghost(unit.name(), selectedSide, unit.x(), unit.y(), tick, alpha, leader);
         if (ghost != null) {
           ghosts.add(ghost);
         }
@@ -399,6 +401,23 @@ public final class CrForgeRenderPlugin implements PresentationPlugin {
     HudPainter.Floater floater =
         noCardTapNanos == 0 ? null : new HudPainter.Floater(noCardTapY, (now - noCardTapNanos) / 1e9f);
     return new SceneRenderer.Playing(overlay, ghosts, drag, fade, floater);
+  }
+
+  /**
+   * The other side's leader, which the client's ghost turns its units towards each frame (16.402.20,
+   * {@code FUN_00e35d5c}, the battle's leader of the other team): its King tower, as {x, y} in game
+   * units, or null when the frame holds none.
+   */
+  static int[] leader(TickFrame frame, int side) {
+    if (frame == null) {
+      return null;
+    }
+    for (EntityFrame entity : frame.entities()) {
+      if (entity.king() && entity.side() != side) {
+        return new int[] {entity.x(), entity.y()};
+      }
+    }
+    return null;
   }
 
   /**

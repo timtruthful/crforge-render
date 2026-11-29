@@ -339,6 +339,26 @@ class StageTest {
   }
 
   @Test
+  @DisplayName("a king tower's bar is asleep until the King wakes, then runs its intro from the wake")
+  void kingBarIntroRunsFromTheWake() {
+    EntityFrame a = princess(1, 0);
+    EntityFrame b = princess(2, 0);
+    assertThat(barOf(scene(frame(0, king(100, false, 0, 0), a, b), 0), 9).introMs()).isEqualTo(Scene.Bar.ASLEEP);
+    scene(frame(10, king(99, false, 0, 0), a, b), 0);
+    assertThat(barOf(scene(frame(12, king(99, false, 0, 0), a, b), 0), 9).introMs()).isEqualTo(100);
+    // A princess tower's bar is not the controller's.
+    assertThat(barOf(scene(frame(13, king(99, false, 0, 0), a, b), 0), 1).introMs()).isEqualTo(Scene.Bar.NO_INTRO);
+  }
+
+  private static Scene.Bar barOf(Scene scene, int id) {
+    return scene.items().stream()
+        .map(Scene.Item::bar)
+        .filter(bar -> bar != null && bar.id() == id)
+        .findFirst()
+        .orElseThrow();
+  }
+
+  @Test
   @DisplayName("the King sleeps on idle, wakes when hit, and holds on stop")
   void kingWakesWhenHit() {
     EntityFrame other = princess(1, 0);

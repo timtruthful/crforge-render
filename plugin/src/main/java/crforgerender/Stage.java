@@ -433,6 +433,21 @@ final class Stage {
     return Math.min(stop, start + kingTimeMs(entity, tick) * clip.fps() / 1000);
   }
 
+  /**
+   * How long a king tower's bar has played its intro, in milliseconds, for {@link Scene.Bar#introMs}.
+   * The King's controller (16.402.20, docs/findings/hud.md, "Health bars") holds the tower's bar clips
+   * in its second list: asleep it sets them to frame 0, and as the King wakes it plays them from frame
+   * 0 to their last, with the King's own {@code start}. So the bar's intro runs from the same tick as
+   * {@link #kingFrame}, and without the 0.3 s delay that clip lacks too (king-activation). {@link
+   * Scene.Bar#ASLEEP} before the King wakes, {@link Scene.Bar#NO_INTRO} for any other tower.
+   */
+  int barIntroMs(EntityFrame entity, int tick) {
+    if (!entity.king()) {
+      return Scene.Bar.NO_INTRO;
+    }
+    return wokenAtTick.containsKey(entity.id()) ? kingTimeMs(entity, tick) : Scene.Bar.ASLEEP;
+  }
+
   /** How long the King's clip has run: from the tick the battle's condition first held. */
   private int kingTimeMs(EntityFrame entity, int tick) {
     Integer woken = wokenAtTick.get(entity.id());

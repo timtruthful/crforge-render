@@ -1451,18 +1451,46 @@ class SceneTest {
   @DisplayName("a deploy ghost's unit stands in its side's idle art at its creation point, at the ghost's alpha")
   void ghost() {
     Scene.Units units = units();
-    Scene.Sprite blue = units.ghost("Archer", 0, 4500, 6500, 3, 0.75f);
+    Scene.Sprite blue = units.ghost("Archer", 0, 4500, 6500, 3, 0.75f, null);
     assertThat(blue.clip()).isEqualTo("u_idle1_1");
     assertThat(blue.x()).isEqualTo(4500);
     assertThat(blue.y()).isEqualTo(6500);
     assertThat(blue.alpha()).isEqualTo(0.75f);
     assertThat(blue.id()).isEqualTo(Scene.Units.GHOST_ID);
-    assertThat(units.ghost("Archer", 1, 4500, 25500, 3, 1f).clip()).isEqualTo("u_enemy_idle1_1");
+    assertThat(units.ghost("Archer", 1, 4500, 25500, 3, 1f, null).clip()).isEqualTo("u_enemy_idle1_1");
     // A building's own clip; no ghost for a row with no 2D art of its own, or none at all.
-    assertThat(units.ghost("Hut", 0, 9000, 6000, 3, 1f).clip()).isEqualTo("b");
-    assertThat(units.ghost("Frost", 0, 9000, 6000, 3, 1f)).isNull();
-    assertThat(units.ghost("Nobody", 0, 9000, 6000, 3, 1f)).isNull();
+    assertThat(units.ghost("Hut", 0, 9000, 6000, 3, 1f, null).clip()).isEqualTo("b");
+    assertThat(units.ghost("Frost", 0, 9000, 6000, 3, 1f, null)).isNull();
+    assertThat(units.ghost("Nobody", 0, 9000, 6000, 3, 1f, null)).isNull();
   }
+
+  @Test
+  @DisplayName("a deploy ghost's unit faces the other side's King tower")
+  void ghostFacesTheLeader() {
+    // Three directions, every one on the same export, so the facing shows in the clip index's mirror.
+    String roster =
+        ROSTER.replace("\"blueClips\":{\"tokens\":{\"idle1\":[1]", "\"blueClips\":{\"tokens\":{\"idle1\":[1,1,1]");
+    Scene.Units units = new Scene.Units(Roster.parse(roster), LIBRARY);
+    // Straight up the arena: the forward view, unmirrored.
+    assertThat(units.ghost("Archer", 0, 9000, 6000, 3, 1f, new int[] {9000, 29000}).mirrored()).isFalse();
+    // A King tower to the left on screen, from the bottom side: mirrored; to the right: not.
+    assertThat(units.ghost("Archer", 0, 9000, 6000, 3, 1f, new int[] {1000, 6000}).mirrored()).isTrue();
+    assertThat(units.ghost("Archer", 0, 9000, 6000, 3, 1f, new int[] {17000, 6000}).mirrored()).isFalse();
+  }
+
+  @Test
+  @DisplayName("a ghost's leader is the other side's King tower, or none")
+  void ghostLeader() {
+    EntityFrame king =
+        new EntityFrame(
+            5, EntityKind.TOWER, 1, "KingTower", 9000, 29000, 1000, 4000, 4000, 0, 0, false, true,
+            EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+    TickFrame frame = tick(0, king);
+    assertThat(CrForgeRenderPlugin.leader(frame, 0)).containsExactly(9000, 29000);
+    assertThat(CrForgeRenderPlugin.leader(frame, 1)).isNull();
+    assertThat(CrForgeRenderPlugin.leader(null, 0)).isNull();
+  }
+
   /** A Mega Knight-like row: idle, run and a jump1 whose 85 frames carry the dash labels. */
   private static Scene.Units leaper(int jumpHeight) {
     String sc =
