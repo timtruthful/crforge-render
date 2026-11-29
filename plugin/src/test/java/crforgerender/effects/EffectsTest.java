@@ -51,6 +51,7 @@ class EffectsTest {
         "Walker":{"CHARACTER":{"columns":{"ContinuousEffect":"aura"}}},
         "Ball":{"PROJECTILE":{"columns":{"TrailEffect":"smoke"}}},
         "Dasher":{"CHARACTER":{"columns":{"DashStartEffect":"dashStart","LandingEffect":"dashEnd"}}},
+        "Flyer":{"CHARACTER":{"columns":{"DashEffect":"trail"}}},
         "Charger":{"CHARACTER":{"columns":{"ChargeEffect":"charge"}}},
         "Clipless":{"CHARACTER":{"columns":{"ChargeEffect":"charge"}}},
         "Bolt":{"SPELL":{"columns":{"Effect":"die"}}},
@@ -768,6 +769,21 @@ class EffectsTest {
     effects.tick(dashed(4, List.of(), entity(4, EntityKind.TROOP, 0, "Dasher", 4000, 1000, EntityState.MOVING)), 0);
     assertThat(parts(effects, "dashEnd")).extracting(Part::x).containsExactly(3000f);
     assertThat(parts(effects, "dashStart")).extracting(Part::x).containsExactly(1000f);
+  }
+
+  @Test
+  void a_dash_holds_its_dash_effect_kept_to_the_unit_while_it_is_told_dashing() {
+    Effects effects = effects();
+    effects.tick(dashed(0, List.of(), entity(4, EntityKind.TROOP, 0, "Flyer", 1000, 1000, EntityState.MOVING)), 0);
+    assertThat(clips(effects)).isEmpty();
+    effects.tick(dashed(1, List.of(), entity(4, EntityKind.TROOP, 0, "Flyer", 1000, 1000, EntityState.DASHING)), 0);
+    assertThat(parts(effects, "trail")).extracting(Part::x).containsExactly(1000f);
+    effects.tick(dashed(2, List.of(), entity(4, EntityKind.TROOP, 0, "Flyer", 2000, 1000, EntityState.DASHING)), 0);
+    assertThat(effects.parts(1, 0).stream().filter(part -> part.clip().equals("trail")).toList())
+        .extracting(Part::x)
+        .containsExactly(2000f);
+    effects.tick(dashed(3, List.of(), entity(4, EntityKind.TROOP, 0, "Flyer", 2000, 1000, EntityState.MOVING)), 0);
+    assertThat(parts(effects, "trail")).isEmpty();
   }
 
   @Test

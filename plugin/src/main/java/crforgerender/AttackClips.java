@@ -131,4 +131,51 @@ final class AttackClips {
   static boolean playedOut(int now, int last, int frames) {
     return last >= 0 && now < last && frames - 1 <= last;
   }
+
+  /**
+   * How an attack clip's frame follows the attack timer, by client 16.402.20's frame routine ({@code
+   * FUN_00945244}; docs/findings/attack-clips.md, "VisualHitSpeed", {@code attack-clips-009}).
+   */
+  enum Timing {
+    /** W-05's schedule, wrapped each cycle: a row with no first-step VisualHitSpeed. */
+    SCHEDULE,
+    /**
+     * W-05's schedule past its first cycle without the wrap: the row named {@code InfernoDragon_EV1},
+     * whose mode is not {@code None}. Only its first cycle's wind-up raises the wind-up flag.
+     */
+    SCHEDULE_UNWRAPPED,
+    /**
+     * {@code (timer mod P) * frames / P}, with no label and no wind-up flag: a row with a first-step
+     * VisualHitSpeed whose mode is not {@code None}, other than {@code InfernoDragon_EV1}.
+     */
+    LINEAR
+  }
+
+  /** The row the client's frame routine names: it keeps the schedule with a VisualHitSpeed. */
+  static final String SCHEDULED_BY_NAME = "InfernoDragon_EV1";
+
+  /**
+   * A row's attack clip timing. A first-step VisualHitSpeed with the mode {@code None} keeps the
+   * schedule, on the VisualHitSpeed.
+   */
+  static Timing timing(Roster.Row row) {
+    Roster.Attack attack = row.attack();
+    if (attack.visualHitSpeedMs() <= 0) {
+      return Timing.SCHEDULE;
+    }
+    if (row.name().equals(SCHEDULED_BY_NAME)) {
+      return attack.sequenceMode() != 0 ? Timing.SCHEDULE_UNWRAPPED : Timing.SCHEDULE;
+    }
+    return attack.sequenceMode() != 0 ? Timing.LINEAR : Timing.SCHEDULE;
+  }
+
+  /**
+   * The period an attack clip is timed on: the VisualHitSpeed where the row's first step has one,
+   * else the hit speed. The client reads the step held's, or the first's; every step of the rows
+   * this reaches has the first's (both Inferno Dragons, 1200).
+   */
+  static int periodMs(Roster.Row row, int hitSpeedMs) {
+    int visual = row.attack().visualHitSpeedMs();
+    return visual > 0 ? visual : hitSpeedMs;
+  }
 }

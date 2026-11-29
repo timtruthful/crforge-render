@@ -83,3 +83,17 @@ Findings: [`../findings/attack-clips.md`](../findings/attack-clips.md) (issue #1
 - version: 16.402.20; data 16.635.3
 - method: as `attack-clips-007`.
 - confidence: Known that the value read is the allocator's, so it is not established by code; not read what the slot entry's `+0x34` byte is, nor when the start-delay term carries the timer past a cycle. This corrects the finding's earlier statement that the Mighty Miner's step never tests as winding up: that holds only within a first cycle or where that byte is clear.
+
+### attack-clips-009: a first-step VisualHitSpeed, drawn for the Inferno Dragons
+- decision: a row whose first step has a `VisualHitSpeed` times its attack clip on it: linearly, `(timer mod P) * frames / P`, in a mode other than `None`, with no wind-up; the row named `InfernoDragon_EV1` on W-05's schedule over it without the wrap past its first cycle, with its wind-up only in that cycle; the mode `None` on the schedule over it. `AttackStartEffect` and its sound follow the wind-up. The Mighty Miner stays on `attack1`'s clock (`attack-clips-008`).
+- source:
+    - libg: `FUN_00945244`: `FUN_00ee0c98(row, 0)` (the first entry's `+0xa4`, `VisualHitSpeed`) non-zero sets the done flag, takes `P = FUN_00ee0c98(row, idx)` with `idx` the held step (`+0x4cc`) when an attack component is given and the mode `FUN_00ee0be8` (row `+0x3d8`) is not 0, else 0; then, unless the row's name equals `InfernoDragon_EV1` (`FUN_01530770`), returns `FUN_0094a9cc(…, 0, P, …)` for mode 0 and `((t - (t / P) * P) * frames) / P` otherwise; for `InfernoDragon_EV1`, `FUN_0094a9cc(…, mode != 0, P, …)`. The wind-up flag `param_4 + 4` is zeroed on entry and only `FUN_0094a9cc` sets it
+    - libg: `FUN_0094a9cc` with its flag set: past the first cycle `((t - (P - u)) * L) / u`, the wind-up flag left unset
+    - libg: `FUN_00940d44` keeps the flag (`local_ac[0]`) at graphics `+0xa15` at the end of each update; on the update where it is set and `+0xa15` is not, it calls `FUN_0093e524`, which takes the step's (`FUN_00ee0e0c`) or the row's `AttackStartEffect` (`FUN_00ee05a8`) and spawns it through the graphics' hook `+0xc0`
+    - libg: `FUN_00ee0c98` reports an index outside `0` to the list's count (`+0x3d4`) and reads on
+    - table: `InfernoDragon` (`HitSpeed` 400, `VisualHitSpeed` 1200, `VariableDamageTime1` and `2` 2000: steps 0, 1, 2 in `Hittime`; `FileName` `sc/chr_baby_dragon.sc`, `BlueExportName` `inferno_dragon`), `InfernoDragon_EV1` (`AttackSequenceList` of four entries, each `VisualHitSpeed` 1200; `Manual`)
+    - asset: `legacy_vfx/effects.json` `inferno_dragon_attack_start`: a sound alone
+    - replay: a scratch Inferno Dragon replay (not committed): 24 `AttackStartEffect` cues in its first attack before, none after
+- version: 16.402.20; data and art 16.635.3
+- method: decompile reads; `AttackClipsTest`, `ClipClockTest`, `CueRulesTest`.
+- confidence: Known (code). **Believed**: that the out-of-bounds index lands on a step with 1200; that the clip holds its last frame past it.

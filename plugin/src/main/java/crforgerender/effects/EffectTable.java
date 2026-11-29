@@ -109,6 +109,9 @@ public final class EffectTable {
    *     for each unit it makes (docs/findings/deploy.md, "Who names a made unit's clip")
    * @param deathSpawnDeployFilter a character's or building's DeathSpawnDeployBaseAnim, or null: the clip its
    *     death spawn names for its units, ahead of its own deployFilter
+   * @param dashFilter a character's DashFilter, an export of the client's own filter file, or null: it
+   *     loops on the unit while its dash wind-up runs (docs/findings/dash-leap.md)
+   * @param dashCooldownMs the row's DashCooldown, the wind-up's length, where it has a dash filter
    */
   public record Row(
       Map<String, String> columns,
@@ -123,9 +126,17 @@ public final class EffectTable {
       String deployFilter,
       boolean useAnimator,
       String spawnDeployFilter,
-      String deathSpawnDeployFilter) {
+      String deathSpawnDeployFilter,
+      String dashFilter,
+      int dashCooldownMs) {
 
-    /** A row as before its makers' clips were read. */
+    /** A row as before colours were read. */
+    public Row(
+        Map<String, String> columns, boolean flyingBody, String projectile, boolean loopMove, Map<String, Integer> numbers) {
+      this(columns, flyingBody, projectile, loopMove, numbers, false, null, null, null, null, false);
+    }
+
+    /** A row as before its makers' clips and dash filter were read. */
     public Row(
         Map<String, String> columns,
         boolean flyingBody,
@@ -140,13 +151,7 @@ public final class EffectTable {
         boolean useAnimator) {
       this(
           columns, flyingBody, projectile, loopMove, numbers, kamikaze, filter, hitFilter, cloneFilter, deployFilter,
-          useAnimator, null, null);
-    }
-
-    /** A row as before colours were read. */
-    public Row(
-        Map<String, String> columns, boolean flyingBody, String projectile, boolean loopMove, Map<String, Integer> numbers) {
-      this(columns, flyingBody, projectile, loopMove, numbers, false, null, null, null, null, false);
+          useAnimator, null, null, null, 0);
     }
 
     int number(String column) {
@@ -382,7 +387,9 @@ public final class EffectTable {
         value.getString("deployFilter", null),
         value.getBoolean("useAnimator", false),
         value.getString("spawnDeployFilter", null),
-        value.getString("deathSpawnDeployFilter", null));
+        value.getString("deathSpawnDeployFilter", null),
+        value.getString("dashFilter", null),
+        value.getInt("dashCooldownMs", 0));
   }
 
   /**

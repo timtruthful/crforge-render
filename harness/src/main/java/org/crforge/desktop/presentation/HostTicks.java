@@ -2,7 +2,6 @@ package org.crforge.desktop.presentation;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import org.crforge.desktop.battle.BattleAdapter;
@@ -23,25 +22,24 @@ public final class HostTicks {
 
   /**
    * Tells a session's present state, then each step, as {@link PresentationHost#follow} does: the
-   * first frame carries no deaths, strikes or plays, and the log hears from the next step on; each
-   * later frame carries the card plays run since the last. Clear the
-   * session's step listener to stop; the log cannot be detached, and is left unread.
+   * first frame carries no deaths, strikes, plays or dash moments, and the log hears from the next
+   * step on; each later frame carries the card plays run since the last, each side's deploy area,
+   * the tick's dash moments, the forced animations and the animation parameters, as the host's own
+   * tell does. Clear the session's step listener to stop; the log cannot be detached, and is left
+   * unread.
    */
   public static void follow(BattleSession session, Consumer<TickFrame> sink) {
     TickEventLog events = new TickEventLog();
     TickPlays plays = new TickPlays(session.getBattle());
-    sink.accept(frame(session, events, plays));
+    DeployAreas areas = new DeployAreas(session.getBattle());
+    sink.accept(tell(session, events, plays, areas));
     session.getBattle().getWorld().addObserver(events);
-    session.setStepListener(() -> sink.accept(frame(session, events, plays)));
+    session.setStepListener(() -> sink.accept(tell(session, events, plays, areas)));
   }
 
-  /**
-   * A tick as the host tells it for what the sound reads: the deaths, strikes and card plays, and
-   * since the fork's API 1.5 and 1.6 the area effects' hit passes and each character's maker, as
-   * {@code PresentationHost.tellTick} builds them. The deploy areas, dashes, forced animations and
-   * animation parameters are left out, as before.
-   */
-  private static TickFrame frame(BattleSession session, TickEventLog events, TickPlays plays) {
+  /** One tick's frame, as {@code PresentationHost.tellTick} builds it. */
+  private static TickFrame tell(
+      BattleSession session, TickEventLog events, TickPlays plays, DeployAreas areas) {
     BattleFrame frame = BattleAdapter.frame(session);
     Set<Integer> present = new HashSet<>();
     for (EntityView view : frame.entities()) {
@@ -52,10 +50,10 @@ public final class HostTicks {
         events.drainDeaths(),
         events.drainStrikes(),
         plays.drain(),
-        List.of(),
-        List.of(),
-        Map.of(),
-        Map.of(),
+        session.match() == null ? List.of() : areas.sides(),
+        events.drainDashes(),
+        events.forcedAnimations(frame.tick(), present),
+        events.animationParameters(present),
         events.drainAreaHitPasses(),
         events.makers(frame.tick(), present));
   }

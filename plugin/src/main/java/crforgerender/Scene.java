@@ -15,6 +15,8 @@ import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 import org.crforge.presentation.AttackFrame;
+import org.crforge.presentation.DashFrame;
+import org.crforge.presentation.DashMoment;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
@@ -431,6 +433,17 @@ final class Scene {
 
       int lastAttackFrame = -1;
 
+      /**
+       * The ticks this unit's dash moments were told (fork PR #14), {@link DashClips#NONE} for none:
+       * the wind-up's start until its dash starts, and the dash's start and landing while it dashes
+       * (docs/findings/dash-leap.md).
+       */
+      int windUpTick = DashClips.NONE;
+
+      int dashStartTick = DashClips.NONE;
+
+      int dashLandTick = DashClips.NONE;
+
       Unit(int directions, int firstTick, SplittableRandom random) {
         this.firstTick = firstTick;
         facing = new Facing(directions);
@@ -596,6 +609,10 @@ final class Scene {
       for (EntityFrame entity : frame.entities()) {
         told.put(entity.id(), entity);
       }
+      Map<Integer, List<DashMoment>> dashes = new TreeMap<>();
+      for (DashFrame dash : frame.dashes()) {
+        dashes.computeIfAbsent(dash.id(), key -> new ArrayList<>()).add(dash.moment());
+      }
       Map<Integer, Unit> kept = new TreeMap<>();
       for (EntityFrame entity : frame.entities()) {
         Roster.Row row = row(entity);
@@ -630,6 +647,7 @@ final class Scene {
           unit.state = entity.state();
           unit.stateTick = frame.tick();
         }
+        dashMoments(unit, entity, dashes.getOrDefault(entity.id(), List.of()), frame.tick());
         if (row.turretMovement() >= 0 && (entity.headingX() != 0 || entity.headingY() != 0)) {
           unit.headingX = entity.headingX();
           unit.headingY = entity.headingY();
@@ -644,6 +662,28 @@ final class Scene {
       units.clear();
       units.putAll(kept);
       shots(frame);
+    }
+
+    /**
+     * Keeps a unit's told dash moments: a wind-up's start until the dash starts, and the dash's start
+     * and landing until the unit is told out of DASHING (DashClips).
+     */
+    private static void dashMoments(Unit unit, EntityFrame entity, List<DashMoment> moments, int tick) {
+      if (entity.state() != EntityState.DASHING) {
+        unit.dashStartTick = DashClips.NONE;
+        unit.dashLandTick = DashClips.NONE;
+      }
+      for (DashMoment moment : moments) {
+        switch (moment) {
+          case WINDUP_STARTED -> unit.windUpTick = tick;
+          case STARTED -> {
+            unit.windUpTick = DashClips.NONE;
+            unit.dashStartTick = tick;
+            unit.dashLandTick = DashClips.NONE;
+          }
+          case LANDED -> unit.dashLandTick = tick;
+        }
+      }
     }
 
     /**
@@ -1132,6 +1172,14 @@ final class Scene {
       if (ATTACK.equals(token) && unit.attackToken != null) {
         token = unit.attackToken;
       }
+      if (entity.state() == EntityState.MOVING
+          && !entity.deploying()
+          && DashClips.windingUp(unit.windUpTick, row.dash().cooldownMs(), tick)) {
+        // The client's MOVING branch takes slot 4 or 1 while the dash wind-up runs, over the
+        // charge's slot (docs/findings/dash-leap.md).
+        String windUp = DashClips.windUpToken(row, clips);
+        token = windUp != null ? windUp : token;
+      }
       if (token != null) {
         return tokenSprite(row, unit, entity, tick, x, y, clips, export, token, art, scale, lift, alpha);
       }
@@ -1216,13 +1264,19 @@ final class Scene {
       boolean scheduled = true;
       AttackTime attack = AttackTime.of(entity, row.loadTimeMs(), row.hitSpeedMs(), inState);
       if (token.startsWith("attack") && attack.periodMs() > 0 && label > 0) {
+        // A first-step VisualHitSpeed times the clip on it, by its own rule (AttackClips.timing).
+        int period = AttackClips.periodMs(row, attack.periodMs());
         frame =
-            ClipClock.attackFrame(
-                attack.timerMs(),
-                attack.periodMs(),
-                clip.durationMs(),
-                clip.frameCount(),
-                label);
+            switch (AttackClips.timing(row)) {
+              case LINEAR -> ClipClock.linearAttackFrame(attack.timerMs(), period, clip.frameCount());
+              case SCHEDULE_UNWRAPPED ->
+                  ClipClock.unwrappedAttackFrame(
+                      attack.timerMs(), period, clip.durationMs(), clip.frameCount(), label);
+              case SCHEDULE ->
+                  ClipClock.attackFrame(attack.timerMs(), period, clip.durationMs(), clip.frameCount(), label);
+            };
+      } else if (dashFrame(row, unit, entity, tick, token, clip) >= 0) {
+        frame = dashFrame(row, unit, entity, tick, token, clip);
       } else if (token.startsWith("deploy") && row.deployTimeMs() > 0) {
         frame =
             Math.min(
@@ -1235,6 +1289,22 @@ final class Scene {
       return new Sprite(
           entity.id(), entity.side(), row.name(), row.sc(), name, frame, unit.facing.mirrored(), x, y, lift, scale,
           0, clock * ClipClock.TICK_MS, alpha, scheduled);
+    }
+
+    /**
+     * The frame a run variant shows by its labels while a dash winds up, flies or lands
+     * (DashClips), or -1 where that rule does not time it.
+     */
+    private static int dashFrame(Roster.Row row, Unit unit, EntityFrame entity, int tick, String token, ScArt.Clip clip) {
+      if (!token.startsWith("dash") && !token.startsWith("jump")) {
+        return -1;
+      }
+      boolean dashing = entity.state() == EntityState.DASHING;
+      if (!dashing && entity.state() != EntityState.MOVING) {
+        return -1;
+      }
+      return DashClips.frame(
+          clip, row.dash(), dashing, unit.windUpTick, unit.dashStartTick, unit.dashLandTick, tick);
     }
 
     private void effect(
@@ -1305,6 +1375,11 @@ final class Scene {
       if (wanted.equals(CHARGE)) {
         // A charge whose slot has no clip takes slot 1 in the client, not the run.
         return clips.has(IDLE) ? IDLE : null;
+      }
+      if (wanted.equals("dash1") && clips.has("jump1")) {
+        // On 16.635 a dashing row's run variant is its jump1 where it has no dash1: the Mega
+        // Knight's carries the labels of the client's dash frame rule (DashClips).
+        return "jump1";
       }
       String moving = wanted.equals("dash1") || wanted.equals("jump1") ? "run1" : null;
       if (moving != null && clips.has(moving)) {

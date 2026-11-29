@@ -93,6 +93,24 @@ public final class Effects {
   /** The units shown in the charge's slot last tick: its effect plays as one takes it (charged). */
   private final Set<Integer> charging = new HashSet<>();
 
+  /** Each dashing unit's held DashEffect, by unit id, while it is told DASHING (dashing). */
+  private final Map<Integer, EffectRun> dashing = new HashMap<>();
+
+  /** Each unit's DashFilter while its told wind-up runs, by unit id (windUpLook). */
+  private final Map<Integer, WindUp> windUps = new HashMap<>();
+
+  /** A dash wind-up's filter on a unit, and the last tick its wind-up can run to. */
+  private static final class WindUp {
+    final Looks.Running filter;
+
+    final int lastTick;
+
+    WindUp(Looks.Running filter, int lastTick) {
+      this.filter = filter;
+      this.lastTick = lastTick;
+    }
+  }
+
   /** A lasting beam: whom it reaches, at which stage, and what plays it. */
   private static final class Beam {
     final int victimId;
@@ -210,7 +228,9 @@ public final class Effects {
       }
       charged(entity);
       lastingStart(entity);
+      dashing(entity);
     }
+    windUpsEnd();
     if (!first) {
       dashes(frame, now);
     }
@@ -414,6 +434,84 @@ public final class Effects {
       if (column != null && entity != null) {
         fire(column, entity);
       }
+      if (entity != null) {
+        windUpLook(dash, entity);
+      }
+    }
+  }
+
+  /**
+   * A dash wind-up's look: 16.402.20's character graphics update makes the row's DashFilter, looping
+   * and with its transform flag, while the targeting component's dash wind-up timer ({@code +0x48})
+   * is above 0, and drops it as the timer is not (docs/findings/dash-leap.md). The timer is loaded
+   * with DashCooldown as the wind-up starts, and stepped by 50 the same visit, so it runs out
+   * DashCooldown / 50 ticks on, where the dash starts. The API tells the start and the dash's start
+   * (fork PR #14), not the timer: the filter plays from the told start to the told dash start, or to
+   * where the timer would run out at an unscaled step, or to the unit's leaving. A wind-up cut short
+   * and a timer reloaded by the dash's start (a row with no DashLandingTime) are not told, nor a step
+   * a buff scales (docs/parity/effects.md, dash-filter).
+   */
+  private void windUpLook(DashFrame dash, EntityFrame entity) {
+    switch (dash.moment()) {
+      case WINDUP_STARTED -> {
+        Row row = entityRow(entity);
+        if (row == null || row.dashFilter() == null || row.dashCooldownMs() <= 0) {
+          return;
+        }
+        stopWindUp(entity.id());
+        Looks.Running filter = looks.start(entity.id(), table.ownFilter(row.dashFilter()), true, true);
+        if (filter != null) {
+          int ticks = (row.dashCooldownMs() + TICK_MS - 1) / TICK_MS;
+          windUps.put(entity.id(), new WindUp(filter, tick + ticks - 2));
+        }
+      }
+      case STARTED -> stopWindUp(entity.id());
+      case LANDED -> {
+        // Nothing of the wind-up's.
+      }
+    }
+  }
+
+  /** Drops the wind-up looks whose timer has run out by now. */
+  private void windUpsEnd() {
+    windUps.entrySet().removeIf(
+        held -> {
+          if (tick > held.getValue().lastTick) {
+            held.getValue().filter.stop();
+            return true;
+          }
+          return false;
+        });
+  }
+
+  private void stopWindUp(int id) {
+    WindUp held = windUps.remove(id);
+    if (held != null) {
+      held.filter.stop();
+    }
+  }
+
+  /**
+   * A dash's held effect: 16.402.20's character graphics update spawns the row's DashEffect at the unit,
+   * it as owner, while its logic state is 3 (DASHING) and it holds none, and stops it as the state is
+   * not, for a row that is not a building ({@code IsBuilding}, row {@code +0x573};
+   * docs/findings/dash-leap.md). Its own FollowParent keeps it to the unit. A unit first told
+   * dashing at a battle's first tick told takes it too, as what lasts starts there.
+   */
+  private void dashing(EntityFrame entity) {
+    boolean dash = entity.state() == EntityState.DASHING && entity.kind() == EntityKind.TROOP;
+    EffectRun held = dashing.get(entity.id());
+    if (dash && !dashing.containsKey(entity.id())) {
+      Row row = entityRow(entity);
+      String effect = row == null ? null : row.columns().get("DashEffect");
+      dashing.put(
+          entity.id(),
+          effect == null ? null : start(effect, entity, entity, entity.x(), entity.y(), 0, 0, Options.NONE));
+    } else if (!dash && dashing.containsKey(entity.id())) {
+      dashing.remove(entity.id());
+      if (held != null) {
+        held.stop();
+      }
     }
   }
 
@@ -464,6 +562,11 @@ public final class Effects {
       limit(last);
     }
     deathTold.remove(last.id());
+    EffectRun dash = dashing.remove(last.id());
+    if (dash != null) {
+      dash.stop();
+    }
+    windUps.remove(last.id());
     List<EffectRun> held = lasting.remove(last.id());
     if (held != null) {
       held.forEach(EffectRun::stop);

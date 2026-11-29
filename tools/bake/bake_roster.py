@@ -779,6 +779,26 @@ class ScFile:
         }, sorted(textures)
 
 
+DASH_COLUMNS = (
+    ("DashCooldown", "cooldownMs"),
+    ("DashConstantTime", "constantTimeMs"),
+    ("DashLandingTime", "landingTimeMs"),
+    ("JumpHeight", "jumpHeight"),
+)
+
+
+def character_dash(row):
+    """The columns client 16.402.20's character graphics update times a dash's clips by, or None.
+
+    The wind-up runs `DashCooldown` (row `+0x448`), the flight `DashConstantTime` (`+0x6a4`), the
+    landing hold `DashLandingTime` (`+0x6a8`), and a row with `JumpHeight` (`+0x44c`) shows its run
+    variant through the wind-up (docs/findings/dash-leap.md). Written only where a row sets one, so
+    other rows' entries are unchanged.
+    """
+    dash = {key: number(row, column) for column, key in DASH_COLUMNS if number(row, column) > 0}
+    return dash or None
+
+
 def character_hiding(row):
     """The columns that pick a hiding row's frames, or None for a row that does not hide while it
     does not attack (docs/findings/hiding-buildings.md)."""
@@ -905,6 +925,9 @@ def row_art(rows, name, kind, row, load_sc, gaps):
             # set, so other rows' entries are unchanged.
             if truthy(row.get("IngamePathfindVisible")):
                 entry["ingamePathfindVisible"] = True
+            dash = character_dash(row)
+            if dash:
+                entry["dash"] = dash
         shadow = character_shadow(row, name, gaps)
         if shadow:
             entry["shadow"] = shadow

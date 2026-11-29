@@ -46,6 +46,33 @@ final class ClipClock {
   }
 
   /**
+   * The frame of an attack clip on W-05's schedule without the wrap past its first cycle, as client
+   * 16.402.20's schedule ({@code FUN_0094a9cc}) runs with its mode flag set: in the first cycle as
+   * {@link #attackFrame}, after it {@code (t - (P - lead)) * label / lead}, held to the clip's last
+   * frame (**Believed**: what the clip shows past its last frame was not read).
+   */
+  static int unwrappedAttackFrame(int timerMs, int periodMs, int durationMs, int frames, int label) {
+    if (timerMs < periodMs) {
+      return attackFrame(timerMs, periodMs, durationMs, frames, label);
+    }
+    int window = Math.min(periodMs, durationMs);
+    int lead = Math.max(1, window * label / frames);
+    return Math.max(0, Math.min((timerMs - (periodMs - lead)) * label / lead, frames - 1));
+  }
+
+  /**
+   * The frame of an attack clip run linearly over a period, as client 16.402.20's frame routine
+   * ({@code FUN_00945244}) runs a row with a first-step VisualHitSpeed in a mode other than {@code
+   * None}: {@code (t mod P) * frames / P}.
+   */
+  static int linearAttackFrame(int timerMs, int periodMs, int frames) {
+    if (periodMs <= 0) {
+      return 0;
+    }
+    return Math.max(0, Math.min(timerMs % periodMs * frames / periodMs, frames - 1));
+  }
+
+  /**
    * Whether {@link #attackFrame} shows the follow-through of the hit the timer last reached, after
    * its label, rather than the wind-up to the next hit or the rest frame before it: from the first
    * hit on, while the cycle is short of the clip's window less its lead.
