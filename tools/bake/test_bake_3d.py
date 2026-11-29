@@ -176,7 +176,7 @@ def f32(value):
     return ("u32", struct.unpack("<I", struct.pack("<f", value))[0])
 
 
-def rmat(parent=None, shader=None, blend=None, textures=(), floats=(), vectors=(), bools=()):
+def rmat(parent=None, shader=None, blend=None, textures=(), floats=(), vectors=(), bools=(), cull=None):
     """A .rmat as the package writes one: textures, floats and bools are (name, value) pairs, and
     vectors (name, {component: value}) of 4 floats, or (name, {component: value}, size), which leave
     out the components they do not state."""
@@ -191,6 +191,8 @@ def rmat(parent=None, shader=None, blend=None, textures=(), floats=(), vectors=(
         root[5] = ("str", shader)
     if blend is not None:
         root[6] = ("u32", blend)
+    if cull is not None:
+        root[7] = ("u32", cull)
     return flatbuffer(root)
 
 
@@ -369,9 +371,11 @@ class Materials(unittest.TestCase):
         material = read_rmat(rmat(parent="sc3d/base.rmat", blend=5, textures=[("maskTex", "m.ktx"), ("diffuseTex", "")], floats=[("fr_IOR", 1.5)]))
         self.assertEqual(
             material,
-            {"parent": "sc3d/base.rmat", "shader": None, "blend": 5, "textures": {"diffuseTex": "", "maskTex": "m.ktx"}, "values": {"fr_IOR": 1.5}},
+            {"parent": "sc3d/base.rmat", "shader": None, "blend": 5, "cull": None, "textures": {"diffuseTex": "", "maskTex": "m.ktx"}, "values": {"fr_IOR": 1.5}},
         )
         self.assertEqual(read_rmat(BASE_PBR)["shader"], "uber_pbr")
+        # Field 7, the cull mode, as an effect material states it (0, none).
+        self.assertEqual(read_rmat(rmat(shader="vfx_mask2", blend=6, cull=0))["cull"], 0)
 
     def test_a_rmat_gives_its_vectors_with_the_components_it_leaves_out_as_0_and_its_bools(self):
         material = read_rmat(rmat(vectors=[("mask_rgba_selector", {3: 1.0}), ("mainTex_UV", {0: 0.9, 1: 1.0, 2: 0.15, 3: 0.1})], bools=[("enableDissolve", True), ("color_as_alpha", False)]))
@@ -395,6 +399,7 @@ class Materials(unittest.TestCase):
                 "shader": "uber_pbr",
                 "blends": [],
                 "blend": None,
+                "cull": 2,
                 "textures": {"diffuseTex": "eye.ktx", "normalTex": ""},
                 "values": {"emissiveStrength": 1.0},
             },
@@ -414,16 +419,25 @@ class Materials(unittest.TestCase):
             "assets/vfx.rmat": rmat(shader="vfx_mask2", blend=6),
             "assets/screen.rmat": rmat(parent="vfx.rmat", blend=3),
             "assets/fresnel.rmat": rmat(shader="vfx_fresnel_simple", blend=5),
+            "assets/bubble.rmat": rmat(parent="base.rmat", blend=6, textures=[("diffuseTex", "g.ktx")]),
+            "assets/invisible.rmat": rmat(parent="base.rmat", blend=3),
+            "assets/shine.rmat": rmat(parent="base.rmat", blend=5, bools=[("enableFresnel", True)]),
+            "assets/over_glass.rmat": rmat(parent="glass.rmat"),
             "assets/glass.rmat": rmat(parent="base.rmat", blend=5, textures=[("diffuseTex", "g.ktx")]),
             "assets/normal.rmat": rmat(parent="base.rmat", textures=[("normalTex", "n.ktx")]),
             "assets/base.rmat": BASE_PBR,
         }
         read, _ = package(files)
-        for path in ("assets/wings.rmat", "assets/screen.rmat", "assets/fresnel.rmat", "assets/glass.rmat"):
+        for path in ("assets/wings.rmat", "assets/screen.rmat", "assets/fresnel.rmat", "assets/bubble.rmat", "assets/invisible.rmat", "assets/shine.rmat", "assets/over_glass.rmat"):
             with self.assertRaises(Refused, msg=path):
                 check_override(resolve_rmat(path, read))
         # No diffuse of its own is drawn: the override is laid over the embedded material.
         check_override(resolve_rmat("assets/normal.rmat", read))
+        # An uber_pbr override blended by alpha (5), as the hero Berserker's bear mask is, is drawn,
+        # culling back faces where it states no cull mode.
+        glass = resolve_rmat("assets/glass.rmat", read)
+        check_override(glass)
+        self.assertEqual((glass["blend"], glass["cull"]), (5, 2))
 
     def test_an_override_is_laid_over_the_embedded_materials_textures(self):
         # GiantHero's mat_hero_giant_lod1: only normalTex, over base_pbr's empty slots. The client
@@ -596,7 +610,7 @@ class Scenes(unittest.TestCase):
             with self.assertRaises(Refused):
                 rider_states({"Idle": clip, "Odd": state})
 
-    def test_a_rider_is_not_drawn_on_a_placed_carrier_or_a_bone_its_model_lacks_with_each_reason(self):
+    def test_a_rider_is_not_drawn_on_a_bone_its_model_lacks(self):
         prefab = self.prefab()
         prefab["data"]["children"][0]["components"].append(
             {"objectType": 5022, "MountPoints": [{"BoneName": "mountbone_s", "Rider": "sc3d/rhino_battle | u"}]}
@@ -604,7 +618,8 @@ class Scenes(unittest.TestCase):
         part = prefab_parts(prefab)
         model = {"nodes": [{"name": "root", "parent": -1, "t": [0, 0, 0], "r": [0, 0, 0, 1], "s": [1, 1, 1]}]}
         gaps, images = [], []
-        # Neither reason needs the rider's prefab read, so no context is given.
+        # The reason needs no rider's prefab read, so no context is given. The carrier's model node is
+        # placed and scaled, which no longer stops a rider: the client's bone matrices hold it.
         self.assertEqual(bake_riders(None, "Carrier", prefab, part, model, {}, gaps, images), [])
         self.assertEqual(
             gaps,
@@ -613,7 +628,7 @@ class Scenes(unittest.TestCase):
                     "actor": "Carrier",
                     "mountPoint": "mountbone_s",
                     "rider": "sc3d/rhino_battle",
-                    "why": "not drawn: the carrier's model node is placed or scaled; the carrier's model has no one bone mountbone_s",
+                    "why": "not drawn: the carrier's model has no one bone mountbone_s",
                 }
             ],
         )
@@ -628,8 +643,13 @@ class Scenes(unittest.TestCase):
         }
         # The bone moves to (1.5, 2, 0) on frame 1, (3, 4, 0) under its parent's scale of 2: 5 from the origin.
         clip = {"fps": 30, "frames": 2, "nodes": [{"node": 1, "trs": [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1.5, 2, 0, 0, 0, 0, 1, 1, 1, 1]}]}
-        self.assertAlmostEqual(bone_reach(model, {"c": clip}, 1), 5.0)
-        self.assertAlmostEqual(bone_reach(model, {"c": clip}, 0), 0.0)
+        still = {"pos": [0.0, 0.0, 0.0], "scl": [1.0, 1.0, 1.0]}
+        self.assertAlmostEqual(bone_reach(model, {"c": clip}, 1, still), 5.0)
+        self.assertAlmostEqual(bone_reach(model, {"c": clip}, 0, still), 0.0)
+        # A model node scaled by 2 and placed 4 down y takes (3, 4, 0) to (6, 4, 0): about 7.21.
+        placed = {"pos": [0.0, -4.0, 0.0], "scl": [2.0, 2.0, 2.0]}
+        self.assertAlmostEqual(bone_reach(model, {"c": clip}, 1, placed), math.sqrt(52.0), places=5)
+        self.assertAlmostEqual(bone_reach(model, {"c": clip}, 0, placed), 4.0)
 
     def test_reachable_states_are_baked_with_their_loop_and_markers(self):
         asm = {

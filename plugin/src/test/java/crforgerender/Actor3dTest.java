@@ -1286,11 +1286,57 @@ class Actor3dTest {
   }
 
   @Test
-  void aRiderOnAPlacedCarrierOrAtANodeThatIsNotItsBoneIsRefused() {
-    assertThatThrownBy(() -> Actor3d.parse(riderActor(false, "\"prefab\":{\"pos\":[0,0.25,0],\"scl\":[1,1,1]}")))
-        .isInstanceOf(IllegalArgumentException.class);
+  void aRiderAtANodeThatIsNotItsBoneIsRefused() {
     assertThatThrownBy(() -> Actor3d.parse(riderActor(false, AT_THE_ORIGIN).replace("\"node\":1,", "\"node\":2,")))
         .isInstanceOf(IllegalArgumentException.class);
+    // A carrier whose model node is placed and scaled hangs its rider: the client's bone matrices
+    // hold the model node (docs/findings/3d-more-actors.md, "Mount points").
+    assertThat(Actor3d.parse(riderActor(false, PLACED)).riders).hasSize(1);
+  }
+
+  private static final String PLACED = "\"prefab\":{\"pos\":[0,0.25,0],\"scl\":[1.1,1.1,1.1]}";
+
+  @Test
+  void aRiderOnAPlacedCarrierHangsWhereTheCarriersModelNodeTakesItsBone() {
+    // The bone a quarter turn about z, scaled by 3, at (1, 2, 3) in the carrier's model; the
+    // carrier's model node scales it by 1.1 and moves it 0.25 along y: (1.1, 2.45, 3.3), turned as
+    // before, the scale left out.
+    float[] bone = Pose3d.trs(new float[] {1, 2, 3}, 0, new float[] {0, 0, QUARTER, QUARTER}, 0, new float[] {3, 3, 3}, 0);
+    Actor3d carrier = Actor3d.parse(riderActor(false, PLACED));
+    assertThat(Pose3d.mount(carrier, bone))
+        .containsExactly(new float[] {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 1.1f, 2.45f, 3.3f, 1}, within(1e-5f));
+    // A carrier at the origin places the bone as it is.
+    assertThat(Pose3d.mount(Actor3d.parse(riderActor(false, AT_THE_ORIGIN)), bone)).containsExactly(Pose3d.mount(bone), within(1e-6f));
+  }
+
+  @Test
+  void anAlphaBlendedUberPbrMaterialCarriesItsCullModeAndOthersAreOpaque() {
+    Actor3d actor =
+        Actor3d.parse(
+            riderActor(false, PLACED)
+                .replace(
+                    "\"Giantling_rider0_0_diffuse.png\",\"srgb\":true}",
+                    "\"Giantling_rider0_0_diffuse.png\",\"srgb\":true,\"blend\":\"alpha\",\"cull\":\"back\"}"));
+    Actor3d.Texture mask = actor.riders.get(0).actor().textures.get(0);
+    assertThat(mask.alpha()).isTrue();
+    assertThat(mask.cull()).isEqualTo("back");
+    assertThat(actor.textures.get(0).alpha()).isFalse();
+    assertThat(actor.textures.get(0).cull()).isNull();
+    for (String odd :
+        List.of(
+            "\"blend\":\"additive_alpha\",\"cull\":\"back\"",
+            "\"blend\":\"alpha\"",
+            "\"cull\":\"back\"",
+            "\"blend\":\"alpha\",\"cull\":\"sideways\"")) {
+      assertThatThrownBy(
+              () ->
+                  Actor3d.parse(
+                      riderActor(false, AT_THE_ORIGIN)
+                          .replace(
+                              "\"Giantling_rider0_0_diffuse.png\",\"srgb\":true}",
+                              "\"Giantling_rider0_0_diffuse.png\",\"srgb\":true," + odd + "}")))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
   }
 
   @Test

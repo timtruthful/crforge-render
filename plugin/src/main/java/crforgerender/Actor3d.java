@@ -35,8 +35,18 @@ final class Actor3d {
   /**
    * A material's diffuse texture as the bake wrote it, and whether its colours are sRGB-encoded; for
    * an effect material, its {@link Effect}, and its file is the effect's {@code mainTex}.
+   *
+   * @param alpha whether the material is an {@code uber_pbr} one blended by its alpha (a {@code .rmat}
+   *     field 6 of 5): drawn after the opaque parts, its alpha the diffuse texture's
+   *     (docs/findings/3d-more-actors.md, "Alpha uber_pbr")
+   * @param cull for such a material, the faces client 16.402.20 culls, {@code back}, {@code front}
+   *     or {@code none}; null for any other, which is drawn double-sided
    */
-  record Texture(String file, boolean srgb, Effect effect) {}
+  record Texture(String file, boolean srgb, Effect effect, boolean alpha, String cull) {
+    Texture(String file, boolean srgb, Effect effect) {
+      this(file, srgb, effect, false, null);
+    }
+  }
 
   /**
    * A {@code vfx_mask2} effect material, drawn after the opaque parts with its blend mode
@@ -148,8 +158,8 @@ final class Actor3d {
    * client sets the rider's place to the bone's translation and rotation each update, without the
    * bone's scale, and gives its ASM the carrier's state by name ({@link Actors3d}).
    *
-   * @param boneReach the furthest the bone's origin goes from the carrier's origin in any frame of
-   *     its clips, for the image's size
+   * @param boneReach the furthest the bone's origin goes from the carrier's prefab origin in any
+   *     frame of its clips, where the carrier's model node places it, for the image's size
    */
   record Rider(String bone, int node, float boneReach, Actor3d actor) {}
 
@@ -419,11 +429,21 @@ final class Actor3d {
     List<Texture> textureList = new ArrayList<>();
     for (JsonValue texture : root.get("textures")) {
       JsonValue effect = texture.get("effect");
+      String blend = texture.getString("blend", null);
+      String cull = texture.getString("cull", null);
+      if (blend != null && (!blend.equals("alpha") || effect != null)) {
+        throw new IllegalArgumentException(texture.getString("material") + " has blend " + blend + ", not one drawn");
+      }
+      if ((blend == null) != (cull == null) || (cull != null && !List.of("back", "front", "none").contains(cull))) {
+        throw new IllegalArgumentException(texture.getString("material") + " has cull " + cull + " for blend " + blend);
+      }
       textureList.add(
           new Texture(
               texture.getString("file"),
               texture.getBoolean("srgb"),
-              effect == null ? null : Effect.parse(texture.getString("material"), effect)));
+              effect == null ? null : Effect.parse(texture.getString("material"), effect),
+              blend != null,
+              cull));
     }
     textures = List.copyOf(textureList);
     List<Part> partList = new ArrayList<>();
@@ -622,11 +642,6 @@ final class Actor3d {
     List<Rider> riderList = new ArrayList<>();
     JsonValue riding = carrier == null ? root.get("riders") : null;
     if (riding != null) {
-      if (!java.util.Arrays.equals(modelPos, new float[] {0, 0, 0})
-          || !java.util.Arrays.equals(modelScale, new float[] {1, 1, 1})) {
-        // The bone's matrix is the carrier's skin's; whether it holds the model node is not read.
-        throw new IllegalArgumentException(name + " hangs a rider but its model node is placed or scaled");
-      }
       int index = 0;
       for (JsonValue rider : riding) {
         int node = rider.getInt("node");

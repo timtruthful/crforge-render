@@ -32,6 +32,12 @@ import java.util.function.Predicate;
  * maps it, depth-tested against the opaque meshes but not writing depth (docs/findings/3d-more-actors.md,
  * "The hero Wizard's wings"). The target holds colour premultiplied by its alpha, so a part added
  * onto nothing still shows when the image is laid over the arena.
+ *
+ * <p>An {@code uber_pbr} material blended by its alpha (the hero Berserker's bear mask) is drawn
+ * after the opaque parts too, by the same stand-in shading, its alpha the diffuse texture's as the
+ * game's shader has it, blended as client 16.402.20 blends a {@code .rmat} field 6 of 5, culling the
+ * faces its field 7 names, depth-tested but not writing depth (approximated: the client's depth
+ * write for it is not read; docs/findings/3d-more-actors.md, "Alpha uber_pbr").
  */
 final class ActorPainter implements AutoCloseable {
 
@@ -73,12 +79,13 @@ final class ActorPainter implements AutoCloseable {
       uniform vec3 u_light;
       uniform vec3 u_ambient;
       uniform float u_srgb;
+      uniform float u_alpha;
       void main() {
         vec4 texel = texture2D(u_texture, v_uv);
         vec3 albedo = mix(texel.rgb, pow(texel.rgb, vec3(2.2)), u_srgb);
         float lambert = max(dot(normalize(v_normal), u_toLight), 0.0);
         vec3 lit = albedo * (pow(u_ambient, vec3(2.2)) + u_light * lambert);
-        gl_FragColor = vec4(mix(lit, pow(lit, vec3(1.0 / 2.2)), u_srgb), 1.0);
+        gl_FragColor = vec4(mix(lit, pow(lit, vec3(1.0 / 2.2)), u_srgb), mix(1.0, texel.a, u_alpha));
       }
       """;
 
@@ -259,7 +266,7 @@ final class ActorPainter implements AutoCloseable {
           posed(
               rider,
               Pose3d.world(rider, riderClip, pose.frame()),
-              Pose3d.mount(world[actor.riders.get(k).node()]),
+              Pose3d.mount(actor, world[actor.riders.get(k).node()]),
               shown.yaw());
     }
 
@@ -294,12 +301,27 @@ final class ActorPainter implements AutoCloseable {
     shader.setUniformf("u_light", c[0] * strength, c[1] * strength, c[2] * strength);
     float[] a = actor.ambient;
     shader.setUniformf("u_ambient", a[0], a[1], a[2]);
-    opaque(actor, mesh, part -> shown.shows(state, part));
+    shader.setUniformf("u_alpha", 0f);
+    opaque(actor, mesh, part -> shown.shows(state, part), false);
     for (int k = 0; k < riders; k++) {
       Actor3d.State riderState = riderStates[k];
       Scene.RiderPose pose = shown.riders().get(k);
-      opaque(actor.riders.get(k).actor(), riderMeshes[k], part -> pose.shows(riderState, part));
+      opaque(actor.riders.get(k).actor(), riderMeshes[k], part -> pose.shows(riderState, part), false);
     }
+    // The alpha-blended uber_pbr parts, in the model's order, the carrier's then each rider's. The
+    // client's order for its transparent meshes is not read.
+    Gdx.gl.glEnable(GL20.GL_BLEND);
+    Gdx.gl.glBlendFuncSeparate(
+        GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    Gdx.gl.glDepthMask(false);
+    shader.setUniformf("u_alpha", 1f);
+    opaque(actor, mesh, part -> shown.shows(state, part), true);
+    for (int k = 0; k < riders; k++) {
+      Actor3d.State riderState = riderStates[k];
+      Scene.RiderPose pose = shown.riders().get(k);
+      opaque(actor.riders.get(k).actor(), riderMeshes[k], part -> pose.shows(riderState, part), true);
+    }
+    Gdx.gl.glDisable(GL20.GL_CULL_FACE);
     boolean[] effectBound = {false};
     effects(actor, mesh, part -> shown.shows(state, part), half, seconds, effectBound, actor);
     for (int k = 0; k < riders; k++) {
@@ -346,12 +368,24 @@ final class ActorPainter implements AutoCloseable {
     return mesh;
   }
 
-  /** An actor's opaque parts that show, each with its material's diffuse texture. */
-  private void opaque(Actor3d actor, Mesh mesh, Predicate<Actor3d.Part> shows) {
+  /**
+   * An actor's opaque parts that show, or with alpha its alpha-blended {@code uber_pbr} ones, each
+   * with its material's diffuse texture; a blended one culls the faces its material names.
+   */
+  private void opaque(Actor3d actor, Mesh mesh, Predicate<Actor3d.Part> shows, boolean alpha) {
     for (Actor3d.Part part : actor.parts) {
       Actor3d.Texture diffuse = actor.textures.get(part.texture());
-      if (diffuse.effect() != null || !shows.test(part)) {
+      if (diffuse.effect() != null || diffuse.alpha() != alpha || !shows.test(part)) {
         continue;
+      }
+      if (alpha) {
+        if (diffuse.cull().equals("none")) {
+          Gdx.gl.glDisable(GL20.GL_CULL_FACE);
+        } else {
+          // Front faces wind counter-clockwise, as glTF has them and GL takes by default.
+          Gdx.gl.glEnable(GL20.GL_CULL_FACE);
+          Gdx.gl.glCullFace(diffuse.cull().equals("back") ? GL20.GL_BACK : GL20.GL_FRONT);
+        }
       }
       texture(diffuse.file()).bind(0);
       shader.setUniformf("u_srgb", diffuse.srgb() ? 1f : 0f);

@@ -127,12 +127,36 @@ final class Pose3d {
   }
 
   /**
-   * Where a rider is placed in its carrier's model, from the bone's matrix there: the bone's
-   * translation and its rotation, each axis brought to unit length, so the bone's scale is left out,
-   * as client 16.402.20's mount component sets a rider's node from the bone's matrix decomposed into
-   * translation, rotation and scale, the scale unused ({@code FUN_008f116c}, {@code FUN_01537810};
-   * docs/findings/3d-more-actors.md, "Mount points"). An axis of length 0 is kept as it is, as the
-   * client's decomposition divides by 1 there.
+   * Where a rider is placed under its carrier's prefab root: the bone's matrix in the carrier's
+   * model, placed and scaled by the carrier's model node as client 16.402.20's bone matrices hold it
+   * (each the model node's world matrix times the bone's in the model, {@code FUN_0142cc64}; the
+   * rider's root, a child of the carrier's root, is set to it as a world place, {@code
+   * FUN_01429b10}; docs/findings/3d-more-actors.md, "Mount points"), then {@link #mount(float[])}.
+   * The model node is not turned (the bake refuses one that is).
+   *
+   * @param carrier the actor whose model node places the bone
+   * @param bone the bone's matrix in the carrier's model, from {@link #world}
+   */
+  static float[] mount(Actor3d carrier, float[] bone) {
+    float[] placed = bone.clone();
+    for (int column = 0; column < 4; column++) {
+      for (int row = 0; row < 3; row++) {
+        placed[4 * column + row] *= carrier.modelScale[row];
+      }
+    }
+    for (int row = 0; row < 3; row++) {
+      placed[12 + row] += carrier.modelPos[row];
+    }
+    return mount(placed);
+  }
+
+  /**
+   * Where a rider is placed, from its bone's placed matrix ({@link #mount(Actor3d, float[])}): the
+   * bone's translation and its rotation, each axis brought to unit length, so the bone's scale is
+   * left out, as client 16.402.20's mount component sets a rider's node from the bone's matrix
+   * decomposed into translation, rotation and scale, the scale unused ({@code FUN_008f116c}, {@code
+   * FUN_01537810}; docs/findings/3d-more-actors.md, "Mount points"). An axis of length 0 is kept as
+   * it is, as the client's decomposition divides by 1 there.
    */
   static float[] mount(float[] bone) {
     float[] place = bone.clone();

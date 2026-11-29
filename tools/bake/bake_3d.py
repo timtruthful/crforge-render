@@ -177,6 +177,11 @@ RMAT_PARENT = 1
 RMAT_VARIABLES = 2
 RMAT_SHADER = 5
 RMAT_BLEND = 6
+# Field 7, the cull mode (client 16.402.20's parser sets it on the material, FUN_01416a74; its GL
+# state code culls none for 0, front faces for 1 and back faces for 2, FUN_015786dc): unstated, 2.
+RMAT_CULL = 7
+RMAT_DEFAULT_CULL = 2
+CULL_MODES = {0: "none", 1: "front", 2: "back"}
 VARIABLE_NAME = 0
 VARIABLE_TYPE = 1
 VARIABLE_VALUE = 2
@@ -189,6 +194,12 @@ BOOL_VARIABLE = 7
 # and 6 adds the colour times its alpha onto it. These two are the blends an effect material is
 # drawn with; another is refused.
 EFFECT_BLENDS = {5: "alpha", 6: "additive_alpha"}
+# The blends an uber_pbr material is drawn with (docs/findings/3d-more-actors.md, "Alpha uber_pbr"):
+# 5 only, the one a baked row reaches (the hero Berserker's bear mask). Its shader's alpha is the
+# diffuse texture's alpha, without FRESNEL (sc3d/shaders/uber_pbr.frag.shader, all 256 variants);
+# with FRESNEL a Fresnel term is added to it, which is not drawn, so a blended uber_pbr material
+# that sets enableFresnel is refused.
+UBER_BLENDS = {5: "alpha"}
 # The effect shader drawn, with its uniforms as its fragment shader declares them, each with the
 # number of floats it holds, and the texture slots each of its keywords samples
 # (sc3d/shaders/vfx_mask2.frag.shader; docs/findings/3d-more-actors.md, "The hero Wizard's wings").
@@ -312,6 +323,7 @@ def read_rmat(data):
             "parent": string(root[RMAT_PARENT]) if RMAT_PARENT in root else None,
             "shader": string(root[RMAT_SHADER]) if RMAT_SHADER in root else None,
             "blend": u32(root[RMAT_BLEND]) if RMAT_BLEND in root else None,
+            "cull": u32(root[RMAT_CULL]) if RMAT_CULL in root else None,
             "textures": dict(sorted(textures.items())),
             "values": dict(sorted(values.items())),
         }
@@ -325,14 +337,17 @@ def resolve_rmat(path, read):
     first .rmat's field 6: client 16.402.20 sets it from the .rmat it parses, not from the base
     material, and none is blending off), and each texture slot's path and each other value from the
     nearest .rmat that states it. read takes a package path and gives its bytes."""
-    chain, shader, blends, textures, values, blend = [], None, [], {}, {}, None
+    chain, shader, blends, textures, values, blend, cull = [], None, [], {}, {}, None, None
     while path is not None:
         if path in chain or len(chain) == RMAT_CHAIN_LIMIT:
             raise Refused("the .rmat chain from %s does not end" % chain[0])
         chain.append(path)
         material = read_rmat(read(path))
         if len(chain) == 1:
+            # The parser sets the blend and the cull mode from the .rmat it parses, each with its
+            # default when unstated, after building over the base (FUN_013c5bac).
             blend = material["blend"]
+            cull = RMAT_DEFAULT_CULL if material["cull"] is None else material["cull"]
         if material["shader"] is not None and shader is None:
             shader = material["shader"]
         if material["blend"] is not None:
@@ -347,6 +362,7 @@ def resolve_rmat(path, read):
         "shader": shader,
         "blends": blends,
         "blend": blend,
+        "cull": cull,
         "textures": dict(sorted(textures.items())),
         "values": dict(sorted(values.items())),
     }
@@ -354,10 +370,11 @@ def resolve_rmat(path, read):
 
 def check_override(resolved):
     """Refuses a resolved override that would not be drawn as the game draws it. An uber_pbr
-    override is laid over the mesh's embedded material (overlay_textures) and drawn opaque, so one
-    whose chain states field 6 is refused: the blend mode it states is not drawn for uber_pbr. A
-    vfx_mask2 override is used as it is, and drawn with its blend mode, which must be one of
-    EFFECT_BLENDS. Any other shader is refused."""
+    override is laid over the mesh's embedded material (overlay_textures) and drawn opaque, or, where
+    its first .rmat states field 6, blended by it, which must be one of UBER_BLENDS, without
+    FRESNEL; a field 6 stated only further up the chain is not the client's blend, and is refused as
+    a check on that reading (no override has one). A vfx_mask2 override is used as it is, and drawn
+    with its blend mode, which must be one of EFFECT_BLENDS. Any other shader is refused."""
     source = resolved["chain"][0]
     if resolved["shader"] == EFFECT_SHADER:
         if resolved["blend"] not in EFFECT_BLENDS:
@@ -365,8 +382,10 @@ def check_override(resolved):
         return
     if resolved["shader"] != DRAWN_SHADER:
         raise Refused("the material override %s resolves to shader %s" % (source, resolved["shader"]))
-    if resolved["blends"]:
+    if resolved["blends"] and (resolved["blend"] not in UBER_BLENDS or len(resolved["blends"]) != 1):
         raise Refused("the material override %s states field 6, the blend mode, %s" % (source, resolved["blends"]))
+    if resolved["blend"] is not None and resolved["values"].get("enableFresnel"):
+        raise Refused("the blended material override %s sets enableFresnel, which adds to its alpha" % source)
 
 
 def effect_material(resolved):
@@ -1458,6 +1477,10 @@ def bake_model(context, label, part, states, gaps, gap):
         }
         if override is not None:
             texture["override"] = override["resolved"]["chain"]
+            if override["resolved"]["blend"] is not None:
+                # Written only for a blended material, so every other texture's bytes stay.
+                texture["blend"] = UBER_BLENDS[override["resolved"]["blend"]]
+                texture["cull"] = CULL_MODES[override["resolved"]["cull"]]
         textures.append(texture)
         images.append((texture["file"], image))
         for slot in sorted(slots):
@@ -1481,13 +1504,17 @@ def rider_states(states):
             raise Refused("the rider's ASM state %s holds a hide until the state changes" % name)
 
 
-def bone_reach(model, clips, bone):
-    """The furthest a bone's origin goes from the model's origin over every frame of its clips."""
+def bone_reach(model, clips, bone, part):
+    """The furthest a bone's origin goes from the prefab's origin over every frame of its clips, where
+    the model node (part, not turned: prefab_parts) places and scales it, as the client's bone
+    matrices hold it (docs/findings/3d-more-actors.md, "Mount points")."""
     reach = 0.0
     for clip in clips.values():
         for frame in range(clip["frames"]):
             world = world_matrices(model["nodes"], pose_at(model, clip, frame))
-            reach = max(reach, math.sqrt(sum(v * v for v in apply4(world[bone], (0, 0, 0)))))
+            origin = apply4(world[bone], (0, 0, 0))
+            placed = [o * s + p for o, s, p in zip(origin, part["scl"], part["pos"])]
+            reach = max(reach, math.sqrt(sum(v * v for v in placed)))
     return reach
 
 
@@ -1504,10 +1531,6 @@ def bake_riders(context, name, prefab, part, model, clips, gaps, images):
         label = "%s_rider%d" % (name, index)
         gap = {"actor": name, "mountPoint": point["bone"], "rider": point["rider"]}
         reasons = []
-        if part["pos"] != [0.0, 0.0, 0.0] or part["scl"] != [1.0, 1.0, 1.0]:
-            # The bone's matrix is the skin's; whether it holds the carrier's model node's place and
-            # scale is not read, so only a carrier whose model node leaves it alone is drawn.
-            reasons.append("the carrier's model node is placed or scaled")
         try:
             if names.count(point["bone"]) != 1:
                 raise Refused("the carrier's model has no one bone %s" % point["bone"])
@@ -1535,7 +1558,7 @@ def bake_riders(context, name, prefab, part, model, clips, gaps, images):
             {
                 "bone": point["bone"],
                 "node": bone,
-                "boneReach": rounded(bone_reach(model, clips, bone)),
+                "boneReach": rounded(bone_reach(model, clips, bone, part)),
                 "rider": point["rider"],
                 "prefab": rider_part,
                 "textures": textures,
