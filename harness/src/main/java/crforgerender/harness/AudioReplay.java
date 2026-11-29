@@ -17,7 +17,9 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import org.crforge.core.battle.data.GameTables;
 import org.crforge.desktop.battle.BattleSession;
@@ -34,8 +36,9 @@ import org.crforge.presentation.BattleStart;
  *   <li>the cues differ from the committed {@code <trace>.cues.txt}.
  * </ul>
  *
- * <p>A sub-folder of replays is a sweep: its cues are held to one hash, {@code <folder>.cues.sha256},
- * and no log, since the sweep's logs are long and each is a plain function of its trace.
+ * <p>A sub-folder of replays is a sweep: each battle's cues are held to one hash, a file of its own
+ * in {@code <folder>.cues/} ({@link SweepHashes}), and no log, since the sweep's logs are long and each
+ * is a plain function of its trace. A sub-folder with no replay (a sweep's hash folders) is none.
  *
  * <p>With the property {@code crforgerender.mixdown} naming a folder, each single trace's offline mix
  * is also written there, and its hash printed: reported, not held to a value.
@@ -65,10 +68,16 @@ public final class AudioReplay {
     try (var entries = Files.list(traces)) {
       folders = entries.filter(Files::isDirectory).sorted().toList();
     }
+    List<Path> sweeps = new ArrayList<>();
+    for (Path folder : folders) {
+      if (!list(folder, ".json").isEmpty()) {
+        sweeps.add(folder);
+      }
+    }
     if (only != null) {
       Set<String> missing = new TreeSet<>(only);
       list(traces, ".json").forEach(trace -> missing.remove(stem(trace)));
-      folders.forEach(folder -> missing.remove(folder.getFileName().toString()));
+      sweeps.forEach(folder -> missing.remove(folder.getFileName().toString()));
       if (!missing.isEmpty()) {
         throw new IllegalArgumentException(
             "crforgerender.only names no trace or sweep folder in " + traces + ": " + missing);
@@ -90,9 +99,9 @@ public final class AudioReplay {
         writeMix(Path.of(mixdown).resolve(stem + ".wav"), cues, last[0]);
       }
     }
-    for (Path folder : folders) {
+    for (Path folder : sweeps) {
       if (only == null || only.contains(folder.getFileName().toString())) {
-        sweep(folder, traces.resolve(folder.getFileName() + ".cues.sha256"), tables, manifest, update);
+        sweep(folder, traces.resolve(folder.getFileName() + ".cues"), tables, manifest, update);
       }
     }
     System.out.println(
@@ -118,22 +127,40 @@ public final class AudioReplay {
     return wanted.isEmpty() ? null : wanted;
   }
 
+  /** Holds each battle of a sweep folder to its committed cue hash, or writes them on an update. */
   private static void sweep(
       Path folder, Path golden, GameTables tables, AudioManifest manifest, boolean update)
       throws IOException, NoSuchAlgorithmException {
-    MessageDigest digest = MessageDigest.getInstance("SHA-256");
+    Map<String, String> hashes = new TreeMap<>();
+    // Every battle's cues in order: the one hash the sweep held before its per-battle files.
+    MessageDigest all = MessageDigest.getInstance("SHA-256");
     int count = 0;
     for (Path trace : list(folder, ".json")) {
       List<Cue> cues = new ArrayList<>();
       play(trace, tables, manifest, cues, new int[1]);
       CueLog log = new CueLog();
       cues.forEach(log::add);
-      digest.update(log.text().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      String sha = log.sha256();
+      all.update(log.text().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      hashes.put(trace.getFileName().toString(), sha);
+      System.out.println(folder.getFileName() + "/" + trace.getFileName() + ": " + cues.size() + " cues, sha256 " + sha);
       count += cues.size();
     }
-    String sha = HexFormat.of().formatHex(digest.digest());
-    System.out.println(folder.getFileName() + ": " + count + " cues, sha256 " + sha);
-    holdHash(golden, sha, update);
+    System.out.println(
+        folder.getFileName() + ": " + hashes.size() + " battles, " + count + " cues, sha256 (these battles in order) "
+            + HexFormat.of().formatHex(all.digest()));
+    if (update) {
+      SweepHashes.write(golden, hashes, true);
+      return;
+    }
+    if (!Files.isDirectory(golden)) {
+      throw new IllegalStateException("no committed cue hashes at " + golden + ": -Pcrforge.updateGolden");
+    }
+    List<String> wrong = SweepHashes.differences(hashes, SweepHashes.read(golden), true);
+    if (!wrong.isEmpty()) {
+      throw new IllegalStateException(
+          "the cues changed: " + String.join("; ", wrong) + ". Review, then -Pcrforge.updateGolden");
+    }
   }
 
   private static List<Path> list(Path folder, String suffix) throws IOException {
@@ -178,20 +205,6 @@ public final class AudioReplay {
     } else if (!Files.exists(logFile) || !Files.readString(logFile).equals(log.text())) {
       throw new IllegalStateException(
           "the cues differ from " + logFile + ". Review, then -Pcrforge.updateGolden");
-    }
-  }
-
-  private static void holdHash(Path hashFile, String sha, boolean update) throws IOException {
-    if (update) {
-      Files.writeString(hashFile, sha + "\n");
-      return;
-    }
-    if (!Files.exists(hashFile)) {
-      throw new IllegalStateException("no committed cue hash at " + hashFile + ": -Pcrforge.updateGolden");
-    }
-    String expected = Files.readString(hashFile).strip();
-    if (!expected.equals(sha)) {
-      throw new IllegalStateException("the cue hash is " + sha + ", committed " + expected);
     }
   }
 

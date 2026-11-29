@@ -29,7 +29,7 @@ dependencies {
 // usable as it is), a classpath root holding crforge-render-audio/<dataVersion>/: about 90 MB of WAVs,
 // so the jar stores them. The jar carries it and this module's own tests never see it. `bake`
 // regenerates it in place from the raw game package (tools/audio), and tools/migration/committed.py
-// holds each committed file to the bake's baseline, tools/migration/outputs.json.
+// holds each committed file to the bake's baseline, tools/migration/outputs/audio.json.
 val bakedRoot = layout.projectDirectory.dir("baked")
 val bakedAudio = bakedRoot.dir("crforge-render-audio/$dataVersion")
 

@@ -6,7 +6,7 @@ the raw package's file name and the split inside it that holds the game's assets
 the other inputs to it (docs/migration.md, "What pins a version"):
 
   - every lock (tools/bake/*.lock.json, tools/audio/audio.lock.json, tools/migration/package.lock.json)
-    and the output baseline (tools/migration/outputs.json) name the same `dataVersion`;
+    and the output baseline's header (tools/migration/outputs/baseline.json) name the same `dataVersion`;
   - --tables <dir>: crforge's built tables name the same `data_version` and `content_sha` in their
     build.properties. Folder name alone decides nothing;
   - --fork <dir>: crforge's crforge-data.lock lists the data version among its `compatible` ones,
@@ -44,7 +44,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 VERSION = "version.properties"
 PACKAGE_LOCK = "tools/migration/package.lock.json"
-BASELINE = "tools/migration/outputs.json"
+BASELINE = "tools/migration/outputs/baseline.json"
 # Every lock that names the data version. ledger.LOCKS lists the bakes' locks, and the package's own.
 LOCKS = (
     "tools/bake/roster.lock.json",

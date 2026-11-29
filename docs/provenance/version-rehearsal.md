@@ -98,3 +98,12 @@ These entries share the fields above, except: repository at staging `dc65bdb` pl
     - crforge: T/AssetDatabase.java (the container's layout)
 - method: 16.635.3 → 16.635.8: 16,847 rows, then 16,849; `logic/autochess/character/barbarian/buff/barbarian_power_buff_flow` changed in `asset.data`; `soundbanks/music_competitive_mode_lobby` in `meta.data` alone; `soundbanks/music_arena_202611` and `soundbanks/music_lobby_general` added. VM-10's counts. No entry cites those rows; the 8 entries that cite the database as a whole are listed. The package's database against the CDN's 16.635.3 container: 16,847 rows, none differ (VM-07).
 - notes: the container's XXH3 hash is not checked, as the standard library has no XXH3. A row named only by its asset type is not reached. Not run on 16.402.22 → 16.635.3.
+
+### baseline-files: the bakes' baseline is one file per bake (#222)
+- decision: the baseline `tools/migration/outputs.json` is split into the folder `tools/migration/outputs/`: each bake's entry (`code`, `files`, `tree`) in `<bake>.json`, and the data version, package and modules every entry was made with in `baseline.json`. `rehearse.load_baseline` reads the folder as the one dict the tools read before, and refuses a file that is no bake's entry; `committed.py write --only <bake>` and `rehearse.py --refresh` or `--write-baseline` rewrite only the entries they made, so a change that moves one bake's output rewrites that bake's file and no other. `effects.json` and `effects-manifest.json` stay one file each: every merge that moved the effects output also moved the bake's code sha, so the second of two such changes has to be baked again from the merged scripts whatever their layout.
+- source:
+    - repo: `tools/migration/rehearse.py` (`load_baseline`, `save_baseline`), `tools/migration/committed.py`, `tools/migration/pins.py` (`BASELINE`, now the header)
+    - repo: `docs/validation.md`, "Shared result files, and pull requests in flight together"
+- version: data 16.635.3
+- method: the folder was written from `outputs.json` by `save_baseline` and read back equal to it; `committed.py check` and `pins.py check` pass on it, and `test_migration.py` (37 tests) holds the folder's reading, writing and refusals. No bake was run: no output moved.
+- confidence: Known, for the committed folders on this branch.

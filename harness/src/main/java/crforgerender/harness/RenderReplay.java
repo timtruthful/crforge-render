@@ -59,9 +59,9 @@ import org.crforge.presentation.PresentContext;
  * default every one). Given a folder, its
  * replays are a sweep: the gates run on each, a scene is made for every tick, one tick in {@value
  * #SWEEP_PAINT_EVERY} is painted and none written, and what the scenes showed is reported
- * ({@link Coverage}). Each replay's scenes are held to their own committed hash, a line of the
- * golden file, so the system property {@code crforgerender.battles} can name some replays to play
- * and hold ({@link #battles}); an update plays every one.
+ * ({@link Coverage}). Each replay's scenes are held to their own committed hash, a file of the
+ * golden folder ({@link SweepHashes}), so the system property {@code crforgerender.battles} can name
+ * some replays to play and hold ({@link #battles}); an update plays every one.
  *
  * <p>Given a replay and the system property {@code crforgerender.ticks}, a list of ticks, it is a
  * stills run: the battle gate still runs on every tick, but only those ticks are painted and
@@ -268,7 +268,7 @@ public final class RenderReplay extends ApplicationAdapter {
     clock.alpha = 1;
     Coverage coverage = new Coverage();
     MessageDigest pixels = MessageDigest.getInstance("SHA-256");
-    // Every scene of the battles played, in order: the one hash the sweep held before its lines.
+    // Every scene of the battles played, in order: the one hash the sweep held before its per-battle hashes.
     MessageDigest allScenes = MessageDigest.getInstance("SHA-256");
     FrameBuffer target = new FrameBuffer(Pixmap.Format.RGBA8888, WIDTH, HEIGHT, false);
     // The battles share one load of the tables, which no battle changes (Lockstep's two already do).
@@ -367,57 +367,24 @@ public final class RenderReplay extends ApplicationAdapter {
   }
 
   /**
-   * Holds the sweep's scenes to its committed hashes, one line a replay as {@code sha256sum} writes
-   * them ({@code <sha256>  <file>}), or writes them on an update. A run of every replay must give
-   * every committed line and no other; a run of some must give each of theirs.
+   * Holds the sweep's scenes to their committed hashes, one file a replay in the golden folder
+   * ({@link SweepHashes}), or writes them on an update. A run of every replay must give every
+   * committed hash and no other; a run of some must give each of theirs.
    */
   private void checkSweepGolden(Map<String, String> scenesShas, boolean every) throws IOException {
     if (Boolean.getBoolean("crforgerender.updateGolden")) {
-      StringBuilder file = new StringBuilder();
-      scenesShas.forEach((name, sha) -> file.append(sha).append("  ").append(name).append('\n'));
-      Files.writeString(golden, file.toString());
+      SweepHashes.write(golden, scenesShas, every);
       return;
     }
-    if (!Files.exists(golden)) {
+    if (!Files.isDirectory(golden)) {
       throw new IllegalStateException(
           "no committed scene hashes at " + golden + ": review a run, then -Pcrforge.updateGolden");
     }
-    Map<String, String> committed = sweepGolden(Files.readString(golden));
-    List<String> wrong = new ArrayList<>();
-    scenesShas.forEach(
-        (name, sha) -> {
-          String expected = committed.get(name);
-          if (!sha.equals(expected)) {
-            wrong.add(name + " " + sha + ", committed " + (expected == null ? "none" : expected));
-          }
-        });
-    if (every) {
-      for (String name : committed.keySet()) {
-        if (!scenesShas.containsKey(name)) {
-          wrong.add(name + " is committed but is no replay of the sweep");
-        }
-      }
-    }
+    List<String> wrong = SweepHashes.differences(scenesShas, SweepHashes.read(golden), every);
     if (!wrong.isEmpty()) {
       throw new IllegalStateException(
           "the scenes changed: " + String.join("; ", wrong) + ". Review, then update");
     }
-  }
-
-  /** The committed sweep hashes, by replay file, from {@code <sha256>  <file>} lines. */
-  static Map<String, String> sweepGolden(String text) {
-    Map<String, String> hashes = new LinkedHashMap<>();
-    for (String line : text.split("\n")) {
-      if (line.isBlank()) {
-        continue;
-      }
-      String[] parts = line.strip().split("\\s+");
-      if (parts.length != 2 || parts[0].length() != 64) {
-        throw new IllegalStateException("not a line of <sha256>  <file>: " + line);
-      }
-      hashes.put(parts[1], parts[0]);
-    }
-    return hashes;
   }
 
   /**

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Holds the committed baked assets to the bakes' baseline, tools/migration/outputs.json.
+"""Holds the committed baked assets to the bakes' baseline, the folder tools/migration/outputs/.
 
 The renderer loads what is committed under plugin/baked/ and audio/baked/ (git-lfs, vision principle
-10). rehearse.py shows that the bakes reproduce outputs.json byte for byte; this holds the committed
-files to that same baseline, so the chain from the locks to what a clone loads is closed:
+10). rehearse.py shows that the bakes reproduce the baseline byte for byte; this holds the committed
+files to that same baseline (one file a bake, outputs/<bake>.json), so the chain from the locks to
+what a clone loads is closed:
 
   committed.py check [--root <repo>]               every held bake's committed folder is its baseline
-  committed.py write --only <bake>[,<bake>...]     rewrite those entries from the committed folders
+  committed.py write --only <bake>[,<bake>...]     rewrite those entries (and no other bake's file)
+                                                   from the committed folders
 
 `check` fails when a committed file is missing, extra or has other bytes than its baseline entry, or
 when a bake's scripts, lock or pinned modules (its code sha) changed since its entry was written: then
@@ -25,7 +27,6 @@ docs/parity/README.md), so neither command holds it.
 Run it as python3 -I. It reads no game file.
 """
 import argparse
-import json
 import os
 import sys
 
@@ -80,12 +81,12 @@ def check(root, baseline):
     version = pins.read_version(root)["dataVersion"]
     problems = []
     if baseline.get("dataVersion") != version:
-        problems.append("outputs.json is for %s, version.properties names %s" % (baseline.get("dataVersion"), version))
+        problems.append("the baseline is for %s, version.properties names %s" % (baseline.get("dataVersion"), version))
     for name, spec in rehearse.BAKES.items():
         entry = baseline.get("bakes", {}).get(name)
         where = FOLDERS[name].format(version=version)
         if entry is None:
-            problems.append("%s: no baseline entry in outputs.json" % name)
+            problems.append("%s: no baseline entry, tools/migration/outputs/%s.json" % (name, name))
             continue
         if entry["code"] != rehearse.code_sha(root, spec["code"]):
             problems.append(
@@ -128,17 +129,16 @@ def main(argv=None):
     parser.add_argument("command", choices=("check", "write"))
     parser.add_argument("--only", help="write: a comma-separated subset of " + ",".join(FOLDERS))
     parser.add_argument("--root", default=rehearse.ROOT)
-    parser.add_argument("--baseline", default=None, help="default: <root>/tools/migration/outputs.json")
+    parser.add_argument("--baseline", default=None, help="the baseline folder; default: <root>/tools/migration/outputs")
     args = parser.parse_args(argv)
-    path = args.baseline or os.path.join(args.root, "tools", "migration", "outputs.json")
-    with open(path, encoding="utf-8") as f:
-        baseline = json.load(f)
+    path = args.baseline or os.path.join(args.root, "tools", "migration", "outputs")
+    baseline = rehearse.load_baseline(path)
     if args.command == "check":
         problems = check(args.root, baseline)
         for line in problems:
             print("committed: " + line, file=sys.stderr)
         if not problems:
-            print("committed: %s match outputs.json file by file" % ", ".join(FOLDERS))
+            print("committed: %s match their baseline entries file by file" % ", ".join(FOLDERS))
         return 1 if problems else 0
     if not args.only:
         parser.error("write needs --only")
@@ -147,9 +147,7 @@ def main(argv=None):
     if unknown:
         parser.error("unknown bake: %s" % ", ".join(unknown))
     result = write(args.root, baseline, names)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(result, f, indent=1, sort_keys=True)
-        f.write("\n")
+    rehearse.save_baseline(path, result, names)
     return 0
 
 

@@ -11,10 +11,11 @@
 #                       committed traces/<trace>.scenes.sha256, in a fresh JVM
 #   rosterSweep:<battle>[,...]
 #                       the sweep gate on only those battles of traces/sweep/ (sweep-03,sweep-11),
-#                       each held to its own line of traces/sweep.scenes.sha256; not with --update,
-#                       which writes every line and so plays every battle
+#                       each held to its own file, traces/sweep.scenes/<battle>.sha256; not with
+#                       --update, which writes every battle's file and so plays every battle
 #   cues:<name>[,...]   the sound cue gate (audioReplay) for those traces (traces/<name>.json) or
-#                       sweep folders (traces/<name>/), held to their committed cue logs or hash
+#                       sweep folders (traces/<name>/), held to their committed cue logs, or for a
+#                       sweep to one hash file a battle (traces/<name>.cues/<battle>.sha256)
 #   sim                 every committed trace's simulation trace, twice, in fresh JVMs, held equal
 #   bake:<bake>[,...]   tools/migration/rehearse.py --only: those bakes (roster, hud, effects, audio)
 #                       must reproduce their committed baseline entry; needs the raw package
@@ -57,7 +58,7 @@ SCENE_GATES=(
   renderDarkPrince3d:traces/3d-darkprince.json
 )
 
-usage() { sed -n '2,39p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 update=0
 out="${CRFORGE_VALIDATE_OUT:-}"
@@ -92,7 +93,7 @@ for item in "${items[@]}"; do
     sim|cues:?*) plan+=("$item") ;;
     bake:?*) needs_bake=1; plan+=("$item") ;;
     rosterSweep:?*)
-      [ $update = 0 ] || { echo "validate: --update writes every line of traces/sweep.scenes.sha256, so it takes rosterSweep, not $item" >&2; exit 2; }
+      [ $update = 0 ] || { echo "validate: --update writes every battle's file in traces/sweep.scenes/, so it takes rosterSweep, not $item" >&2; exit 2; }
       plan+=("$item") ;;
     *)
       [ -n "$(scene_trace "$item")" ] || { echo "validate: unknown item $item" >&2; usage; }
@@ -198,16 +199,16 @@ if [ $full = 1 ]; then
   python3 -I tools/migration/pins.py check --xapk "$CRFORGE_XAPK" --tables "$tables" --fork "$CRFORGE_FORK" \
     || finding full-pins version.properties "pins: the package, the tables or the fork is not the version version.properties names"
   # Every bake's output, file by file, against the committed baseline. A bake whose scripts or lock
-  # changed has its entry rewritten here; review outputs.json's diff and commit it.
+  # changed has its entry rewritten here; review the diff of tools/migration/outputs/ and commit it.
   echo "validate: tools/migration/rehearse.py --refresh"
   python3 -I tools/migration/rehearse.py --xapk "$CRFORGE_XAPK" --python "$CRFORGE_PYTHON" --scratch "$out/rehearse" --refresh \
-    || finding full-bake-outputs tools/migration/outputs.json "rehearse: a bake refused, or its output moved with its scripts, lock and modules unchanged (see $out/rehearse/<bake>.log)"
+    || finding full-bake-outputs tools/migration/outputs "rehearse: a bake refused, or its output moved with its scripts, lock and modules unchanged (see $out/rehearse/<bake>.log)"
   rm -rf "$out/rehearse/work"
   # What the renders and a clone load is the committed art and sound: each held bake's committed
   # folder must be its baseline entry, file by file.
   echo "validate: tools/migration/committed.py check"
   python3 -I tools/migration/committed.py check \
-    || finding full-committed-assets tools/migration/outputs.json "committed: the baked assets under plugin/baked or audio/baked are not what the bakes produce"
+    || finding full-committed-assets tools/migration/outputs "committed: the baked assets under plugin/baked or audio/baked are not what the bakes produce"
 fi
 
 flag=()
@@ -234,11 +235,11 @@ for item in "${plan[@]}"; do
       bakes=${item#bake:}
       echo "validate: tools/migration/rehearse.py --only $bakes"
       python3 -I tools/migration/rehearse.py --xapk "$CRFORGE_XAPK" --python "$CRFORGE_PYTHON" --scratch "$out/rehearse-${bakes//,/-}" --only "$bakes" \
-        || finding "bake-${bakes//,/-}" tools/migration/outputs.json "rehearse: $bakes did not reproduce its committed baseline entry (see $out/rehearse-${bakes//,/-}/<bake>.log)"
+        || finding "bake-${bakes//,/-}" tools/migration/outputs "rehearse: $bakes did not reproduce its committed baseline entry (see $out/rehearse-${bakes//,/-}/<bake>.log)"
       rm -rf "$out/rehearse-${bakes//,/-}/work" ;;
     rosterSweep:*)
       battles=${item#rosterSweep:}
-      run "sweep-rosterSweep-${battles//,/-}" traces/sweep "rosterSweep: the scenes of $battles do not hold their lines of traces/sweep.scenes.sha256 in a fresh JVM" :harness:rosterSweep -Pcrforge.battles="$battles" -Pcrforge.renderOut="$out/rosterSweep" -Pcrforge.frames="$frames" ;;
+      run "sweep-rosterSweep-${battles//,/-}" traces/sweep "rosterSweep: the scenes of $battles do not hold their files in traces/sweep.scenes/ in a fresh JVM" :harness:rosterSweep -Pcrforge.battles="$battles" -Pcrforge.renderOut="$out/rosterSweep" -Pcrforge.frames="$frames" ;;
     *)
       trace=$(scene_trace "$item")
       name=$(basename "${trace%.json}")
@@ -263,7 +264,7 @@ fi
 
 if [ $failed = 0 ]; then
   echo "validate: green (${plan[*]}); stills and scenes are under $out"
-  [ $update = 1 ] && echo "validate: review and commit what was rewritten: git status traces/ tools/migration/outputs.json"
+  [ $update = 1 ] && echo "validate: review and commit what was rewritten: git status traces/ tools/migration/outputs/"
   exit 0
 fi
 echo "validate: failed; see the FAIL lines above" >&2

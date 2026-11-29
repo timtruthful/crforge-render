@@ -105,12 +105,12 @@ val checkPins = tasks.register<Exec>("checkPins") {
     runsPython(*arguments.toTypedArray())
 }
 
-// Holds the committed baked assets to the bakes' baseline, tools/migration/outputs.json, file by file
+// Holds the committed baked assets to the bakes' baseline, tools/migration/outputs/, file by file
 // (tools/migration/committed.py). Reads git-lfs pointers as the content they name, so it needs no
 // LFS download.
 val checkCommitted = tasks.register<Exec>("checkCommitted") {
     group = "verification"
-    description = "Holds plugin/baked and audio/baked to tools/migration/outputs.json (needs Python)."
+    description = "Holds plugin/baked and audio/baked to tools/migration/outputs/ (needs Python)."
     runsPython(rootProject.file("tools/migration/committed.py").path, "check")
 }
 
@@ -334,9 +334,10 @@ tasks.register<JavaExec>("renderStills") {
 }
 
 // Plays every sweep battle with the gates on, and reports what the scenes showed. Each battle's scenes
-// are a line of traces/sweep.scenes.sha256; -Pcrforge.battles=sweep-03,sweep-11 plays and holds only
-// those battles (the update twin refuses it: an update writes every line).
-sceneGate("rosterSweep", "Checks traces/sweep/ and reports which rows showed art (needs a GL context).", "traces/sweep", "traces/sweep.scenes.sha256", "render-sweep")
+// are held to a file of their own, traces/sweep.scenes/<battle>.sha256, so changes that move different
+// battles touch different files; -Pcrforge.battles=sweep-03,sweep-11 plays and holds only those
+// battles (the update twin refuses it: an update writes every battle's file).
+sceneGate("rosterSweep", "Checks traces/sweep/ and reports which rows showed art (needs a GL context).", "traces/sweep", "traces/sweep.scenes", "render-sweep")
 // A sweep battle draws more atlases than the plugin holds by default (sweep-01: 40 atlases, 944 MB
 // as RGBA, against 720 MB), so with the default it decodes the same ones again and again. The
 // sweep's battles share one set of atlases (CrForgeRenderPlugin.Kept), and it holds 1 GB of them:

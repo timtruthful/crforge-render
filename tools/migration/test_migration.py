@@ -363,11 +363,39 @@ class Rehearse(unittest.TestCase):
                 self.assertTrue(os.path.exists(os.path.join(rehearse.ROOT, path)), "%s: %s" % (name, path))
 
     def test_the_committed_baseline_covers_every_bake(self):
-        with open(rehearse.BASELINE, encoding="utf-8") as f:
-            baseline = json.load(f)
+        baseline = rehearse.load_baseline(rehearse.BASELINE)
         self.assertEqual(sorted(baseline["bakes"]), sorted(rehearse.BAKES))
+        self.assertEqual(sorted(k for k in baseline if k != "bakes"), sorted(rehearse.HEADER_KEYS))
         for name, bake in baseline["bakes"].items():
             self.assertEqual(bake["tree"], rehearse.tree_sha(bake["files"]), name)
+
+    def test_the_baseline_is_one_file_a_bake_and_a_header(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        baseline = {"dataVersion": "9.9.9", "environment": "env", "package": "x.xapk",
+                    "bakes": {"hud": {"code": "c", "files": {"a.png": "1"}, "tree": "t"},
+                              "roster": {"code": "d", "files": {}, "tree": "u"}}}
+        rehearse.save_baseline(folder, baseline)
+        self.assertEqual(sorted(os.listdir(folder)), ["baseline.json", "hud.json", "roster.json"])
+        self.assertEqual(rehearse.load_baseline(folder), baseline)
+        with open(os.path.join(folder, "roster.json"), "rb") as f:
+            roster = f.read()
+        # Writing one bake's entry leaves every other bake's file as it was.
+        baseline["bakes"]["hud"]["code"] = "c2"
+        baseline["bakes"]["roster"]["code"] = "not written"
+        rehearse.save_baseline(folder, baseline, ["hud"])
+        with open(os.path.join(folder, "roster.json"), "rb") as f:
+            self.assertEqual(f.read(), roster)
+        self.assertEqual(rehearse.load_baseline(folder)["bakes"]["hud"]["code"], "c2")
+
+    def test_a_file_that_is_no_bakes_entry_is_refused(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        with open(os.path.join(folder, "efects.json"), "w", encoding="utf-8") as f:
+            f.write("{}\n")
+        with self.assertRaises(SystemExit):
+            rehearse.load_baseline(folder)
+        self.assertEqual(rehearse.load_baseline(os.path.join(folder, "absent")), {})
 
 
 class Committed(unittest.TestCase):
@@ -431,9 +459,7 @@ class Committed(unittest.TestCase):
         self.assertEqual(sorted(committed.FOLDERS), sorted(rehearse.BAKES))
 
     def test_the_repository_holds_its_committed_assets_to_the_baseline(self):
-        with open(rehearse.BASELINE, encoding="utf-8") as f:
-            baseline = json.load(f)
-        self.assertEqual(committed.check(ROOT, baseline), [])
+        self.assertEqual(committed.check(ROOT, rehearse.load_baseline(rehearse.BASELINE)), [])
 
 
 if __name__ == "__main__":

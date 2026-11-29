@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Re-runs every bake from the committed locks and holds each output, file by file, to a baseline.
 
-The baseline is tools/migration/outputs.json: for each bake, the SHA-256 of every file it wrote, and
-the SHA-256 of what decides those bytes (the bake's scripts and lock, and the Python modules
-requirements.txt pins). A version move (docs/migration.md) runs this twice: first on the current
+The baseline is the folder tools/migration/outputs/: for each bake, in <bake>.json, the SHA-256 of
+every file it wrote, and the SHA-256 of what decides those bytes (the bake's scripts and lock, and the
+Python modules requirements.txt pins); in baseline.json, the data version, the package and the
+modules' versions all the entries were made with. One file a bake, so a change that moves one bake's
+output rewrites that bake's file and no other (docs/validation.md). A version move (docs/migration.md) runs this twice: first on the current
 package, to show the pipeline still reproduces the committed version byte for byte, and again after
 the move, when the per-file diff is what changed in the renderer's assets.
 
@@ -16,13 +18,13 @@ and its output is deleted once hashed, unless --keep: a full set is about 1.1 GB
 
 Exit 0 when every bake ran and matched the baseline, 1 on any difference or refusal. The sources
 are held to the locks by the bakes themselves, which refuse another package before writing.
---write-baseline writes outputs.json from this run instead of comparing, after a reviewed move.
+--write-baseline writes the baseline from this run instead of comparing, after a reviewed move.
 
 --refresh is the full validation's hold (tools/validate/validate.sh full, docs/validation.md). A
 bake whose scripts, lock or modules are what the baseline records must reproduce it file by file,
 or the run fails: the pipeline does not reproduce. A bake whose scripts, lock or modules changed
 since has its entry rewritten from this run, and each output file that moved is listed, for review
-in outputs.json's diff. A change that moves a bake's output commits it and its entry itself
+in the baseline's diff. A change that moves a bake's output commits it and its entry itself
 (committed.py write); --only, without --refresh, then holds that bake to reproduce it.
 
 Run it as python3 -I. It reads no game file itself.
@@ -41,7 +43,10 @@ sys.path.insert(0, HERE)
 import pins  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
-BASELINE = os.path.join(HERE, "outputs.json")
+BASELINE = os.path.join(HERE, "outputs")
+# The baseline folder's file that is no bake's entry: what every entry was made from.
+HEADER = "baseline.json"
+HEADER_KEYS = ("dataVersion", "environment", "package")
 
 # In the order the Gradle tasks run them. `code` is every file whose bytes decide the output:
 # bake_effects and bake_hud import bake_roster, and every bake reads version.properties.
@@ -118,6 +123,45 @@ def code_sha(root, paths):
     return digest.hexdigest()
 
 
+def load_baseline(folder):
+    """The baseline folder as one dict: the header's keys, and "bakes", each <bake>.json by name.
+
+    An absent folder is an empty baseline. A file that is neither the header nor a bake's entry is
+    refused, so a misnamed entry is not silently left out."""
+    baseline = {}
+    if not os.path.isdir(folder):
+        return baseline
+    names = sorted(os.listdir(folder))
+    if HEADER in names:
+        with open(os.path.join(folder, HEADER), encoding="utf-8") as f:
+            baseline.update(json.load(f))
+    bakes = {}
+    for name in names:
+        if name == HEADER:
+            continue
+        stem, ext = os.path.splitext(name)
+        if ext != ".json" or stem not in BAKES:
+            raise SystemExit("rehearse: %s is no bake's baseline entry (%s)" % (os.path.join(folder, name), ", ".join(BAKES)))
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            bakes[stem] = json.load(f)
+    baseline["bakes"] = bakes
+    return baseline
+
+
+def dump(path, value):
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(value, f, indent=1, sort_keys=True)
+        f.write("\n")
+
+
+def save_baseline(folder, baseline, names=None):
+    """Writes the header and the entries of `names` (every bake in the baseline when None)."""
+    os.makedirs(folder, exist_ok=True)
+    dump(os.path.join(folder, HEADER), {k: baseline[k] for k in HEADER_KEYS if k in baseline})
+    for name in (names if names is not None else baseline.get("bakes", {})):
+        dump(os.path.join(folder, name + ".json"), baseline["bakes"][name])
+
+
 def compare(expected, actual):
     """(changed, added, removed) output paths of a bake against its baseline."""
     changed = sorted(p for p in set(expected) & set(actual) if expected[p] != actual[p])
@@ -191,10 +235,10 @@ def main(argv=None):
     parser.add_argument("--only", help="a comma-separated subset of " + ",".join(BAKES))
     parser.add_argument("--keep", action="store_true", help="keep each bake's output under <scratch>")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--write-baseline", action="store_true", help="write outputs.json from this run")
+    mode.add_argument("--write-baseline", action="store_true", help="write the baseline from this run")
     mode.add_argument("--refresh", action="store_true", help="hold unchanged bakes, rewrite the entries of changed ones")
     parser.add_argument("--root", default=ROOT)
-    parser.add_argument("--baseline", default=BASELINE)
+    parser.add_argument("--baseline", default=BASELINE, help="the baseline folder (default tools/migration/outputs)")
     args = parser.parse_args(argv)
     names = args.only.split(",") if args.only else list(BAKES)
     unknown = [n for n in names if n not in BAKES]
@@ -207,10 +251,7 @@ def main(argv=None):
         print("rehearse: %s cannot import the bake's modules: %s" % (args.python, modules.stderr.strip()), file=sys.stderr)
         return 1
     environment = modules.stdout.strip()
-    baseline = {}
-    if os.path.exists(args.baseline):
-        with open(args.baseline, encoding="utf-8") as f:
-            baseline = json.load(f)
+    baseline = load_baseline(args.baseline)
 
     failed = False
     result = dict(baseline.get("bakes", {}))
@@ -245,12 +286,12 @@ def main(argv=None):
 
     if (args.write_baseline or (args.refresh and refreshed)) and not failed:
         dataVersion = pins.read_version(args.root)["dataVersion"]
-        with open(args.baseline, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(
-                {"dataVersion": dataVersion, "package": os.path.basename(args.xapk), "environment": environment, "bakes": result},
-                f, indent=1, sort_keys=True,
-            )
-            f.write("\n")
+        written = names if args.write_baseline else refreshed
+        save_baseline(
+            args.baseline,
+            {"dataVersion": dataVersion, "package": os.path.basename(args.xapk), "environment": environment, "bakes": result},
+            written,
+        )
     return 1 if failed else 0
 
 

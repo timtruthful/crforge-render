@@ -14,8 +14,8 @@ Its test step is the change's one validation:
 
 1. **The unit tests**, always:
    `./gradlew --no-daemon --console=plain :plugin:test :audio:test :harness:test`. `:harness:test`
-   also holds the version pins (`checkPins`), the committed baked assets to
-   `tools/migration/outputs.json` (`committed.py check`, which reads git-lfs pointers as the content
+   also holds the version pins (`checkPins`), the committed baked assets to their baseline entries
+   in `tools/migration/outputs/` (`committed.py check`, which reads git-lfs pointers as the content
    they name), the migration and status tools' own tests, and plays every committed trace on the
    battle core with the host's tick path, twice, for W-20's battle and repeat gates
    ([`parity/gates.md`](parity/gates.md)).
@@ -32,8 +32,8 @@ tools/validate/validate.sh [--update] [--out DIR] [--frames SPEC] ITEM...
 | Item | What it runs |
 |---|---|
 | `renderSlice`, `renderBattle`, `rosterSweep`, `renderActor`, `renderForms3d`, `renderRandom3d`, `renderSequences3d`, `renderWings3d`, `renderShield3d`, `renderProps3d`, `renderHeroes3d`, `renderDarkPrince3d` | That scene gate: the battle gate on every tick, the scenes held to `traces/<trace>.scenes.sha256`, its stills written to `DIR/<task>/frames/` (`--frames`, below) |
-| `rosterSweep:<battle>[,...]` | The sweep gate on only those battles of `traces/sweep/` (`rosterSweep:sweep-03,sweep-11`, `-Pcrforge.battles`), each held to its own line of `traces/sweep.scenes.sha256`. Not with `--update`, which writes every line and so plays every battle |
-| `cues:<name>[,...]` | `:harness:audioReplay -Pcrforge.only=<names>`: those traces' cue logs (`traces/<name>.cues.txt`), or a sweep folder's hash (`sweep` for `traces/sweep.cues.sha256`); no other trace is played |
+| `rosterSweep:<battle>[,...]` | The sweep gate on only those battles of `traces/sweep/` (`rosterSweep:sweep-03,sweep-11`, `-Pcrforge.battles`), each held to its own file, `traces/sweep.scenes/<battle>.sha256`. Not with `--update`, which writes every battle's file and so plays every battle |
+| `cues:<name>[,...]` | `:harness:audioReplay -Pcrforge.only=<names>`: those traces' cue logs (`traces/<name>.cues.txt`), or a sweep folder's hashes (`sweep` for `traces/sweep.cues/`, one file a battle); no other trace is played |
 | `sim` | `:harness:simTraces` twice, in fresh JVMs; the two files must be equal |
 | `bake:<bake>[,...]` | `rehearse.py --only`: those bakes must reproduce their committed baseline entry. Needs the raw package (below) |
 | `full` | The full validation (below) |
@@ -61,11 +61,13 @@ author's run and the test step's are the two runs that hold the output the same 
 side repeats the other's work. Do not run `full`, or regenerate `docs/renders/`, before or after
 the pull request.
 
-The sweep's hash, `traces/sweep.scenes.sha256`, is one line per battle (`<sha256>  sweep-NN.json`),
-and its `--update` plays every battle. A battle whose line the update left as it was has given the
-same scenes twice already, the committed run's and the author's, so the test step confirms only the
-battles whose lines the diff changes (`rosterSweep:<those battles>`), unless the diff also changes
-`traces/sweep/` or the gate's code, when it runs the whole sweep (`.no-mistakes.yaml`).
+The sweep's scene hashes are one file per battle, `traces/sweep.scenes/sweep-NN.sha256`, each one
+line `<sha256>  sweep-NN.json`, and its `--update` plays every battle. A battle whose file the update
+left as it was has given the same scenes twice already, the committed run's and the author's, so the
+test step confirms only the battles whose files the diff changes (`rosterSweep:<those battles>`),
+unless the diff also changes `traces/sweep/` or the gate's code, when it runs the whole sweep
+(`.no-mistakes.yaml`). The sweep's cues are held the same way, one file per battle in
+`traces/sweep.cues/` (`cues:sweep` plays all 25, with no window).
 
 A pull request updates the committed hash or cue log **only of the gates it touches**. Updating a
 touched gate also brings in any older change that had left it outdated; say so in the pull request,
@@ -83,6 +85,64 @@ regenerates its committed folder in place), then `python3 -I tools/migration/com
 (`git lfs push origin <branch>`) before the pull request, since no-mistakes does not upload them.
 `committed.py check` fails a pull request whose bake's scripts or lock moved without its committed
 output; the test step holds the bake to reproduce it (`bake:<bake>`).
+
+### Shared result files, and pull requests in flight together
+
+The result files a pull request rewrites are split so that two changes moving different things
+rewrite different files, and the second to land merges without a conflict and without a new run
+([#222](https://github.com/timtruthful/crforge-render/issues/222)):
+
+| Result | Where | One file per |
+|---|---|---|
+| The sweep's scene hashes | `traces/sweep.scenes/<battle>.sha256` | sweep battle |
+| The sweep's cue hashes | `traces/sweep.cues/<battle>.sha256` | sweep battle |
+| The bakes' baseline | `tools/migration/outputs/<bake>.json`, with `baseline.json` for the data version, package and modules every entry was made with | bake |
+| A single trace's scene hash and cue log | `traces/<trace>.scenes.sha256`, `traces/<trace>.cues.txt` | trace (as before) |
+
+Each file still holds exactly what its line or entry held, and every gate holds the same values:
+`cat traces/sweep.scenes/*` is the old `traces/sweep.scenes.sha256` byte for byte; a run of the
+whole sweep still fails on a battle's file that is missing, extra or different; the cue gate's
+output prints, beside each battle's hash, the hash of all 25 battles' cues in order, which is the
+old single `traces/sweep.cues.sha256` (`f2d8c40b…` when the split was made, unchanged); and
+`committed.py check` and `rehearse.py` read the folder as the one baseline they read before.
+
+**What was measured.** Each of the last 39 merges into `main` was replayed onto the commit before
+the merge just ahead of it, as if the two had been in flight together (`git merge-tree`,
+2026-11-29): 21 would have conflicted (some of them because the later one was built on the earlier,
+so the count is an upper bound). By
+file: `README.md` and `docs/parity/README.md` 9 each; `traces/sweep.scenes.sha256`,
+`traces/roster-battle.scenes.sha256`, `traces/archer-duel.scenes.sha256` and `docs/staging.md` 5
+each; `tools/migration/outputs.json`, `docs/parity/gates.md`, `docs/findings/README.md`,
+`docs/provenance/README.md` and `Scene.java` 4 each; the effects bake's `effects.json` and
+`effects-manifest.json` 2 each; `traces/sweep.cues.sha256` once. The sweep's 25 lines sat next to
+each other in one file, so two changes moving different battles collided on neighbouring lines, and
+its one cue hash collided on any two changes to the sweep's sound. `outputs.json` held every bake's
+entry, so a HUD change and an effects change collided there too (#198 and #199).
+
+**What is not split, and why.**
+
+- **One bake's own output.** Every merge that moved the effects bake's output also changed that
+  bake's scripts or lock, so its code sha (`outputs/effects.json`, `code`) moves with every such
+  change, whatever the layout of `effects.json`. When two such changes land one after the other,
+  the second's committed output was baked from scripts that no longer exist on `main`: it has to be
+  baked again from the merged scripts, and `committed.py check` fails until it is. That conflict is
+  the real dependency, so `effects.json` and `effects-manifest.json` (git-lfs objects, never merged
+  line by line) stay one file each. The same holds for the roster, HUD and sound bakes.
+- **The same battle, or the same single trace.** Two changes that move one battle's scenes or
+  cues still rewrite the same file, and the second must run that gate's update again on the merged
+  code: neither committed value is what the merged code gives.
+- **The documents' indexes** (`README.md`, `docs/parity/README.md`, `docs/findings/README.md`,
+  `docs/provenance/README.md`): their conflicts are text that a rebase resolves by hand, with no
+  run to repeat. Splitting them is tracked in
+  [#230](https://github.com/timtruthful/crforge-render/issues/230).
+
+After a rebase, a conflict in a split result file means the two changes moved the same battle or
+the same bake: run that gate's `--update`, or the bake and `committed.py write --only <bake>`, on
+the rebased branch. A clean merge of different battles' files needs no new run beyond the test
+step's, which holds each changed battle's file in a fresh JVM as before. That rests on the two
+changes not moving each other's battles once combined; nothing between full validations checks
+it, as nothing checked a battle's line a rebase left alone before. The full validation (#175)
+plays every battle on the merged code.
 
 ### The status report
 
@@ -176,7 +236,8 @@ same 8 shared cores, load average 4 to 15, so each figure is one run and moves w
   baked under; the sweep held 2 GB of atlases (`crforgerender.atlasMegabytes`, set by the sweep's
   Gradle tasks only; the window and the other gates keep 720 MB; 1 GB since #204, below); the sweep loads the tables once and
   hashes the pixels on another thread, in order, as the other gates do; and its scenes are held battle
-  by battle, one line each in `traces/sweep.scenes.sha256`.
+  by battle, one line each in `traces/sweep.scenes.sha256` (since #222, one file each in
+  `traces/sweep.scenes/`).
 - **Before and after**, the gate as the test step runs it:
 
   | Run | Before (`main` `5d85783`) | After |

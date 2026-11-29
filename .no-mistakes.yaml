@@ -32,30 +32,31 @@ test:
     1. Work out what the pull request touches, from its diff against main and its intent and
        description:
        - a scene gate is touched when the diff changes its committed hash
-         (traces/<trace>.scenes.sha256) or its trace (traces/<trace>.json, or traces/sweep/ for
-         rosterSweep), or the intent or description says the change is meant to alter what that
+         (traces/<trace>.scenes.sha256, or a file in traces/sweep.scenes/ for rosterSweep) or its
+         trace (traces/<trace>.json, or traces/sweep/ for rosterSweep), or the intent or description says the change is meant to alter what that
          battle shows. The gates and their traces: renderSlice archer-duel, renderBattle
          roster-battle, rosterSweep sweep, renderActor minion-giant, renderForms3d 3d-forms,
          renderRandom3d 3d-random, renderSequences3d 3d-sequences, renderWings3d 3d-wings,
          renderShield3d 3d-shield, renderProps3d 3d-props, renderHeroes3d 3d-heroes,
          renderDarkPrince3d 3d-darkprince. A change to a gate's Gradle task or to
          tools/validate/validate.sh touches that gate;
-       - a cue log is touched when the diff changes traces/<trace>.cues.txt or
-         traces/sweep.cues.sha256, or the trace, or the intent says the sound of that battle
+       - a cue log is touched when the diff changes traces/<trace>.cues.txt or a file in
+         traces/sweep.cues/ (the sweep's, `cues:sweep`), or the trace, or the intent says the sound of that battle
          changes;
        - `sim` is touched when the diff changes any trace, the battle gate (Lockstep, SimTrace,
          HostTicks, SimTraces) or the fork or tables pins;
        - a bake is touched when the diff changes its scripts, its lock or its committed output
-         (plugin/baked/<bake>, audio/baked, or its tools/migration/outputs.json entry): roster, hud,
+         (plugin/baked/<bake>, audio/baked, or its entry tools/migration/outputs/<bake>.json): roster, hud,
          effects, audio. The 3D bake has no baseline yet and is not held.
     2. Run them with tools/validate/validate.sh, without --update, for example
        `tools/validate/validate.sh --out <tmp> renderBattle cues:roster-battle`. Each scene and
        cue gate runs once in a fresh JVM and must give the committed value; the author's own
        --update run that wrote it is the first of the two runs, so the pair holds the output the
-       same twice. traces/sweep.scenes.sha256 holds one line per sweep battle: when the diff
-       changes only some of its lines, and not traces/sweep/, the gate's task, RenderReplay or
-       validate.sh, run `rosterSweep:<those battles>` (for example rosterSweep:sweep-03,sweep-11)
-       instead of the whole sweep. The author's --update run plays every battle, so a line it left
+       same twice. traces/sweep.scenes/ holds one file per sweep battle
+       (<battle>.sha256): when the diff changes only some of those files, and not traces/sweep/,
+       the gate's task, RenderReplay, SweepHashes or validate.sh, run `rosterSweep:<those battles>`
+       (for example rosterSweep:sweep-03,sweep-11) instead of the whole sweep. The author's
+       --update run plays every battle, so a file it left
        unchanged was given the same twice already; otherwise run the whole `rosterSweep`. A bake item needs the raw package (CRFORGE_XAPK or
        ~/.local/share/crforge-render/assets-src/); without it, report the bake untested.
     3. Look at a few stills of each scene gate you ran (<tmp>/<task>/frames/, chosen at ticks the
@@ -84,6 +85,8 @@ ignore_patterns:
   - "*.wav"
   - "traces/*.scenes.sha256"
   - "traces/*.cues.*"
+  - "traces/sweep.scenes/**"
+  - "traces/sweep.cues/**"
 
 # Every review checks the change against vision.md, the project's contract. "*" has no slash, so it
 # matches every changed file by basename and the rule applies to every review, except generated

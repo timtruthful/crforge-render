@@ -32,8 +32,8 @@ dependencies {
 // crforge-render/<dataVersion>/: the roster's (about 700 MB, of PNGs that are already compressed, so
 // the jar stores them), the HUD's, the 2D effects' and the 3D actors'. The bakes below regenerate
 // them in place from the raw game package (tools/bake), and tools/migration/committed.py holds each
-// committed file to the bake's baseline, tools/migration/outputs.json. Without the roster's, HUD's and
-// effects' art the plugin refuses to start; without the 3D actors' it draws the 3D forms as stand-ins.
+// committed file to the bake's baseline, tools/migration/outputs/<bake>.json. Without the roster's,
+// HUD's and effects' art the plugin refuses to start; without the 3D actors' it draws the 3D forms as stand-ins.
 val bakedRoot = layout.projectDirectory.dir("baked/roster")
 val bakedArt = bakedRoot.dir("crforge-render/$dataVersion")
 val bakeWork = layout.buildDirectory.dir("bake-work")
