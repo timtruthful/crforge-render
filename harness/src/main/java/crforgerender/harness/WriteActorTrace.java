@@ -46,7 +46,7 @@ import org.crforge.desktop.battle.BattleSession;
  *       shots break the shield, and it fights on without it.
  *   <li>{@code 3d-props.json} (docs/findings/3d-more-actors.md): side 0 plays its Angry Barbarians,
  *       cycles four cards, among them its hero Barbarian Barrel, whose barbarian holds a barrel,
- *       and plays the Angry Barbarians again, now evolved: each holds its spear, throws it, fights
+ *       and taps its ability once the barbarian is out, which throws that barrel; then it plays the Angry Barbarians again, now evolved: each holds its spear, throws it, fights
  *       on without it and takes up another after its cooldown. Their states are ASM {@code Selector}s on {@code
  *       PropState}, the value the battle sets. Side 1 plays a Knight and a Musketeer to meet them.
  *       It ends before they take side 1's king tower.
@@ -278,9 +278,10 @@ public final class WriteActorTrace {
               // The first Angry Barbarians count the evolution slot, at the back of side 0's half.
               new Play(0, "AngryBarbarians", 0, LEFT_LANE_X, 2500),
               new Play(0, "Skeletons", 0, RIGHT_LANE_X, 9000),
-              // Its barbarian comes out of the barrel holding another. Its ability, which throws it,
-              // is not tapped: crforge never offers it (docs/findings/3d-more-actors.md).
+              // Its barbarian comes out of the barrel holding another. Once it is out: its ability,
+              // which throws that barrel, and the barbarian rolls after it.
               new Play(0, "BarbLog", 0, RIGHT_LANE_X, 9000),
+              Play.ability(0, "BarbLog", 0),
               new Play(0, "IceSpirits", 0, RIGHT_LANE_X, 9000),
               new Play(0, "Bats", 0, RIGHT_LANE_X, 8000),
               // Back in the hand after four plays, and evolved: each holds its spear, throws it as its
@@ -289,7 +290,7 @@ public final class WriteActorTrace {
               new Play(1, "Knight", 300, LEFT_LANE_X, 22000),
               new Play(1, "Musketeer", 300, RIGHT_LANE_X, 23500)),
           // Before the evolved Angry Barbarians take side 1's king tower, which ends the match.
-          1040);
+          1080);
 
   /** Side 0: the Electro Wizard and the Elite Archer in the hero slots. */
   private static final List<String> HEROES_DECK_0 =
