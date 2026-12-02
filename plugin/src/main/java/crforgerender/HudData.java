@@ -64,9 +64,10 @@ final class HudData {
      * The battle top diamond a card's display adds, empty for none: its slot's form's (16.402.20, {@code
      * FUN_00a0b0a8} with the display's flag bit 9, which both the hand's and the next card's displays set,
      * takes the form {@code FUN_00ed4c2c} gives of the card's form flags, the evolution form before the
-     * hero). The fork tells an evolution slot's card by its {@link CardFrame#evolutionNeed} and a hero
-     * slot's by {@link CardFrame#hero}, which it sets whenever that card's next play is not evolved; a card
-     * in both slots has no need told, so takes none here (docs/parity/README.md, hand-input).
+     * hero). The fork tells an evolution slot's card by its {@link CardFrame#evolutionNeed} (presentation
+     * API 1.11 also for a card in both an evolution slot and the hero slot, which so takes the evolution
+     * diamond) and a hero slot's by {@link CardFrame#hero}, which it sets whenever that card's next play is
+     * not evolved.
      */
     String top(CardFrame card) {
       if (card.evolutionNeed() > 0) {
@@ -203,6 +204,12 @@ final class HudData {
 
   private final int dragObjectAlpha;
 
+  /** The cards whose area radius is above 0, whose ghost shows no placement marker. */
+  private final Set<String> areas = new HashSet<>();
+
+  /** The placement marker's tile size by its first unit's row, for a building or a row morphing into one. */
+  private final Map<String, Integer> placementTiles = new HashMap<>();
+
   private final Map<String, Font> fonts = new HashMap<>();
 
   private final ReplayFraming replayFraming;
@@ -238,6 +245,9 @@ final class HudData {
               card.getString("heroTop", "")));
       if (card.getBoolean("manaUnknown", false)) {
         manaUnknown.add(card.name());
+      }
+      if (card.getBoolean("area", false)) {
+        areas.add(card.name());
       }
       JsonValue timer = card.get("deployTimer");
       if (timer != null) {
@@ -298,6 +308,11 @@ final class HudData {
       holdsOverlay.add(row.asString());
     }
     dragObjectAlpha = root.getInt("dragObjectAlpha");
+    if (root.has("placementTiles")) {
+      for (JsonValue row : root.get("placementTiles")) {
+        placementTiles.put(row.name(), row.asInt());
+      }
+    }
     JsonValue framing = root.get("replayFraming");
     replayFraming = new ReplayFraming(framing.getInt("height"), framing.getInt("offset"));
     cardImage = root.has("cardImage") ? root.get("cardImage").asFloatArray() : null;
@@ -429,6 +444,23 @@ final class HudData {
 
   float dragObjectAlpha() {
     return dragObjectAlpha * 0.01f;
+  }
+
+  /**
+   * Whether a card's area radius is above 0 (16.402.20: the card row's {@code +0x180}, which {@code
+   * FUN_00f7ee04} fills), so that its deploy ghost builds an area indicator and shows no placement marker
+   * (docs/findings/hud.md, "The deploy ghost").
+   */
+  boolean area(String card) {
+    return areas.contains(card);
+  }
+
+  /**
+   * The placement marker's tile size for a play whose first unit is of this row: a building's, or that
+   * of the building it morphs into, else 0 for the 1x1 marker at scale 1 ({@link PlacementMarker}).
+   */
+  int placementTiles(String row) {
+    return placementTiles.getOrDefault(row, 0);
   }
 
   /**

@@ -631,6 +631,10 @@ class HudTest {
         .isEqualTo("card_item_evolution_cycle");
     assertThat(icon.top(new CardFrame("Knight", 3, 11, false, true, 2, 2, true, false)))
         .isEqualTo("card_item_evolution_cycle");
+    // A card in both an evolution slot and the hero slot: its slot's form is the evolution's, though
+    // its next play is its hero form while its count is short (presentation API 1.11 tells its need).
+    assertThat(icon.top(new CardFrame("Knight", 3, 11, false, true, 0, 2, false, true)))
+        .isEqualTo("card_item_evolution_cycle");
     // A hero slot's card, told by its hero play.
     assertThat(icon.top(new CardFrame("Knight", 3, 11, false, true, 0, 0, false, true)))
         .isEqualTo("card_item_hero_top_in_game");

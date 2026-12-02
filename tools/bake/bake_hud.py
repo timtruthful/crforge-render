@@ -10,7 +10,8 @@ runs anything from it. From it:
   assets/sc/ui_spells.sc and others the hand's card icons, by each card row's IconSWF and IconFile
   assets/csv_logic/spells_*.csv     the card rows
   assets/csv_client/health_bars.csv which clips a health bar row uses
-  assets/csv_client/client_globals.csv  how much of the battle a replay shows, and where
+  assets/csv_client/client_globals.csv  how much of the battle a replay shows, and where, and the ghost's
+                                    units' alpha
   assets/csv_logic/**               each entity row's HealthBar, HealthBarOffsetY and its Blue and Red
   assets/csv_logic/card_forms.toml  each card form's frame clips and battle top diamonds by rarity
   assets/csv_client/texts.csv       the labels' English text
@@ -100,6 +101,12 @@ UI_EXPORTS = (
     # The floater the client shows at a tap on the arena with no card selected, with
     # `TID_NO_SPELL_SELECTED_TAP` (docs/findings/hud.md, "Playing from the drawn hand").
     "floater_text",
+    # The deploy ghost's placement markers, one a tile size (16.402.20, the ghost's slot +0xa8,
+    # FUN_009e63d0; docs/findings/hud.md, "The deploy ghost").
+    "spell_placement_1x1",
+    "spell_placement_2x2",
+    "spell_placement_3x3",
+    "spell_placement_4x4",
 )
 # Children with no value to show or that the client only shows for a button. Their clips are left
 # out, which also keeps the scaling grids under the cheer buttons out of the bake. The elixir bar's
@@ -689,6 +696,62 @@ def drag_object_alpha(header, rows):
     raise Refused("client_globals has no number SPELL_DRAG_OBJECT_ALPHA")
 
 
+def whole(value):
+    """A number column's value, 0 for an empty cell or none."""
+    if value is None or value == "":
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise Refused("not a number: %r" % (value,)) from None
+
+
+def area_radius(row, entity):
+    """Whether a card's area radius is above 0: the card row's +0x180, which 16.402.20's post-load step
+    FUN_00f7ee04 fills, and which the deploy ghost reads to show a placement marker (0 or less) or build an
+    area indicator (above 0) (FUN_009e4eb4; docs/findings/hud.md, "The deploy ghost").
+
+    In order: the card's Radius when not 0; else its Projectile's Radius when not 0, or that projectile's
+    +0x118 row's radius (Believed its SpawnAreaEffectObject: the only area column of the projectiles); else,
+    for its SummonCharacter row (its MorphCharacter row when it names one, the character's +0x1f0) with
+    Speed 0 and Range above 0, Range plus CollisionRadius (which an attack row's +0x19c may lower but keeps
+    above 0); else its AreaEffectObject's Radius. row is the card's merged row; entity(section, name) is an
+    object row or None. Only the sign is kept: the value's last term (the +0x19c) is not identified."""
+    if whole(row.get("Radius")) != 0:
+        return whole(row.get("Radius")) > 0
+    projectile = entity("PROJECTILE", row.get("Projectile") or "")
+    if projectile:
+        if whole(projectile.get("Radius")) != 0:
+            return whole(projectile.get("Radius")) > 0
+        spawned = entity("AEO", projectile.get("SpawnAreaEffectObject") or "")
+        if spawned and whole(spawned.get("Radius")) != 0:
+            return whole(spawned.get("Radius")) > 0
+    summoned = entity("CHARACTER", row.get("SummonCharacter") or "")
+    if summoned and summoned.get("MorphCharacter"):
+        summoned = entity("CHARACTER", summoned.get("MorphCharacter"))
+    if summoned and whole(summoned.get("Speed")) == 0 and whole(summoned.get("Range")) > 0:
+        return True
+    area = entity("AEO", row.get("AreaEffectObject") or "")
+    return bool(area) and whole(area.get("Radius")) > 0
+
+
+def placement_tiles(row, entity):
+    """The tile size the deploy ghost's placement marker takes for a play whose first unit is of this row,
+    or None for the 1x1 marker at scale 1 (16.402.20, FUN_009e4eb4): for a building (IsBuilding, +0x573), or
+    a row whose SpawnPathfindMorph row is one, that building's FUN_00ee07ec: its TileSizeOverride when above
+    0, else (CollisionRadius + 499) / 500 + 1. The marker is spell_placement_{c}x{c} for c the size clamped
+    to 1 to 4, at scale size / c. The ghost tests the row's virtual +0x80 first, Believed true for every
+    character and building row (not identified). row is a CHARACTER or BUILDING row merged with its TOML."""
+    building = row
+    if not truthy(row.get("IsBuilding")):
+        building = entity("CHARACTER", row.get("SpawnPathfindMorph") or "")
+        if not building or not truthy(building.get("IsBuilding")):
+            return None
+    if whole(building.get("TileSizeOverride")) > 0:
+        return whole(building.get("TileSizeOverride"))
+    return (whole(building.get("CollisionRadius")) + 499) // 500 + 1
+
+
 def table_rows(apk, path):
     text = unpack(apk.read(path)).decode("utf-8")
     rows = list(csv.reader(io.StringIO(text)))
@@ -836,6 +899,21 @@ def run_bake(args, apk):
                 holds.add(name)
     sources.update(rows_by_name.read_files)
 
+    def entity(section, name):
+        """An object row by section, CHARACTER taking a BUILDING row of the name too, or None."""
+        sections = ("CHARACTER", "BUILDING") if section == "CHARACTER" else (section,)
+        for found, key in rows_by_name.by_name.get(name, ()) if name else ():
+            if found in sections:
+                return rows_by_name.merged((found, key))
+        return None
+
+    tiles = {}
+    for name in sorted(rows_by_name.by_name):
+        row = entity("CHARACTER", name)
+        size = placement_tiles(row, entity) if row else None
+        if size is not None:
+            tiles[name] = size
+
     def summoned(name):
         for section, key in rows_by_name.by_name.get(name, ()):
             if section in ("CHARACTER", "BUILDING"):
@@ -888,6 +966,9 @@ def run_bake(args, apk):
             deploy = deploy_overlay(row)
             if deploy:
                 cards[name]["deploy"] = deploy
+            # The deploy ghost shows a placement marker only for a card whose area radius is 0 or less.
+            if area_radius(row, entity):
+                cards[name]["area"] = True
             # The card's rarity row, whose `SpellSelectedSound` the client plays as it is selected.
             rarity = row.get("Rarity") or ""
             if rarity:
@@ -982,6 +1063,7 @@ def run_bake(args, apk):
             "fonts": fonts,
             "replayFraming": framing,
             "dragObjectAlpha": drag_alpha,
+            "placementTiles": dict(sorted(tiles.items())),
             "cardImage": card_image,
             "frameFiles": dict(sorted(frame_files.items())),
         },
