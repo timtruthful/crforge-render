@@ -48,6 +48,9 @@ import texture2ddecoder
 import zstandard
 from PIL import Image
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from package_tables import Refused, row_tomls, table_csv  # noqa: E402
+
 # The game version under work, named once at the repository root (docs/migration.md).
 VERSION_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "version.properties")
 
@@ -151,7 +154,7 @@ RULER_EXPORTS = {"blue": "King_blue", "red": "King_red"}
 # Child names the plugin looks up in a clip. Others are dropped.
 NAMED_SLOTS = ("turret", "king_dummy")
 # The tower skin sets (docs/provenance/hud.md, hud-028): the set rows, and the names of the plain ones.
-SKIN_SETS = "assets/csv_logic/tower_skin_sets.csv"
+SKIN_SETS = "tower_skin_sets"
 SKIN_SET_NAMES = "assets/csv_logic/tower_skin_sets.toml"
 # The `Default` set's id, which the client never asks for names (hud-021).
 DEFAULT_SKIN_SET = 87000001
@@ -174,10 +177,6 @@ SKIN_NAME_KEYS = (
 # A particle living this long is a tower's lasting ruin: 800,000 ms on both towers' rows.
 RUIN_LIFE_MS = 100000
 OPERATORS = ("=", "+", "-", "*", "/", "%")
-
-
-class Refused(Exception):
-    """The input holds something this bake does not handle."""
 
 
 class Table:
@@ -363,8 +362,17 @@ def round_float(value):
     return 0.0 if rounded == 0 else rounded
 
 
-def read_sctx(data):
-    """The atlas of an .sctx file as a PIL image."""
+def astc_size(width, height, block):
+    """The bytes of one ASTC image of square blocks."""
+    return ((width + block - 1) // block) * ((height + block - 1) // block) * 16
+
+
+def sctx_level0(data, mipmaps=False):
+    """An .sctx file's pixel type, size, ASTC block and level 0 bytes.
+
+    Its payload is one zstd stream of every level, level 0 first. A 2D atlas has one level; a 3D
+    texture (client 17.456) a full chain, which only `mipmaps` accepts.
+    """
     n = struct.unpack_from("<I", data, 0)[0]
     head = data[4 : 4 + n]
     if head[4:8] != b"SCTX":
@@ -372,7 +380,7 @@ def read_sctx(data):
     table = Table.root(head)
     pixel, width, height = table.scalar(1, "I"), table.scalar(2, "H"), table.scalar(3, "H")
     levels, flags, length = table.scalar(4, "B", 1), table.scalar(6, "I"), table.scalar(7, "i")
-    if levels != 1:
+    if levels != 1 and not mipmaps:
         raise Refused("%d mip levels" % levels)
     block = ASTC_BLOCK.get(pixel)
     if block is None:
@@ -384,9 +392,15 @@ def read_sctx(data):
     if data[at : at + 4] != ZSTD_MAGIC:
         raise Refused("payload is not zstd")
     payload = zstandard.ZstdDecompressor().stream_reader(data[at:]).read(length)
-    expected = ((width + block - 1) // block) * ((height + block - 1) // block) * 16
+    expected = sum(astc_size(max(1, width >> level), max(1, height >> level), block) for level in range(levels))
     if len(payload) != expected:
         raise Refused("payload is %d bytes, %d expected" % (len(payload), expected))
+    return pixel, width, height, block, payload[: astc_size(width, height, block)]
+
+
+def read_sctx(data):
+    """The atlas of an .sctx file as a PIL image."""
+    pixel, width, height, block, payload = sctx_level0(data)
     raw = texture2ddecoder.decode_astc(payload, width, height, block, block)
     return Image.frombuffer("RGBA", (width, height), raw, "raw", "BGRA", 0, 1).copy(), pixel, block
 
@@ -436,9 +450,8 @@ class Rows:
     def __init__(self, apk):
         self.read_files = {}
         tomls = {}
-        for name in sorted(apk.namelist()):
-            if name.startswith("assets/csv_logic/") and name.endswith(".toml"):
-                tomls[name] = parse_toml(self.read(apk, name).decode("utf-8", "replace"))
+        for name in row_tomls(apk.namelist()):
+            tomls[name] = parse_toml(self.read(apk, name).decode("utf-8", "replace"))
         self.rows, ext = {}, {}
         for name, table in tomls.items():
             for section in OBJECT_SECTIONS:
@@ -479,7 +492,7 @@ class Rows:
 
         self.spells, self.spell_table = {}, {}
         for table in SPELL_TABLES:
-            for row in self.csv_rows(apk, "assets/csv_logic/%s.csv" % table):
+            for row in self.csv_rows(apk, table_csv(apk.namelist(), table)):
                 self.spells[row["Name"]] = dict(row)
                 self.spell_table[row["Name"]] = table
         for table, path in (
@@ -1152,16 +1165,40 @@ def tower_rows(rows, apk):
     return sorted(names)
 
 
-def tower_projectiles(rows, towers):
+def selection_actions(rows, apk):
+    """Each in-use support card's `SummonerAction`, by action: the tower it belongs to.
+
+    Client 17.456 moved the Royal Chef's cooking from its own king tower's row (`ChefTowerKing`,
+    gone) to the selection: `King_ChefTowers`' `SummonerAction` `ChefTower_CookingAction`, which
+    throws `ChefTower_pancake_projectile`. The action belongs to the card's `StatCharacter`
+    (`ChefTower`), the tower its troop stands on.
+    """
+    cards = parse_toml(rows.read(apk, SUPPORT_CARDS).decode("utf-8", "replace"))
+    actions = {}
+    for key, card in cards.items():
+        if not isinstance(card, dict) or truthy(card.get("NotInUse")):
+            continue
+        action = card.get("SummonerAction")
+        if isinstance(action, str) and action:
+            owner = card.get("StatCharacter")
+            if not isinstance(owner, str) or ("BUILDING", owner) not in rows.rows:
+                raise Refused("support card %s: its SummonerAction %s has no tower (StatCharacter %s)" % (key, action, owner))
+            actions[action] = owner
+    return actions
+
+
+def tower_projectiles(rows, towers, actions=None):
     """What the towers fire, by tower: every projectile row a walk from the tower's row reaches.
 
     That is its `Projectile`, its troop's, and any its actions fire, such as the Royal Chef's
-    pancakes. No card reaches them, as a tower is no card.
+    pancakes, and any its selection's `SummonerAction` fires (`selection_actions`). No card reaches
+    them, as a tower is no card.
     """
     fired = {}
-    for tower in towers:
+    walks = [(tower, tower) for tower in towers] + sorted((actions or {}).items())
+    for start, tower in walks:
         reached = {"rows": set(), "effects": set(), "prefab": False}
-        rows._walk_row(tower, reached)
+        rows._walk_row(start, reached)
         for name in reached["rows"]:
             if any(section == "PROJECTILE" for section, _ in rows.by_name.get(name, ())):
                 fired.setdefault(name, set()).add(tower)
@@ -1252,7 +1289,7 @@ def skin_sets(rows, apk, load_sc, gaps):
     """
     names = parse_toml(rows.read(apk, SKIN_SET_NAMES).decode("utf-8", "replace")).get("TOWER_SKIN_SET", {})
     sets = {}
-    for row in rows.csv_rows(apk, SKIN_SETS):
+    for row in rows.csv_rows(apk, table_csv(apk.namelist(), SKIN_SETS)):
         chronos = row["UseChronosId"].lower() == "true"
         set_id = CHRONOS_SKIN_BASE + int(row["Id"]) % 1000000 if chronos else int(row["Id"])
         if set_id == DEFAULT_SKIN_SET:
@@ -1330,7 +1367,7 @@ def run_bake(args, apk):
                 reached_by.setdefault(row, set()).add(form["row"])
     # A tower is no card, so no form reaches what it fires.
     towers = tower_rows(rows, apk)
-    for projectile, firing in tower_projectiles(rows, towers).items():
+    for projectile, firing in tower_projectiles(rows, towers, selection_actions(rows, apk)).items():
         reached_by.setdefault(projectile, set()).update(firing)
 
     sources, sc_files, gaps = {}, {}, []

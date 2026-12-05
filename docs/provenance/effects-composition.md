@@ -26,7 +26,7 @@ Decisions and facts from [`../findings/effects-composition.md`](../findings/effe
 - source:
     - table: `legacy_vfx/effects.json`, all 2,443 entries; `ArcherDeploy`, `Deploy_ground_fX_mediumSize`
     - libg: effect loader, anchors `RenderableComponents`, `ParticleEmitterName`. Question: which component types and fields exist? It showed `SWF`, `Filter`, `ParticleEmitter`, `Effect`.
-- version: 16.635.3 data; 16.402.20 code
+- version: 16.635.3 data; 16.402.20 code; held on data 17.456.261206 (`move-recheck`)
 - method: field census by type; decompile.
 - confidence: Known
 - notes: the loader read has no `Prefab` branch, recorded as gap G3.
@@ -36,7 +36,7 @@ Decisions and facts from [`../findings/effects-composition.md`](../findings/effe
 - source:
     - libg: effect instance update and is-finished methods (reached from the effect class, whose loader uses anchors `ForcedLength`, `Time`). Question: what do `Time`, `Loop`, `ForcedLength` do at runtime?
     - table: `effects.json` `Time` values: 1,708 components, including negatives
-- version: 16.635.3 data; 16.402.20 code
+- version: 16.635.3 data; 16.402.20 code; held on data 17.456.261206 (`move-recheck`)
 - method: decompile; census.
 - confidence: Known for the old build; Believed for 16.635
 
@@ -63,7 +63,7 @@ Decisions and facts from [`../findings/effects-composition.md`](../findings/effe
 - source:
     - libg: filter renderable update, reached from the `Filter` type branch. Question: W-15's `filter_*` handoff.
     - table: `effects.json` `Filter` components (123), such as `filter_target` from `sc/effects.sc`
-- version: 16.635.3 data; 16.402.20 code
+- version: 16.635.3 data; 16.402.20 code; held on data 17.456.261206 (`move-recheck`)
 - method: decompile.
 - confidence: Known for the old build; Believed for 16.635
 - notes: `Filterable` loads, and its consumer was not read (gap G7).
@@ -74,7 +74,7 @@ Decisions and facts from [`../findings/effects-composition.md`](../findings/effe
     - libg: emitter constructor and spawn methods, whose field getters use anchors `ParticleCount`, `MinLife`, `MaxLife`, `ParticleMinInterval`, `ParticleMaxInterval`, `ParticleMinLife`, `ParticleRandomAngle`, `ParticleStartXYAreaRadius`, `NoLowEndOptimization`, `SpecialEffect`. Question: how do fields become particles, and where is randomness?
     - libg: particle update dispatcher, anchor `Inertia`. Question: is stepping dependent on delta? It showed 16 ms substeps when `Inertia` is set.
     - table: `legacy_vfx/emitters.json`, all 2,465 entries
-- version: 16.635.3 data; 16.402.20 code
+- version: 16.635.3 data; 16.402.20 code; held on data 17.456.261206 (`move-recheck`)
 - method: decompile; census.
 - confidence: Known for the old build; Believed for 16.635
 - notes: the quality flag behind the divide-by-4 was not traced (gap G9). `ParticleSpecificEmitter` has no reader in this build, on 1 row.
@@ -84,7 +84,7 @@ Decisions and facts from [`../findings/effects-composition.md`](../findings/effe
 - source:
     - table: `effects.json` `FileName`/`ExportName`; `emitters.json` `ParticleResource`/`ParticleExportName`
     - asset: 117 `.sc` files named there
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: parsed all named `.sc`; compared exports to references.
 - confidence: Known
 - notes: corrects the composition of W-06's 10 unresolved effect clips. Monk's prefix path is from W-06 and stays gap G5.
@@ -95,7 +95,7 @@ Decisions and facts from [`../findings/effects-composition.md`](../findings/effe
     - table: `emitters.json` `Tower_destroyed_ground`, `KingTower_destroyed_ground` (800,000 ms, 1 particle)
     - table: `effects.json` `TowerExplode`
     - asset: `sc/building_tower.sc` exports `Tower_destroyed_ground1`, `Tower_destroyed_ground2`
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: read rows; re-check of CRRL `findings/arena-art.md` `arena-art-tower-ruins`.
 - confidence: Known
 
@@ -106,7 +106,7 @@ Decisions and facts from [`../findings/effects-composition.md`](../findings/effe
     - table: `scdb:` `ScrollRuntimeScene`, `AssetPrefabTimeline`, `AssetASMData` contents, followed as `sc3d/...` references
     - table: pool rows' `PrefabAsset`, `effects.json` `PrefabAsset`
     - libg: anchor `MovieClipEmitterData`, registration only. Question: is the runtime quickly readable? Not pursued.
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: closure walk from seeds, with `HighresImageFilename` seeds counted separately (219 rows).
 - confidence: Known for reference shape and counts; Believed that 27 approximates the battle set
 - notes: scene component meanings are read from field names only. The 3D runtime is gap G4.

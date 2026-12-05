@@ -95,6 +95,7 @@ ACTION_SPAWN = "ActionSpawn"
 BUFF_NUMBERS = (
     "EffectScale", "ContinuousEffectScale", "PreContinuousEffectScale", "PreContinuousEffectExclusiveTime",
     "TopEffectVerticalOffset", "RemoveEffectScale", "HitFrequency", "DamagePerSecond", "CrownTowerDamagePerHit",
+    "BaseDamage", "TowerDamage",
 )
 BUFF_FLAGS = ("LoopContinuousEffect", "HitTickFromSource")
 # A character's numbers its effects read: the inferno's beam stages (docs/findings/effects-colour.md).
@@ -318,7 +319,8 @@ def reached_rows(rows, apk):
     tower selection stands (bake_roster.tower_rows, tower_projectiles).
     """
     towers = roster.tower_rows(rows, apk)
-    reached = set(towers) | set(roster.tower_projectiles(rows, towers))
+    actions = roster.selection_actions(rows, apk)
+    reached = set(towers) | set(actions) | set(roster.tower_projectiles(rows, towers, actions))
     for form in rows.forms():
         walked = rows.walk(form["row"])
         if not walked["prefab"]:
@@ -334,6 +336,8 @@ def row_value(rows, bake_state, name):
         if columns is None:
             continue
         row = rows.merged((section, key))
+        if section == "BUFF":
+            row = buff_damage(row)
         found = {}
         for column in columns:
             if column in FLAGGED and not row.get(FLAGGED[column]):
@@ -449,6 +453,31 @@ def maker_rows(rows):
             if row.get("DeathSpawnDeployDelay"):
                 buffs[key] = {"deathSpawnCount": number(row, "DeathSpawnCount")}
     return {"actionSpawns": actions, "deathSpawnDeployBuffs": buffs}
+
+
+def buff_damage(row):
+    """A buff row with client 17.456's `Damage` table read into the columns its hit moments use.
+
+    16.635 gave a buff's damage over time as `DamagePerSecond` and `CrownTowerDamagePerHit`, and the
+    effect each hit plays as `HitEffect`. 17.456 moved them into a `Damage` table: `BaseDamage`,
+    `TowerDamage` and `Effect` (`Vines_Trap_Snare_Base`: `HitEffect` `vine_spell_hit_01`,
+    `DamagePerSecond` 60 and `CrownTowerDamagePerHit` 14 became `Damage` {`BaseDamage` 60,
+    `TowerDamage` 14, `Effect` `vine_spell_hit_01`}; docs/findings/version-move-17456.md). So the
+    table's `Effect` stands for `HitEffect` where the row has none, and its two numbers are carried
+    as `BaseDamage` and `TowerDamage`, the damage gate's inputs beside the old columns. That client
+    17.456 plays `Damage.Effect` on each hit as 16.402.20 plays `HitEffect` is Believed, not read.
+    """
+    damage = row.get("Damage")
+    if not isinstance(damage, dict):
+        return row
+    row = dict(row)
+    effect = damage.get("Effect")
+    if not row.get("HitEffect") and isinstance(effect, str) and effect:
+        row["HitEffect"] = effect
+    for field in ("BaseDamage", "TowerDamage"):
+        if isinstance(damage.get(field), (int, float)) and not isinstance(damage.get(field), bool):
+            row[field] = damage[field]
+    return row
 
 
 def spell_rows(rows, bake_state):

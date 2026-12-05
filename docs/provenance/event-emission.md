@@ -28,7 +28,7 @@ Decisions from [`../findings/event-emission.md`](../findings/event-emission.md).
     - table: `csv_logic/characters/*.toml`: `HitSpeed`, `LoadTime`, `VisualHitSpeed`
     - asset: `sc/chr_*.sc` `*_attack1_5`, frame counts and `action_frame`, as measured by W-02
     - crforge: `core/src/main/java/org/crforge/core/pathfinding/target/AttackTimerAdvance.java:107-112`, as read by W-02 for the first-hit timing
-- version: rule 16.402.20; data 16.635.3
+- version: rule 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read; the eight-unit table is arithmetic on the rule.
 - confidence: Known for the rule on 16.402.20; Believed for 16.635.x and for the mapping of `t` to the sim's timer.
 - notes: agreement with W-02's deltas follows from the rule and is not independent validation.
@@ -38,7 +38,7 @@ Decisions from [`../findings/event-emission.md`](../findings/event-emission.md).
 - source:
     - libg: the direction picker called from the character graphics update for every clip lookup, and the facing calculation next to it. Answered: W-06 question 2
     - table: `csv_logic/characters/*.toml`: `RotateAngleSpeed`
-- version: 16.402.20.
+- version: 16.402.20; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read.
 - confidence: Known on 16.402.20; Believed for 16.635.x.
 - notes: initial mirror and the view-dependent angle offset are open.
@@ -58,7 +58,7 @@ Decisions from [`../findings/event-emission.md`](../findings/event-emission.md).
 - source:
     - libg: the forced-custom selection in the character graphics update (three stored values to slots 24, 26, 28)
     - table: `sc3d/vanilla/animation_states_remapping` in `assets.scdb`, as read by W-06
-- version: 16.402.20 and 16.635.3
+- version: 16.402.20 and 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: comparison of four shared values.
 - confidence: Believed.
 
@@ -85,7 +85,7 @@ Decisions from [`../findings/event-emission.md`](../findings/event-emission.md).
 - source:
     - libg: the shared generator called by idle break and variant selection; libc `rand` in the `AttackShakeTime` branch; frame-time counters in the update
     - table: `csv_logic/characters/*.toml`: `AttackShakeTime`
-- version: 16.402.20.
+- version: 16.402.20; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read.
 - confidence: Known on 16.402.20.
 - notes: seed unknown.
@@ -103,7 +103,7 @@ Decisions from [`../findings/event-emission.md`](../findings/event-emission.md).
 - decision: rules that use these columns can be applied to 16.635 rows.
 - source:
     - table: `csv_logic/*.toml`, assignment lines: `VisualHitSpeed` 8, `AttackFinishTime` 10, `TryToFinishAttackAnimation` 9, `TryToFinishAttackAnimationBeforeNextAttack` 2, `DisableAttackAnimationFrameMatching` 2, `AttackShakeTime` 2, `RotateAngleSpeed` 7, `AttackStateCount` 5, `DontStopMoveAnim` 4, `LoopMoveEffect` 4, `CustomAnimationPostfix` 4, `UseAnimator` 173, `HasRotationOnTimeline` 14
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: `python3 -I` with `zipfile` and `lzma`, regex count over 302 files.
 - confidence: Known for the counts.
 - notes: presence does not prove the meaning is unchanged. These count lines in `csv_logic` only, so they differ from W-06's row counts (for example `UseAnimator`), which use a different population.
@@ -134,7 +134,7 @@ Decisions from [`../findings/event-emission.md`](../findings/event-emission.md).
 - source:
     - libg: the result screen update anchored by `crown_appear_start`, `crown_appear_end`, `score_end`, `result_end`; music getters by loader names `Win`, `Lose`, `Draw`; named lookups `Pre_result`, `Post_result_loop`
     - table: `csv_client/sounds.csv`, `csv_client/music.csv`, rows as named
-- version: 16.402.20; rows 16.635.3
+- version: 16.402.20; rows 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read; loader walk from getter to column name.
 - confidence: Known, except the flag forcing `Draw` (gap G4).
 
@@ -143,7 +143,7 @@ Decisions from [`../findings/event-emission.md`](../findings/event-emission.md).
 - source:
     - libg: the HUD update anchored by `print_endTimer`, `print_extra_time`, `timeRunOut`, and `gameend_horn`, `extra_time_jingle` slots; the warning function that reads client global lists
     - table: `csv_client/client_globals.csv`, as read by W-06
-- version: 16.402.20; 16.635 for rows.
+- version: 16.402.20; 16.635 for rows; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read.
 - confidence: Known for the calls; Believed for moments (gap G7).
 
@@ -152,7 +152,7 @@ Decisions from [`../findings/event-emission.md`](../findings/event-emission.md).
 - source:
     - libg: the layer name parser anchored by `Background1`, `ShadowGameObjects`, `IllegalPlace`, `GroundAbility`, `HealthBars`, `Overlay`; the scene constructor and its add-children routine; the scene update's sort routine
     - table: `legacy_vfx/effects.json` `Layer`; `csv_logic/decos.csv` `Layer`
-- version: 16.402.20; data 16.635.3
+- version: 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read; `python3 -I` counts over the XAPK.
 - confidence: Known for parser, order and sort; Believed for `Ground` as index 8 and for later-on-top; base key is gap G1.
 
@@ -161,7 +161,7 @@ Decisions from [`../findings/event-emission.md`](../findings/event-emission.md).
 - source:
     - libg: the effect instance's component creation, reading the stored layer for that component, and the `[enum(PrefabComponentSpriteData_EffectLayer)]` anchor
     - table: `legacy_vfx/effects.json`: `RenderableComponents` `Layer`
-- version: 16.402.20; data 16.635.3
+- version: 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read.
 - confidence: Known on 16.402.20.
 
@@ -170,7 +170,7 @@ Decisions from [`../findings/event-emission.md`](../findings/event-emission.md).
 - source:
     - libg: logic routines that read those fields through accessors and call the owner's graphics object; the character loader for field names; the graphics update's other `SpawnEffect` paths
     - table: `csv_logic/characters/*.toml`, those columns
-- version: 16.402.20.
+- version: 16.402.20; held on data 17.456.261206 (`move-recheck`)
 - method: scan of accessor callers, then decompile read.
 - confidence: Known for the call paths; Believed for field names and state meanings.
 

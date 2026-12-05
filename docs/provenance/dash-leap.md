@@ -20,7 +20,7 @@ Findings: [`../findings/dash-leap.md`](../findings/dash-leap.md) (issues #170, #
     - libg: the same stretch, `0x0093ad0c` on: unless `FUN_00edff74(row)` (row `+0x573`, `IsBuilding`), when `FUN_0108280c(entity)` (logic `+0x11c == 3`) holds and graphics `+0x9c0` is -1, `FUN_0092dcb0(manager, FUN_00ee067c(row), x, y, z, flip, owner, 0)` and its handle kept at `+0x9c0`; when it does not hold, `FUN_0092e4a4(manager, +0x9c0)` stops it (its run's virtual `+0x10`) and `+0x9c0` is set to -1. `FUN_00ee067c` returns row `+0xf8`, which the loader `0x00ee1d98` fills from the name `DashEffect`
     - libg: row `+0x573` is `IsBuilding`, as the ghost's placement marker read in [`hud.md`](hud.md) found it
     - table: `legacy_vfx/effects.json` `mega_knight_dashing` (`FollowParent`, a sound alone: `card_legendary_mega_knight/card_legendary_mega_knight_dashing`), `assassin_dashing`, `bossbandit_super_dash`; `DashEffect` on `MegaKnight`, `MegaKnight_EV1` (`mega_knight_evo_dashing`, no sound), `Assassin`, `BossBandit`, `ChampionGuard`
-- version: 16.402.20; data 16.635.3
+- version: 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: as `dash-leap-001`. `CueRulesTest`, the effects and audio bakes' tests.
 - confidence: Known (code). Stopping the run releases its sounds only for an effect with `KillLoopingSoundsOnEnd` ([`audio.md`](audio.md), `audio-040`), which `mega_knight_dashing` does not set: its sound plays out.
 

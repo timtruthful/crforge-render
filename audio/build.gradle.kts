@@ -48,6 +48,7 @@ tasks.register<Exec>("bake") {
     val python = (findProperty("crforge.python") as String?) ?: "python3"
     inputs.files(
         rootProject.file("tools/audio/bake_audio.py"),
+        rootProject.file("tools/bake/package_tables.py"),
         rootProject.file("tools/audio/audio.lock.json"),
         rootProject.file("version.properties"),
     )

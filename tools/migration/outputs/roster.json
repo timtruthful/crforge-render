@@ -1,9 +1,9 @@
 {
- "code": "d39d8d720687826ad77ab086c129b87bbf03989a6d4b3697fef3c57857f55e6a",
+ "code": "839c7329271a3330b2055be37d89e7257630d5fba3c74ba5b8b02d99b3797378",
  "files": {
-  "arena.json": "ba4398c9a500b64395f2328893003d1671020fdef10d64114c26c89938d8ea14",
-  "manifest.json": "f3313c954fce51a6309bcd1877f89e5552583927417e3c341f64b3563e6bb32c",
-  "roster.json": "44a04560608bb7ff766e13956cbd1f49e052188c8c694df1cc8a91883425cc2a",
+  "arena.json": "640c57e15be335c418a5bc56e1f5cd588db4427710cdda4f629a7ae61784cec7",
+  "manifest.json": "663acc20ca43f17180a5d82da0b5b51b695b58cb7f182eaef9e1cb648a147c30",
+  "roster.json": "435c51e1760de97f07e7d0e24ec1d13645db7820a54572e2e0c3fe88975a37cf",
   "sc/building_barbarian_hut.json": "9ccd5da7a7e46d697a85e3e53834ef20f753412fcdaffdb81bb69d653b2408ad",
   "sc/building_barbarian_hut_0.png": "d885e3303ed1c450ad8ff38d84b91959860cf43cda9b2331c9214a960493a8ab",
   "sc/building_basic_cannon.json": "a2458dcffac710c05e0af40eb6fe2fc6cc1689464577eb577ef721edfb179eca",
@@ -300,8 +300,8 @@
   "sc/chr_zappies_dl_0.png": "c08ae5093fe646714637bf825e2e947bff4467382a9223492bf8b0e75ff748e4",
   "sc/effects.json": "34fc41ffebe406188ec248d29b5eabd385acd87e63530591f9465e2c7236a941",
   "sc/effects_0.png": "6700d4efcb74130cb7211063435157de3cbad1bd39347b2e4e59d6322ee1fd9f",
-  "sc/effects_evolution.json": "162ae2df298708bfd0ed06164259af973c90bb79264852f5ab2f343b9fcaa062",
-  "sc/effects_evolution_0.png": "6638aeeb5ce46ec05172c44ca6348c04153ac2d133dfb62e931001829b65fb05",
+  "sc/effects_evolution.json": "3fbd31e541e624724f2b411211b10e390b29f0bd2e990ff1239f98018c9ee8f1",
+  "sc/effects_evolution_0.png": "ba7b98a6e502a6e2d0cfc6897c37b9139d584e5f486d9ae60486ad31c775b17e",
   "sc/level_goblin_arena.json": "604afd6e38632d3e8260ed958223354759edbe90c342e96ff2512cbcec8ea18e",
   "sc/level_goblin_arena_0.png": "d0da2a08ae67eddc5a268acfe282fa4509a9c307015a6ddbf8bb45f1d945642f",
   "sc/level_goblin_arena_1.png": "c6b6488ea4863b9fa272d22e3ffce66d4c25507e1c3c5f54916dd669a5dbd007",
@@ -627,8 +627,12 @@
   "sc/towerskin_season_89_champion_0.png": "0900b3a3d4dbbd77a65d710d051bbde28edfb4084ea935cbae563723ff42bb04",
   "sc/towerskin_season_89_competitiveforall.json": "95ea95fffc2e2812eb411f3112ac9e0f1c8b010873888d05f68f35d721688311",
   "sc/towerskin_season_89_competitiveforall_0.png": "0a9eec55ff82b5d0efdee1e56fc762786785b2a80e532f422323579ef9ad8d99",
-  "sc/vfx_autochess.json": "0edfd9c2177ec0f80b5738d8af81917bafb4569e517b37b96e4e4cc19a3a5c89",
-  "sc/vfx_autochess_0.png": "cdbbb4b070348a21dda4dd14e0f5b8d745cd54d05b3f2ee601ddab8a412aa5a1"
+  "sc/towerskin_season_90_christmasnight.json": "8f35ad7c7ed86cfaeb47b372e9f0496156141ab90011b99306d9256a245b9256",
+  "sc/towerskin_season_90_christmasnight_0.png": "460df7acd658fe8b0d34976373aac882c092066069c7534d5d7a977c767ec4d0",
+  "sc/towerskin_season_90_fightholidayspirit.json": "b2c565c9b7995281bac7fad4eb138120496afcc7382a2301180b2f5bf786323f",
+  "sc/towerskin_season_90_fightholidayspirit_0.png": "6ff7fc99ce5f58cd1a62d3eb9754f43a4549989eeb29dbd2b05bd9b5c6bbfeac",
+  "sc/vfx_autochess.json": "dc77ec7e8c2a20c5bea168a111fbd46e8982d7ecd7cec04aaf9d05949b58eb40",
+  "sc/vfx_autochess_0.png": "55d3af70743b970cbb9b0075849696d9781c87fc4d58b04749bf4a8f55a50d3b"
  },
- "tree": "22fc5c32496f1bce438cdd2ace80a61ba342ab99bd2125f7bb17ebf0b0b5d3ea"
+ "tree": "2c0e328140c0edf1fad8b5808ebb845de8791e8a481aaf7974c87bf93be246f8"
 }

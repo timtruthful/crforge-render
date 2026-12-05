@@ -8,7 +8,7 @@ runs anything from it. From it:
   assets/sc/ui_card_items.sc        the card display's frames and top diamonds that sc/ui.sc does not hold
                                     (the hero form's)
   assets/sc/ui_spells.sc and others the hand's card icons, by each card row's IconSWF and IconFile
-  assets/csv_logic/spells_*.csv     the card rows
+  assets/csv_logic/spells_*.csv     the card rows (`spells_*_base.csv` from client 17.456)
   assets/csv_client/health_bars.csv which clips a health bar row uses
   assets/csv_client/client_globals.csv  how much of the battle a replay shows, and where
   assets/csv_logic/**               each entity row's HealthBar, HealthBarOffsetY and its Blue and Red
@@ -59,6 +59,7 @@ from bake_roster import (  # noqa: E402
     number,
     ZSTD_MAGIC,
     parse_toml,
+    table_csv,
     read_sc,
     read_sctx,
     round_float,
@@ -844,9 +845,10 @@ def run_bake(args, apk):
 
     cards = {}
     for table in CARD_TABLES:
-        path = "assets/csv_logic/%s.csv" % table
-        if path not in apk.namelist():
-            gaps.append({"table": table, "why": "no such table"})
+        try:
+            path = table_csv(apk.namelist(), table)
+        except Refused as refused:
+            gaps.append({"table": table, "why": str(refused)})
             continue
         sources[path] = short_sha(apk.read(path))
         header, rows = table_rows(apk, path)

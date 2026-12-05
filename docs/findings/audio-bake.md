@@ -40,6 +40,7 @@ EVNT -> timeline GUID -> TLNB: instruments placed, each (GUID, start, length)
 | `INST`'s second float is pitch in semitones | Range -5 to +7.5, 85 of 1,408 beyond ±1 | Believed |
 | A non-empty `TRNS` with a whole-length region means the timeline loops | The arena music and its 60 s and 30 s forms have it, and a one-shot does not | Believed |
 | `PLST`'s first word `2` means weighted random. Others are left unplayed | W-18 counted 1,375 of 1,408 | Believed |
+| `PLST`'s first word `1` means weighted random as well (data 17.456.261206). `0` and `3` are left unplayed | 6 of 17.456's 32 lists of mode 1 set unequal weights (`card_champion_boss_bandit` 42.5/42.5/15, `card_evolution_executioner` 45.54/39.46/15, `card_evolution_hunter` 18.33 ×3/5/40, `card_legendary_ronin` 30/70), against 3 of 322 of mode 2; a weight matters only to a draw, and a sequential list would not need it. One play draws the same way under either mode. 17.456's `BattleMusic` is one such list, of three 120 s tracks (`move-battle-music`) | Believed |
 
 ## What sounds, and when
 

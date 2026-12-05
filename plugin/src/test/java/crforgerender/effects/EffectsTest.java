@@ -35,6 +35,8 @@ class EffectsTest {
         "Quake":{"BUFF":{"columns":{"HitEffect":"hit"},"numbers":{"HitFrequency":100,"DamagePerSecond":60,"HitTickFromSource":1}}},
         "Harmless":{"BUFF":{"columns":{"HitEffect":"hit"},"numbers":{"HitFrequency":100}}},
         "TowerBite":{"BUFF":{"columns":{"HitEffect":"hit"},"numbers":{"HitFrequency":100,"CrownTowerDamagePerHit":14}}},
+        "Vine":{"BUFF":{"columns":{"HitEffect":"hit"},"numbers":{"HitFrequency":100,"BaseDamage":60,"TowerDamage":14}}},
+        "VineTower":{"BUFF":{"columns":{"HitEffect":"hit"},"numbers":{"HitFrequency":100,"TowerDamage":14}}},
         "Archer":{"CHARACTER":{"columns":{"ProjectileEffect":"muzzle"},"projectile":"Arrow"}},
         "Arrow":{"PROJECTILE":{"columns":{"HitEffect":"hit","TrailEffect":"trail"}}},
         "Log":{"PROJECTILE":{"columns":{"HitEffect":"hit","DeathEffect":"die"},"flyingBody":true}},
@@ -387,6 +389,19 @@ class EffectsTest {
     effects.tick(tick(0, tower), 0);
     effects.tick(tick(1, withStatuses(tower, visited("TowerBite", 2))), 0);
     assertThat(count(effects, "hit")).isEqualTo(1);
+  }
+
+  @Test
+  void a_17_456_damage_table_gates_the_hit_as_the_old_columns_did() {
+    Effects effects = effects();
+    effects.tick(tick(0, knight(1, 1)), 0);
+    effects.tick(tick(1, withStatuses(knight(1, 1), visited("Vine", 2), visited("VineTower", 2))), 0);
+    assertThat(count(effects, "hit")).isEqualTo(1);
+    Effects towers = effects();
+    EntityFrame tower = entity(5, EntityKind.TOWER, 1, "PrincessTower", 3000, 3000, EntityState.STANDING);
+    towers.tick(tick(0, tower), 0);
+    towers.tick(tick(1, withStatuses(tower, visited("VineTower", 2))), 0);
+    assertThat(count(towers, "hit")).isEqualTo(1);
   }
 
   @Test

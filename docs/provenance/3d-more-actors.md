@@ -258,6 +258,7 @@ Findings: [`../findings/3d-more-actors.md`](../findings/3d-more-actors.md). Buil
     - crforge: `core/.../battle/data/UnitRecords.java` @ `a8877a5f`: `unreadEntryField` adds `AttackSequenceList` to a row's unmodelled columns for an entry field in neither `SEQUENCE_ENTRY_FIELDS` nor `PRESENTATION_SEQUENCE_ENTRY_FIELDS`; `CustomOnKillDeathEffectOverride` is in neither
 - method: `:harness:writeActorTrace`'s deal search with the Giant in the evolution slot, run outside the repository, twice (once while writing the trace, once again to confirm), each time stopping with `java.lang.IllegalStateException: the battle stopped on tick 638: UnsupportedOperationException: Giant_EV1 sets columns the battle does not model: [AttackSequenceList]`. Tracked as [#114](https://github.com/timtruthful/crforge-render/issues/114).
 - confidence: Known (for crforge @ `a8877a5f` and data 16.635.3).
+- notes: superseded by the fork's upstream merge ([timtruthful/crforge#27](https://github.com/timtruthful/crforge/pull/27), `d4551795`, data 17.456.261206): upstream #845 plays the evolved Giant's attack sequence and rage, and a scratch copy of the `3d-props` script with the Giant evolved played it with no halt (the move's scout run). Adding it to a trace is #114's.
 
 ### actor3d-125: the `.rmat` parser, field 6 and the blend modes in GL
 - decision: field 6 of a `.rmat` is its blend mode, taken from the override's own `.rmat` (the chain's first), unset meaning blending off. Draw a `vfx_mask2` override of blend mode 5 or 6 by the client's factors; keep refusing an `uber_pbr` override that states field 6.
@@ -315,7 +316,7 @@ Findings: [`../findings/3d-more-actors.md`](../findings/3d-more-actors.md). Buil
     - libg: `FUN_00947694` writes graphics `+0xc6c` (and `+0xc70` to `+0xc80`); its callers are three virtuals, among them `FUN_00fc74a0`, which passes its action's `+0xf4`; the loader beside it, `FUN_00fc7528`, is the only reference to `CustomStateNumber`
     - table: `ActionRunForcedAnimationOnce` with `CustomStateNumber` in `ice_wizard_hero.toml` (2, 1), `ronin.toml` (1), `tombstone_hero.toml` (1, 2, 1, 1), `dark_prince_hero.toml` (1), `giant_hero.toml` (2), `balloon_hero.toml` (1), `barb_log_hero.toml` (2), `giant_buffer_v2.toml` (1)
     - crforge: `ActionRows` treats `ActionRunForcedAnimationOnce` and `ActionStopForcedAnimation` as `InertAction`; `EntityFrame` tells no charge, tag or forced state
-- version: client 16.402.20; 16.635.3 data; crforge fork as built.
+- version: client 16.402.20; 16.635.3 data; crforge fork as built; held on data 17.456.261206 (`move-recheck`)
 - method: decompiled in Ghidra; field writers found by scanning for the offset `0xc6c`.
 - confidence: Known (code) for each branch; Believed that the client's logic state is crforge's `EntityState` ordinal less one (every branch read agrees), and that a 3D actor's slot "has a clip" where the remapping names a state its ASM has. The status bits' tags are not identified; what `FUN_0109433c`'s `+0x78` holds is not read.
 
@@ -392,6 +393,7 @@ Findings: [`../findings/3d-more-actors.md`](../findings/3d-more-actors.md). Buil
     - crforge: `BattleSession.abilityView` and `abilityUnavailableReason` for side 0's `BarbLog` slot, read every 25 ticks by a throwaway probe from its play on tick 90 to 875: "BarbLogBarbarianHero is not on the field" throughout, while the barbarian is on the field from 221. So the ability is never offered, and a script that taps it finds no deal (#167)
 - method: `:harness:writeActorTrace`, which wrote the 6 earlier actor traces again, byte for byte the same; the cue log by `:harness:audioReplay -Pcrforge.updateGolden`, which moved no other log. Then a replay on the battle core alone with a throwaway probe outside the repository: the host's tick path, with `TickEventLog`'s parameters as `PresentationHost` passes them, printing each 3D row's state, `PropState`, forced animation and sequence index as they change: as the findings (The PropState forms' trace).
 - confidence: Known (for the fork as built and data 16.635.3) for the battle and the parameters told. Not run: any render; the scene hash is staging's.
+- notes: the ability's absence is superseded by the fork's upstream merge ([timtruthful/crforge#27](https://github.com/timtruthful/crforge/pull/27), `d4551795`, data 17.456.261206): upstream #869/#890/#896 offer it, and `fm/crv-3dbarrel`'s writer taps it on tick 225 (the move's scout run). Tapping it in this trace is #167's.
 
 ## The hero Electro Wizard, the warp's tag and the heroes' trace (#168, #134, #65, #66)
 
@@ -534,7 +536,7 @@ Findings: [`../findings/3d-more-actors.md`](../findings/3d-more-actors.md). Buil
     - code: `tools/bake/bake_3d.py` (`read_rmat`, `resolve_rmat`, `check_override`, `bake_model`, `bake_riders`, `bone_reach`), `plugin/src/main/java/crforgerender/Actor3d.java` (`Texture`), `Pose3d.java` (`mount(Actor3d, float[])`), `ActorPainter.java`
     - scdb: `hero_prefab_berserker_bearmask_battle` (`model` scaled 1.15; `hero_berserker_bear_lod1_rig`; one `Geometries` entry, `bear_lod1`, `mat_hero_berserker_bear_mask_lod1`; `asm_hero_berserker_bearmask_battle`)
     - asset: the converted mask model: one mesh, `bear_lod1`, 1,198 triangles, every one wound counter-clockwise about its vertex normals; embedded material `main`, diffuse `hero_berserker_lod1_main_diff.ktx` (alpha 146 to 255, below 255 on 21% of its texels)
-- version: data 16.635.3; client 16.402.20 for the rules; crforge fork `4e97d463`.
+- version: data 16.635.3; client 16.402.20 for the rules; crforge fork `4e97d463`; held on data 17.456.261206 (`move-recheck`)
 - method: the bake twice, into scratch space writing the lock and then into the committed folder against it, the same output both times; every other row's output unchanged byte for byte; the manifest's bear form mount-point gap replaced by the mask's `Effect` and `Audio` events. A side-view splat of the mask at its bone (a probe outside the repository). Unit tests: `test_bake_3d.py`, `Actor3dTest`. `tools/validate/validate.sh --update renderSequences3d` (hidden window), which wrote the trace's scene hash and held it in a fresh JVM; its stills at 420 to 490 looked at, and those at 425, 430, 450 and 470 compared pixel by pixel with the same trace rendered on `main` (scratch space): only the bear form's box differs, by 69 to 926 pixels.
 - confidence: approximated. The shading is the stand-in's (`3d-shading`); its depth write and draw order are not read.
 

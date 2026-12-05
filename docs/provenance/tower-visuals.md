@@ -11,7 +11,7 @@ Code source for every `libg` entry: the analysed Ghidra project of `clash-royale
     - table: `csv_logic/spawn_groups.toml`: `King_PrincessTowers`, `King_CannonTowers`, `King_KnifeTowers`, `King_ChefTowers`
     - table: `csv_logic/buildings.toml`: `FileName`, `BlueExportName`, `RedExportName`, `BlueTopExportName`, `RedTopExportName`, `AttachedCharacter`, `AttachedCharacterHeight`, `DeathEffect`, `Projectile`, `ProjectileEffect`, `HitSpeed`, `LoadTime`, `IsSummoner` on those rows
     - crforge: core/src/main/java/org/crforge/core/battle/replay/ReplayScenario.java, `BUILT_TOWER_SELECTIONS`: the same four selections; `GoblinQueen_SpawnAbility` is not built
-- version: 16.635.3
+- version: 16.635.3; data 17.456.261206: moved, see `move-chef-cooking`
 - method: `tower_rows` in `tools/bake/bake_roster.py`, used by both bakes; `TowerRows`, `TowerProjectiles` and `ReachedRowsTest` in the bakes' tests. One bake to a scratch directory with `--write-lock` on copies of the locks; the eight new sources (six for the roster, two for the effects) were added to the committed locks from it, and a second run against the committed locks without `--write-lock` accepted them.
 - confidence: Known for the rows and the art. Which name the battle tells for `ChefTowerKing` was not read; both it and `KingTower` are baked with the same exports.
 - notes: tracked as `tower-troops`. No committed trace stands these selections.
@@ -22,7 +22,7 @@ Code source for every `libg` entry: the analysed Ghidra project of `clash-royale
     - table: `csv_logic/characters/*.toml` `TowerCannoneer`: `BlueTopExportName`, `RedTopExportName`
     - asset: `sc/chr_cannoneer_troop.sc` `Cannoneer_Bottom`: one frame
     - findings: [`roster-2d.md`](../findings/roster-2d.md): a unit's top is drawn over its body, data-driven
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: `TowerTroop` in `test_bake_roster.py`; `StageTest.troopTop`.
 - confidence: Known for the columns. Where the part goes among the tower's parts is the roster's rule carried over, not read for a tower: **Believed**.
 - notes: tracked as `tower-troop-attach`.
@@ -46,7 +46,7 @@ Code source for every `libg` entry: the analysed Ghidra project of `clash-royale
     - table: `legacy_vfx/effects.json` `King_attack`: a sound and the emitters `cannon_firePareticles`, `cannon_glow`, `cannon_glow_top` and `cannon_smoke1`, all on `Above`; `cannon_hit`
     - table: `legacy_vfx/effects.json`: `ArcherTowerAttack`, `royal_chef_attack`, `TowerKnifeThrowerAttack` and `ArrowHit`, each a sound only
     - findings: [`effects.md`](../findings/effects.md): `ProjectileEffect` fires as a projectile is created, at the new projectile (Known, code 16.402.20)
-- version: 16.635.3; the firing rule is from 16.402.20 code
+- version: 16.635.3; the firing rule is from 16.402.20 code; held on data 17.456.261206 (`move-recheck`)
 - method: read from the effects bake's output: `KingTower`'s row carries `ProjectileEffect` `King_attack`, and `KingProjectile`'s row carries `HitEffect` `cannon_hit` once the bake adds tower projectiles. Not checked on a frame: renders are staging's.
 - confidence: Known for the table. That they show on a frame was not checked here.
 - notes: tracked as `king-attack`, `tower-shots`.
@@ -58,7 +58,7 @@ Code source for every `libg` entry: the analysed Ghidra project of `clash-royale
     - asset: `sc/level_goblin_arena.sc` `goblin_bgr`: no named child; the file's strings hold no `water_shader`
     - asset: `sc3d/shaders/custom_special_shader_water.frag.shader`: reads `s_params`, and draws `s_texture` unchanged where its red is 0
     - table: `csv_logic/arenas.csv` `Arena1`: `Water` blank, `WaterParamMapFilename` `NULL`
-- version: code 16.402.20, art 16.635.3: **approximated**
+- version: code 16.402.20, art 16.635.3: **approximated**; the shader not re-checked on 17.456.261206 (`client-files-pin`)
 - method: `adrp` scan and decompile; child names and strings read with the bake's reader.
 - confidence: Known that this ground has no child for the shader. The two flags were not traced, so that one is `ENABLE_WATER_SHADERS_IN_BATTLE` is **Believed**. Other arenas' grounds were not surveyed.
 - notes: tracked as `river-water`; the children's phase stays `nested-clip-phase`.

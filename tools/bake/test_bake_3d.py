@@ -12,7 +12,6 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from bake_3d import (
-    KTX2_IDENTIFIER,
     Refused,
     accessor,
     actor_row,
@@ -23,11 +22,11 @@ from bake_3d import (
     check_hides,
     check_release,
     check_override,
+    decode_sctx,
     effect_material,
     overlay_textures,
     environment,
     face_direction,
-    ktx2_level0,
     mount_points,
     normalized,
     prefab_parts,
@@ -347,24 +346,41 @@ class Clip(unittest.TestCase):
             face_direction(model)
 
 
-class Ktx2(unittest.TestCase):
-    def ktx(self, vk_format, width, height, payload, scheme=0):
-        head = KTX2_IDENTIFIER + struct.pack("<9I", vk_format, 1, width, height, 0, 0, 1, 1, scheme)
-        index = struct.pack("<IIIIQQ", 0, 0, 0, 0, 0, 0)
-        offset = len(head) + len(index) + 24
-        return head + index + struct.pack("<QQQ", offset, len(payload), len(payload)) + payload
+def sctx(pixel, width, height, levels, payload):
+    """An .sctx file as client 17.456 writes a 3D texture: a FlatBuffer header named SCTX (pixel type,
+    width, height, levels, flags, the payload's length), an empty second block, and one zstd stream
+    of every level."""
+    import zstandard
 
-    def test_level_0_and_the_format_are_read(self):
-        vk, w, h, data = ktx2_level0(self.ktx(172, 8, 8, b"x" * 16))
-        self.assertEqual((vk, w, h, data), (172, 8, 8, b"x" * 16))
+    fields = {1: pixel, 2: width, 3: height, 4: levels, 6: 0, 7: len(payload)}
+    vtable = struct.pack("<HH", 4 + 2 * 8, 4 + 4 * len(fields)) + b"".join(
+        struct.pack("<H", 4 + 4 * sorted(fields).index(i) if i in fields else 0) for i in range(8))
+    table_at = 8 + len(vtable)
+    head = struct.pack("<I", table_at) + b"SCTX" + vtable + struct.pack("<i", table_at - 8)
+    head += b"".join(struct.pack("<I", fields[i]) for i in sorted(fields))
+    return struct.pack("<I", len(head)) + head + struct.pack("<I", 0) + zstandard.ZstdCompressor().compress(payload)
 
-    def test_supercompression_is_refused(self):
+
+class Sctx(unittest.TestCase):
+    """Client 17.456's 3D textures: level 0 of a full mip chain, its colour space by pixel type."""
+
+    def test_level_0_of_the_chain_and_srgb_by_pixel_type(self):
+        from bake_roster import sctx_level0
+        # 16x16 in 8x8 blocks: level 0 is 4 blocks, level 1 one, level 2 one.
+        chain = b"a" * 64 + b"b" * 16 + b"c" * 16
+        self.assertEqual(sctx_level0(sctx(194, 16, 16, 3, chain), mipmaps=True), (194, 16, 16, 8, b"a" * 64))
         with self.assertRaises(Refused):
-            ktx2_level0(self.ktx(172, 8, 8, b"x" * 16, scheme=2))
-
-    def test_anything_but_ktx2_is_refused(self):
+            sctx_level0(sctx(194, 16, 16, 3, chain))
         with self.assertRaises(Refused):
-            ktx2_level0(b"\0" * 100)
+            sctx_level0(sctx(194, 16, 16, 3, chain[:-16]), mipmaps=True)
+        void = bytes.fromhex("fcfdffffffffffffffffffffffffffff")  # an ASTC void-extent block, one colour
+        image, srgb = decode_sctx(sctx(194, 8, 8, 1, void))
+        self.assertEqual((image.size, srgb), ((8, 8), True))
+        self.assertFalse(decode_sctx(sctx(212, 8, 8, 1, void))[1])
+
+    def test_a_pixel_type_with_no_known_colour_space_is_refused(self):
+        with self.assertRaises(Refused):
+            decode_sctx(sctx(186, 4, 4, 1, b"x" * 16))
 
 
 class Materials(unittest.TestCase):

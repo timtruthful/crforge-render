@@ -17,7 +17,9 @@ form (a clone that skipped the LFS download) is held by the SHA-256 its pointer 
 content's, so `check` needs no download.
 
 `write` is for a change that moves a bake's output: run the bake's Gradle task (which regenerates
-its committed folder), then `committed.py write --only <bake>`, and commit both. rehearse.py then
+its committed folder), then `committed.py write --only <bake>`, and commit both. It also writes the
+header's package from version.properties, and with `--python <bake python>` its modules; a version
+move writes all four entries this way (docs/migration.md, step 6). rehearse.py then
 holds the bake to reproduce the new entry byte for byte, in that change's validation and in the
 full one (docs/validation.md).
 
@@ -105,8 +107,9 @@ def check(root, baseline):
     return problems
 
 
-def write(root, baseline, names):
-    version = pins.read_version(root)["dataVersion"]
+def write(root, baseline, names, environment=None):
+    named = pins.read_version(root)
+    version = named["dataVersion"]
     bakes = dict(baseline.get("bakes", {}))
     for name in names:
         path = folder(root, name, version)
@@ -121,6 +124,13 @@ def write(root, baseline, names):
     result = dict(baseline)
     result["bakes"] = bakes
     result["dataVersion"] = version
+    # The header names what the entries were baked from: the package version.properties names, and
+    # the bake Python's modules when --python says which Python baked them.
+    result["package"] = named["package"]
+    if environment is not None:
+        result["environment"] = environment
+    elif baseline.get("dataVersion") != version:
+        result.pop("environment", None)
     return result
 
 
@@ -128,6 +138,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("command", choices=("check", "write"))
     parser.add_argument("--only", help="write: a comma-separated subset of " + ",".join(FOLDERS))
+    parser.add_argument("--python", help="write: the Python that baked them, whose modules the header records")
     parser.add_argument("--root", default=rehearse.ROOT)
     parser.add_argument("--baseline", default=None, help="the baseline folder; default: <root>/tools/migration/outputs")
     args = parser.parse_args(argv)
@@ -146,7 +157,15 @@ def main(argv=None):
     unknown = [n for n in names if n not in FOLDERS]
     if unknown:
         parser.error("unknown bake: %s" % ", ".join(unknown))
-    result = write(args.root, baseline, names)
+    environment = None
+    if args.python:
+        import subprocess
+
+        modules = subprocess.run([args.python, "-I", "-c", rehearse.MODULES], capture_output=True, text=True)
+        if modules.returncode != 0:
+            raise SystemExit("committed: %s cannot import the bake's modules: %s" % (args.python, modules.stderr.strip()))
+        environment = modules.stdout.strip()
+    result = write(args.root, baseline, names, environment)
     rehearse.save_baseline(path, result, names)
     return 0
 

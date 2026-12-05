@@ -10,6 +10,7 @@ Everything we learn is tracked here, deliberately, with provenance:
 
 - **`docs/findings/`** — what we found, per research area, each tagged `Known` / `Believed` / `Unknown` with the evidence (command, file, or table).
 - **`docs/provenance/`** — where every rendering/animation/sound decision came from: the exact asset file, table row, `libg` location, or crforge `file:line`, plus the game version it was derived on. This is the derivation map, and it doubles as the **version-migration ledger** — when an asset or table changes, we can see exactly what downstream depends on it. A version move follows [`docs/migration.md`](docs/migration.md), and `tools/migration/ledger.py` does the join.
+- **`docs/versions/`** — what each data version move changed in the tables, art, sound and battle, and which parity rows moved: [16.635.3 → 17.456.261206](docs/versions/16.635.3-to-17.456.261206.md), the current data version. The renderer at 16.635.3 is the tag `v16.635.3`.
 
 A finding is not done until its provenance is recorded. This is why the project is kept separate and private: it is a growing, auditable map of how real-game presentation maps onto crforge's simulation.
 
@@ -38,6 +39,7 @@ vision.md            the contract
 docs/map.md          the phases, what done means for each, and how work is tracked
 docs/findings/       findings per area (Known/Believed/Unknown + evidence)
 docs/provenance/     source -> decision ledger, versioned
+docs/versions/       what each data version move changed, and which parity rows moved
 docs/parity/         the living list of what is and is not matched
 docs/renders/        rendered output of a run, for looking at
 plugin/              the renderer plugin (ServiceLoader, libGDX)
@@ -154,7 +156,7 @@ A full render writes gigabytes of frames: every refresh of the replay, once it i
 
 The harness tasks read the committed art, sound and tables (`git lfs pull` first, on a clone made without git-lfs; they fail saying so otherwise). They also need:
 
-- **crforge's built tables,** the committed `tables/<dataVersion>/` by default (16.635.3, named in [`version.properties`](version.properties)), or `-Pcrforge.gameTables=<dir>`.
+- **crforge's built tables,** the committed `tables/<dataVersion>/` by default (17.456.261206, named in [`version.properties`](version.properties)), or `-Pcrforge.gameTables=<dir>`.
 - **An OpenGL context** for the harness. It uses a hidden window and asks for software GL.
 - **Python 3, optionally,** for the version checks `:harness:test` and every harness task run first (`checkPins`, `checkCommitted`, `migrationTests`, `statusTests`: `python3` or `python` on `PATH`, or `-Pcrforge.python=<python>`). Without one they are skipped, each saying so, and `checkTables` still holds the tables to `version.properties`.
 

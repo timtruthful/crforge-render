@@ -1,4 +1,4 @@
-0 MUSIC music:180 -1 -1 music_arena_202610/music_arena_202610 loop | 0 5787001 samples/music_arena_202610/0.wav -9.9000 0.0000
+0 MUSIC music:180 -1 -1 music_arena_general_battle/music_arena_general_battle once | 0 96000 samples/music_arena_general_battle/2.wav -5.0000 0.0000
 221 SOUND SPELL.Effect:Bowler_hero -1 1 ui_battle_general/ui_battle_general_character_deploy once | 0 50 samples/ui_battle_general/31.wav -72.0000 -0.0200
 221 SOUND deploy_timer_tick:enemy -1 1 ui_battle_general/ui_battle_general_enemy_deploy_timer_tick once | 0 10795 samples/ui_battle_general/15.wav -18.0000 0.0000
 221 SOUND card_fly_in -1 1 ui_battle_general/ui_battle_general_card_fly_in once | 0 10667 samples/ui_battle_general/10.wav -18.0000 0.0000

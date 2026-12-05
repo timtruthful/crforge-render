@@ -12,7 +12,7 @@ roster's bake does, and never runs anything from it. For each actor it walks the
                            (docs/findings/3d-more-actors.md, "Material overrides")
   assets.scdb ASM          the states, their clips, Loop, blend times and event frames
   sc3d .glb (FLA2 + BIN)   the skinned meshes, skeleton and each clip's keyframes
-  .ktx (KTX2, ASTC)        the diffuse texture each of the model's materials names
+  .sctx                    the diffuse texture each of the model's materials names (ASTC)
   client_globals           the actor environment (camera and light) and the AnimState remapping
 
 The game's .glb files keep their structure in an `FLA2` FlatBuffer chunk that standard glTF readers
@@ -53,7 +53,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import texture2ddecoder
 from PIL import Image
 
-from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, attack_order, number, short_sha, truthy, unpack, write_json
+from bake_roster import DATA_VERSION, INNER_APK, Refused, Rows, attack_order, number, sctx_level0, short_sha, truthy, unpack, write_json
 
 # The actors this bake draws: the first (docs/findings/3d-first-actor.md), then the forms that need
 # nothing more than several meshes on one skin and the rest-pose face rule, then the forms whose attack
@@ -148,15 +148,6 @@ MOUNT_COMPONENT = 5022
 # A model node's IK points: each names a bone whose rotation the IK component sets each update
 # (ik_point; docs/findings/3d-more-actors.md, "How the client turns a 3D actor").
 IK_COMPONENT = 5020
-
-# KTX2 (Khronos KTX 2.0 specification, section 3): identifier, then nine uint32 fields, then the
-# index, then one (offset, length, uncompressed length) triple of uint64 per level.
-KTX2_IDENTIFIER = b"\xabKTX 20\xbb\r\n\x1a\n"
-# vkFormat to ASTC block size (Vulkan VkFormat): 157 to 184 run 4x4 to 12x12, UNORM then SRGB.
-ASTC_FORMATS = {
-    157: (4, 4), 158: (4, 4), 159: (5, 4), 160: (5, 4), 161: (5, 5), 162: (5, 5), 163: (6, 5), 164: (6, 5),
-    165: (6, 6), 166: (6, 6), 167: (8, 5), 168: (8, 5), 169: (8, 6), 170: (8, 6), 171: (8, 8), 172: (8, 8),
-}
 
 GLB_MAGIC = b"glTF"
 CHUNK_JSON = b"JSON"
@@ -474,31 +465,21 @@ def normalized(quaternion):
     return tuple(v / length for v in quaternion)
 
 
-def ktx2_level0(data):
-    """A KTX2 texture's vkFormat, size and level 0 bytes; refuses supercompression."""
-    if data[:12] != KTX2_IDENTIFIER:
-        raise Refused("not a KTX2 file")
-    vk_format, _, width, height, depth, layers, faces, levels, scheme = struct.unpack_from("<9I", data, 12)
-    if scheme != 0:
-        raise Refused("KTX2 supercompression %d" % scheme)
-    if depth > 1 or layers > 1 or faces != 1:
-        raise Refused("a KTX2 texture that is not one 2D image")
-    offset, length, _ = struct.unpack_from("<QQQ", data, 80)
-    return vk_format, width, height, data[offset : offset + length]
+# A 3D .sctx texture's pixel types and whether each is sRGB. Client 17.456 replaced each KTX2 texture
+# with an .sctx of the same pixels (level 0 of evo_giant_lod1_main_diff decodes identically), and the
+# pairs of the two content sets give each type's colour space: KTX2 vkFormat 172 (ASTC 8x8 sRGB)
+# became type 194, 171 (8x8 UNORM) became 212 and 165 (6x6 UNORM) became 208 (chr_electrogiant_main
+# diff, mra, spec and n; t_wizard_hero_wing). Any other type is refused until a pair shows its space.
+SCTX_SRGB = {194: True, 208: False, 212: False}
 
 
-def decode_ktx2(data):
-    """Level 0 of an ASTC KTX2 texture as RGBA, and whether its format is sRGB."""
-    vk_format, width, height, payload = ktx2_level0(data)
-    block = ASTC_FORMATS.get(vk_format)
-    if block is None:
-        raise Refused("vkFormat %d is not ASTC" % vk_format)
-    blocks = -(-width // block[0]) * -(-height // block[1])
-    if len(payload) != blocks * 16:
-        raise Refused("vkFormat %d: %d bytes, %d expected" % (vk_format, len(payload), blocks * 16))
-    raw = texture2ddecoder.decode_astc(payload, width, height, block[0], block[1])
-    image = Image.frombuffer("RGBA", (width, height), raw, "raw", "BGRA", 0, 1).copy()
-    return image, vk_format % 2 == 0
+def decode_sctx(data):
+    """Level 0 of a 3D .sctx texture as RGBA, and whether its pixel type is sRGB."""
+    pixel, width, height, block, payload = sctx_level0(data, mipmaps=True)
+    if pixel not in SCTX_SRGB:
+        raise Refused("SCTX pixel type %d: its colour space is not known" % pixel)
+    raw = texture2ddecoder.decode_astc(payload, width, height, block, block)
+    return Image.frombuffer("RGBA", (width, height), raw, "raw", "BGRA", 0, 1).copy(), SCTX_SRGB[pixel]
 
 
 def asset_name(reference):
@@ -1524,7 +1505,7 @@ def bake_model(context, label, part, states, gaps, gap):
             effect = effect_material(override["resolved"])
             files = {}
             for slot, path in effect["textures"].items():
-                image, _ = decode_ktx2(read("assets/" + path))
+                image, _ = decode_sctx(read("assets/" + path))
                 files[slot] = "%s_%d_%s.png" % (label, index, slot)
                 images.append((files[slot], image))
             effect["textures"] = {slot: {"source": effect["textures"][slot], "file": files[slot]} for slot in sorted(files)}
@@ -1554,7 +1535,7 @@ def bake_model(context, label, part, states, gaps, gap):
             if "diffuseTex" not in slots:
                 raise Refused("%s's material override %s and its embedded material give no diffuse texture" % (label, material.get("name")))
             shader_name = override["resolved"]["shader"]
-        image, srgb = decode_ktx2(read("assets/" + slots["diffuseTex"].split("#")[0]))
+        image, srgb = decode_sctx(read("assets/" + slots["diffuseTex"].split("#")[0]))
         texture = {
             "material": material.get("name", ""),
             "shader": shader_name,

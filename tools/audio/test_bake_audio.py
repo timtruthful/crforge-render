@@ -583,6 +583,40 @@ class Tables(unittest.TestCase):
         )
         self.assertEqual(keys, {"s/hit", "v/end"})
 
+    def test_a_playlist_of_mode_1_or_2_is_a_weighted_choice_and_others_a_gap(self):
+        sounds = bake.Sounds.__new__(bake.Sounds)
+        sounds.gaps = []
+
+        class FakeBank:
+            waves = {"w1": (0, 1), "w2": (0, 5)}
+            instruments = {
+                "a": {"type": "WAIT", "wave": "w1", "gain": 0.0, "semis": 0.0},
+                "b": {"type": "WAIT", "wave": "w2", "gain": -1.0, "semis": 0.0},
+            }
+
+        bank = FakeBank()
+        for mode in (1, 2, 0, 3):
+            bank.instruments["m%d" % mode] = {"type": "MUIT", "mode": mode, "entries": [("a", 60.0), ("b", 40.0)], "gain": -3.0, "semis": 0.0}
+        # 17.456.261206's BattleMusic: one playlist of mode 1 over three 120 s tracks.
+        self.assertEqual(bake.Sounds._choices(sounds, bank, "m1", "k"), [(60.0, -3.0, 0.0, 1), (40.0, -4.0, 0.0, 5)])
+        self.assertEqual(bake.Sounds._choices(sounds, bank, "m2", "k"), [(60.0, -3.0, 0.0, 1), (40.0, -4.0, 0.0, 5)])
+        self.assertIsNone(bake.Sounds._choices(sounds, bank, "m0", "k"))
+        self.assertIsNone(bake.Sounds._choices(sounds, bank, "m3", "k"))
+        self.assertEqual(sounds.gaps, [("k", "a playlist of mode 0"), ("k", "a playlist of mode 3")])
+
+    def test_a_17_456_buffs_damage_table_times_its_hit(self):
+        rows = {}
+        bake.read_rows(
+            "[BUFF]\n\n [BUFF.Snare]\n  HitFrequency=1000\n\n  [BUFF.Snare.Damage]\n   BaseDamage=60\n"
+            "   TowerDamage=14\n   Effect='hit'\n\n  [BUFF.Snare.StatsTags]\n   Damage='buff_damage'\n",
+            rows,
+        )
+        self.assertEqual(rows[("BUFF", "Snare")], {"HitFrequency": 1000, "Damage.BaseDamage": 60, "Damage.TowerDamage": 14, "Damage.Effect": "hit"})
+        effects = {"hit": {"RenderableComponents": [{"Sound": "soundbanks/s/hit"}]}}
+        _, moments, _, _ = bake.walk_rows(rows, effects, None)
+        self.assertIn("hit\tSnare\t1000\t60\t14\t0", moments)
+        self.assertIn("moment\tSnare\tBUFF.HitEffect\t0\t0\ts/hit\t0", moments)
+
     def test_hero_and_evolved_overlays_are_rows_of_their_own_name(self):
         rows = {}
         bake.read_rows(
@@ -679,7 +713,7 @@ class Tables(unittest.TestCase):
 
         class Apk:
             def namelist(self):
-                return sorted(toml)
+                return sorted(toml) + ["assets/" + name for name in files]
 
             def read(self, name):
                 return toml[name].encode()
@@ -697,6 +731,40 @@ class Tables(unittest.TestCase):
         )
         self.assertEqual(bake.play_row(spells, "Elixir Collector", "HERO"), "Elixir Collector")
         self.assertIsNone(bake.play_row(spells, "Nothing", "BASIC"))
+
+    def test_client_17_456_rows_single_quoted_and_base_tables(self):
+        # Client 17.456 writes every TOML string single-quoted (a literal string) and names a card
+        # table's CSV `<table>_base.csv`; the chaos mode's row files are not read.
+        rows = {}
+        bake.read_rows("[CHARACTER.Archer]\n  AttackStartEffect='ArcherAttackStart'\n  Speed=60\n  Fly=false\n", rows)
+        self.assertEqual(rows[("CHARACTER", "Archer")], {"AttackStartEffect": "ArcherAttackStart", "Speed": 60, "Fly": 0})
+
+        def table(*rows):
+            head = "Name,Effect,CastSound,Mirror,CardForm,EvolvedSpells\nstring,string,string,boolean,string,string\n"
+            return (head + "".join(",".join(r) + "\n" for r in rows)).encode()
+
+        files = {"csv_logic/%s_base.csv" % t: table() for t in ("spells_characters", "spells_buildings", "spells_other", "spells_evolved")}
+        files["csv_logic/spells_characters_base.csv"] = table(("Knight", "CharacterDeploy", "", "", "", ""))
+        files["csv_logic/spells_hero_form.csv"] = table(("Knight_hero", "", "", "", "", ""))
+        toml = {
+            "assets/csv_logic/characters/hero_form/knight_hero_spell.toml": "[SPELL_HERO]\n\n [SPELL_HERO.Knight_hero]\n"
+            "  CardForm='HeroForm'\n  Effect='CharacterDeploy'\n\n[SPELL_CHARACTER]\n\n [SPELL_CHARACTER.Knight]\n"
+            "  EvolvedSpells=['Knight_EV1','Knight_hero']\n",
+            "assets/csv_logic/chaos/content/spells/knight_spells.toml": "[SPELL_CHARACTER.Knight]\n  Effect='chaos'\n",
+        }
+
+        class Apk:
+            def namelist(self):
+                return sorted(toml) + ["assets/" + name for name in files]
+
+            def read(self, name):
+                return toml[name].encode()
+
+        spells = bake.read_spells(Apk(), lambda name: files[name])
+        self.assertEqual(spells["Knight"][1]["EvolvedSpells"], ["Knight_EV1", "Knight_hero"])
+        self.assertEqual(spells["Knight"][1]["Effect"], "CharacterDeploy")
+        self.assertEqual(spells["Knight_hero"][1]["CardForm"], "HeroForm")
+        self.assertEqual(bake.row_tomls(Apk().namelist()), ["assets/csv_logic/characters/hero_form/knight_hero_spell.toml"])
 
     def test_a_play_names_its_rows_and_their_sounds_and_a_mirror_its_own_effect(self):
         blank = {"CastSound": "", "Effect": "", "Mirror": 0, "CardForm": "", "EvolvedSpells": []}

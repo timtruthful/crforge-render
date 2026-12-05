@@ -38,6 +38,9 @@ import zipfile
 from collections import Counter, OrderedDict
 
 import zstandard
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bake"))
+from package_tables import Refused, row_tomls, table_csv  # noqa: E402
 # The game version under work, named once at the repository root (docs/migration.md).
 VERSION_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "version.properties")
 
@@ -117,6 +120,12 @@ DEATH_OVERRIDE = "DeathEffectOverride"
 # `HitEffect` has a sound also gets a `hit` line with the numbers that time its hits.
 BUFF_LOGIC = ("HitEffect", "RemoveEffect")
 BUFF_HIT_NUMBERS = ("HitFrequency", "DamagePerSecond", "CrownTowerDamagePerHit", "HitTickFromSource")
+# Client 17.456 moved a buff's damage over time and its hit's effect into a `Damage` table: each
+# column of 16.635 and the `Damage` field that stands for it where the row has no such column
+# (`Vines_Trap_Snare_Base`: `HitEffect`, `DamagePerSecond` 60 and `CrownTowerDamagePerHit` 14 became
+# `Damage.Effect`, `Damage.BaseDamage` 60 and `Damage.TowerDamage` 14; docs/findings/version-move-17456.md).
+# Believed: that client 17.456 plays `Damage.Effect` on each hit as 16.402.20 plays `HitEffect`.
+BUFF_DAMAGE = {"HitEffect": "Damage.Effect", "DamagePerSecond": "Damage.BaseDamage", "CrownTowerDamagePerHit": "Damage.TowerDamage"}
 # A row file's overlays: an `EXT` row names its `Base` as `<kind>.<row>`, and its columns replace
 # that row's. Each is read as a row of its own name in that kind (audio-028 for buffs, audio-029 for
 # the rest), so the evolved and hero forms the battle tells by their own names sound.
@@ -152,7 +161,7 @@ SPELL_TABLES = (
 # The tables a card in the hand comes from; the evolved and hero tables hold its forms.
 HAND_TABLES = ("spells_characters", "spells_buildings", "spells_other")
 SPELL_COLUMNS = (SPELL_CAST, SPELL_EFFECT, "Mirror", "CardForm")
-BARE_HEADER = re.compile(r'^\s*\["?([^\]."]+)"?\]\s*$')
+BARE_HEADER = re.compile(r"""^\s*\[["']?([^\].'"]+)["']?\]\s*$""")
 EVOLVED_SPELLS = re.compile(r"^\s*EvolvedSpells\s*=\s*\[([^\]]*)\]\s*$")
 # The tables the bake reads, inside the package's asset folder.
 TABLES = (
@@ -184,8 +193,8 @@ TIMELINE_RATE = 48000
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 
 
-class Refused(Exception):
-    """The input holds something this bake does not handle."""
+# The playlist modes read as a weighted random choice of one entry (Sounds._choices).
+RANDOM_MODES = (1, 2)
 
 
 # --- FMOD banks ------------------------------------------------------------------------------------
@@ -559,8 +568,11 @@ class Sounds:
         if item["type"] != "MUIT":
             self.gaps.append((key, "an instrument of type %s" % item["type"]))
             return None
-        # Mode 2 on 1,375 of 1,408 lists (W-18); other modes are not known to be a random choice.
-        if item["mode"] != 2 and len(item["entries"]) > 1:
+        # Mode 2 on 1,375 of 1,408 lists (W-18). Mode 1 is a weighted random choice too (Believed, by
+        # its weights: 6 of 17.456's 32 lists of mode 1 set unequal ones, such as 42.5/42.5/15, and a
+        # weight matters only to a draw; it holds 17.456's `BattleMusic`, docs/findings/audio-bake.md).
+        # A single play draws the same way under either. Other modes are not known to be a choice.
+        if item["mode"] not in RANDOM_MODES and len(item["entries"]) > 1:
             self.gaps.append((key, "a playlist of mode %d" % item["mode"]))
             return None
         choices = []
@@ -605,32 +617,46 @@ def unpack(data):
 # Keys and headers may be indented: 155 of the 302 row files indent theirs, and a reader that wanted
 # them at the line's start read those rows as empty, so units such as Berserker made no sound.
 ROW_HEADER = re.compile(r"^\s*\[([A-Z_]+)\.([^\].]+)\]\s*$")
+# A buff's `Damage` table (client 17.456: `[BUFF.<row>.Damage]`), read into its row as `Damage.<key>`.
+DAMAGE_HEADER = re.compile(r"^\s*\[([A-Z_]+)\.([^\].]+)\.Damage\]\s*$")
 # A boolean is read as 1 or 0: `LoopMoveEffect = true` was not read at all before.
-SCALAR = re.compile(r'^\s*([A-Za-z0-9_]+)\s*=\s*("([^"]*)"|-?\d+|true|false)\s*$')
+# A scalar column: a string, double-quoted (16.635) or single-quoted (a TOML literal string, as client
+# 17.456 writes every one: `AttackStartEffect='ArcherAttackStart'`), an integer, or a boolean.
+SCALAR = re.compile(r"""^\s*([A-Za-z0-9_]+)\s*=\s*("([^"]*)"|'([^']*)'|-?\d+|true|false)\s*$""")
+# A quoted string in a list, either quote.
+QUOTED = re.compile(r""""([^"]*)"|'([^']*)'""")
+
+
+def scalar_string(match):
+    """A SCALAR match's string, unquoted, or None for a number or a boolean."""
+    return match.group(3) if match.group(3) is not None else match.group(4)
 
 
 def read_rows(text, rows):
     """A row file's scalar columns, first value kept, as W-06 read its repeated keys."""
-    current = None
+    current, prefix = None, ""
     for line in text.splitlines():
         if line.lstrip().startswith("["):
             match = ROW_HEADER.match(line)
-            current = None
+            current, prefix = None, ""
             if match:
                 current = rows.setdefault((match.group(1), match.group(2)), {})
+            match = DAMAGE_HEADER.match(line)
+            if match:
+                current, prefix = rows.setdefault((match.group(1), match.group(2)), {}), "Damage."
             continue
         if current is None:
             continue
         match = SCALAR.match(line)
-        if match and match.group(1) not in current:
+        if match and prefix + match.group(1) not in current:
             value = match.group(2)
-            if match.group(3) is not None:
-                value = match.group(3)
+            if scalar_string(match) is not None:
+                value = scalar_string(match)
             elif value in ("true", "false"):
                 value = 1 if value == "true" else 0
             else:
                 value = int(value)
-            current[match.group(1)] = value
+            current[prefix + match.group(1)] = value
 
 
 def row_value(rows, kind, name, column, depth=0):
@@ -982,9 +1008,8 @@ def run_bake(args, lock, apk, read_asset, source_hashes):
     fingerprint = json.loads(unpack(read_asset("fingerprint.json")))
 
     rows = {}
-    for name in sorted(apk.namelist()):
-        if name.startswith("assets/csv_logic/") and name.endswith(".toml"):
-            read_rows(unpack(apk.read(name)).decode("utf-8"), rows)
+    for name in row_tomls(apk.namelist()):
+        read_rows(unpack(apk.read(name)).decode("utf-8"), rows)
     unread = overlays(rows)
 
     spells = read_spells(apk, read_asset)
@@ -1265,12 +1290,18 @@ def walk_buff(rows, effects, name, keys, moments, gaps):
         moments.append("override\t%s" % name)
         found = moment_effects(effects, name, BUFF_KIND + "." + DEATH_OVERRIDE, override, gaps)
         add_moments(effects, name, found, keys, moments, gaps)
+    def buff_value(column):
+        value = row_value(rows, BUFF_KIND, name, column)
+        if value is None and column in BUFF_DAMAGE:
+            value = row_value(rows, BUFF_KIND, name, BUFF_DAMAGE[column])
+        return value
+
     for column in BUFF_LOGIC:
-        effect = row_value(rows, BUFF_KIND, name, column)
+        effect = buff_value(column)
         if not isinstance(effect, str) or not effect:
             continue
         if column == "HitEffect" and has_sound(effects, effect):
-            numbers = [row_value(rows, BUFF_KIND, name, n) for n in BUFF_HIT_NUMBERS]
+            numbers = [buff_value(n) for n in BUFF_HIT_NUMBERS]
             moments.append("hit\t%s\t" % name + "\t".join(str(n if isinstance(n, int) else 0) for n in numbers))
         found = moment_effects(effects, name, BUFF_KIND + "." + column, effect, gaps)
         add_moments(effects, name, found, keys, moments, gaps)
@@ -1375,7 +1406,7 @@ def read_spells(apk, read_asset):
     kinds = {}
     for table, kind in SPELL_TABLES:
         kinds[kind] = table
-        header, *body = list(csv.reader(io.StringIO(unpack(read_asset("csv_logic/%s.csv" % table)).decode("utf-8"))))
+        header, *body = list(csv.reader(io.StringIO(unpack(read_asset(table_csv(apk.namelist(), table).removeprefix("assets/"))).decode("utf-8"))))
         for cells in body[1:]:
             row = dict(zip(header, cells))
             name = row.get("Name")
@@ -1386,9 +1417,7 @@ def read_spells(apk, read_asset):
             evolved = row.get("EvolvedSpells", "")
             columns["EvolvedSpells"] = [e.strip() for e in evolved.split(",") if e.strip()]
             spells[name] = (table, columns)
-    for name in sorted(apk.namelist()):
-        if not (name.startswith("assets/csv_logic/") and name.endswith(".toml")):
-            continue
+    for name in row_tomls(apk.namelist()):
         own = os.path.basename(name)[: -len(".toml")]
         own = own if own in kinds.values() else None
         current = None
@@ -1410,11 +1439,11 @@ def read_spells(apk, read_asset):
                 continue
             match = EVOLVED_SPELLS.match(line)
             if match:
-                current["EvolvedSpells"] = re.findall(r'"([^"]*)"', match.group(1))
+                current["EvolvedSpells"] = [a or b for a, b in QUOTED.findall(match.group(1))]
                 continue
             match = SCALAR.match(line)
             if match and match.group(1) in SPELL_COLUMNS:
-                value = match.group(3) if match.group(3) is not None else match.group(2)
+                value = scalar_string(match) if scalar_string(match) is not None else match.group(2)
                 if value in ("true", "false"):
                     value = 1 if value == "true" else 0
                 current[match.group(1)] = value

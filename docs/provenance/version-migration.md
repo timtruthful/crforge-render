@@ -75,7 +75,7 @@ Source paths are relative to the crforge root. `T/` is `tables/src/main/java/org
 - source:
     - table: `<dae6c6cc…>/fingerprint.json`:`sha`, `files[].sha`
     - asset: split_3.apk `assets/fingerprint.json`:`sha`, `files[].sha`
-- version: 16.635.3 and the XAPK listing.
+- version: 16.635.3 and the XAPK listing; the XAPK's listing not re-checked on 17.456.261206 (`client-files-pin`)
 - method: `sha1("".join(f["sha"] for f in files))` equals `sha` for both listings. Sorted shas, path-plus-sha and JSON forms did not match. Not tested on other versions' listings.
 
 ### VM-07: Treat the XAPK's data as 16.635.3
@@ -90,7 +90,7 @@ Source paths are relative to the crforge root. `T/` is `tables/src/main/java/org
     - asset: CDN `<dae6c6cc…>/assets.scdb` (container, decompressed SHA-1 `26062e5e…`)
     - crforge: docs/game-versions.md:29-32
     - crforge: crforge-data.lock:11-13
-- version: 16.635.3.
+- version: 16.635.3; the XAPK not re-checked on 17.456.261206 (`client-files-pin`)
 - method: compared listings path by path. Hashed every listed file in the APK (11,466 match, 0 mismatch). Compared `meta` joined to `asset` rows between the APK and CDN databases (0 differences), and whole-database SHA-1. Matched 6,685 listed `.json` shas to row `data` SHA-1 (all match). `legacy_vfx/effects.json`, `legacy_vfx/emitters.json` and `supercell_id_config.json` are real files, counted in the 11,466.
 - notes: mapping `160635007` to client 16.635.7 is Believed; the versionName was not read. `5ad888ef…` and `e48cc6ab…` return HTTP 403 from the CDN, so what `5ad888ef…` holds is Unknown.
 
@@ -99,7 +99,7 @@ Source paths are relative to the crforge root. `T/` is `tables/src/main/java/org
 - source:
     - asset: split_3.apk `assets/fingerprint.json`, `assets/.assetdbhash`
     - table: `<dae6c6cc…>/fingerprint.json`
-- version: 16.635.3.
+- version: 16.635.3; a client package's listing not re-checked on 17.456.261206 (`client-files-pin`)
 - method: keep the listing's entries with a file under `assets/`, prepend `{assets.scdb: .assetdbhash}`, and hash as in VM-06. The result is `dae6c6cc7e9126338da0c606e47e48a9ef80462c`, with the same entries and order as the CDN listing (path-sorted).
 - notes: this was shown on one APK. How the `.assetdbhash` value is computed is Unknown, so it is trusted as given. Independent checking would need a database comparison such as VM-07's. It is not the SHA-1 of the database, the served container or the row shas.
 
@@ -109,7 +109,7 @@ Source paths are relative to the crforge root. `T/` is `tables/src/main/java/org
     - table: `97869d43e0745841430d11d7b4286ac0f8057363/fingerprint.json` (16.402.22, CDN label 16.426.25, 10,720 entries)
     - table: `dae6c6cc7e9126338da0c606e47e48a9ef80462c/fingerprint.json` (16.635.3, 11,467 entries)
     - table: `062a11e0500c03cc041f123413b1ef1846b539a4/fingerprint.json` (16.635.8, 11,469 entries)
-- version: 16.402.22, 16.635.3, 16.635.8.
+- version: 16.402.22, 16.635.3, 16.635.8; held on data 17.456.261206 (`move-recheck`)
 - method: path-keyed dict diff, grouped by extension and by `csv_logic`/`csv_client`. Reproduces the map's table.
 
 ### VM-10: Diff `assets.scdb` by row
@@ -119,7 +119,7 @@ Source paths are relative to the crforge root. `T/` is `tables/src/main/java/org
     - asset: CDN `<062a11e0…>/assets.scdb`
     - table: `assets.scdb`:`meta`, `asset`
     - crforge: T/AssetDatabase.java:40-44
-- version: 16.635.3 → 16.635.8.
+- version: 16.635.3 → 16.635.8; held on data 17.456.261206 (`move-recheck`)
 - method: compared type, uuid, `asset.data` SHA-1, `extref` and `format` per path, then `meta.data` separately. 1 changed asset, 2 added rows, 0 removed, and 1 `meta.data` difference.
 - notes: not run on 16.402.22 → 16.635.3. Row data and format counts were read on 16.635.3.
 
@@ -157,6 +157,6 @@ Source paths are relative to the crforge root. `T/` is `tables/src/main/java/org
     - asset: split_3.apk `assets/**/*.shader` (139 files, none in either listing)
     - asset: split_3.apk `assets/settings.csv`, `assets/level/starting_home.json`, `assets/version.number`
     - table: `<dae6c6cc…>/fingerprint.json` (0 `.shader` entries)
-- version: XAPK client 16.635.7 (Believed mapping), content 16.635.3.
+- version: XAPK client 16.635.7 (Believed mapping), content 16.635.3; the client-bound files not re-checked on 17.456.261206 (`client-files-pin`)
 - method: listed split_3.apk's `assets/` entries against both listings. 145 entries are in neither: 139 `.shader`, `build.tag`, `.assetdbhash`, `fingerprint.json`, and the three above.
 - notes: `assets/version.number` holds a generic build file header and was not read further. That `sc3d` content needs the shaders is Believed, pending W-17.

@@ -78,6 +78,8 @@ Provenance lives in per-area files (e.g. `units.md`, `sounds.md`, `effects.md`).
 
 - [`version-migration.md`](version-migration.md) — W-10: crforge's migration mechanisms and the XAPK sha analysis, sourced from crforge code, fingerprints and `assets.scdb`.
 
+- [`version-move-17456.md`](version-move-17456.md) — the move to data 17.456.261206: the renamed card tables, single-quoted rows, the chaos rows left out, 3D `.sctx` textures and their colour space, the converter re-pin, the CDN-assembled package, the buffs' `Damage` tables, the Royal Chef's cooking as its selection's action, the ledger's re-check, the battle music's playlist of mode 1, and the gaps left (first-attack AnimStates, new cards).
+
 - [`version-rehearsal.md`](version-rehearsal.md) — W-21: the rehearsal's runs and baseline (one file per bake since #222), the ledger join, the version constants, and the `16.635.` version lines read as 16.635.3.
 
 - [`w20-gates.md`](w20-gates.md) — W-20: the parity and determinism gates, every committed trace held to the battle alone and to itself in crforge's conformance observation ([`../parity/gates.md`](../parity/gates.md)).

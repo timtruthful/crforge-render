@@ -12,7 +12,7 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
     - table: `legacy_vfx/effects.json`, `legacy_vfx/emitters.json`, `csv_logic/` rows
     - asset: the 45 `.sc` files and atlases in the lock
     - findings: W-16's composition, W-11's walk through `bake_roster.py`
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: run on the package; `tools/bake/test_bake_effects.py`; a second bake gave all 91 outputs identical, and a changed lock was refused with nothing written.
 - confidence: Known.
 - notes: 338 rows, 637 effects, 882 emitters, 265 MB, no reference left unresolved. The manifest's `notDrawn` sizes each gap. Committed under `plugin/baked/effects/` via git-lfs (`committed-assets`).
@@ -40,7 +40,7 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - source:
     - libg: the impact routine [`FUN_0109188c`], accessors at row `+0xa8` and `+0x130` [`FUN_00f5ad8c`, `FUN_00f5b088`], the flag [`FUN_00f5a908`]: `ProjectileRange` positive and more fields, not all named
     - table: `csv_logic/projectiles*.toml`: all 14 rows with `DeathEffect` set `ProjectileRange`
-- version: 16.402.20; data 16.635.3
+- version: 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read, row check.
 - confidence: Known for the routine; Believed for reading the flag as `ProjectileRange` alone.
 - notes: per-victim `HitEffect` of a flying body, as it rolls, is not fired: `flying-body-hits`.
@@ -58,7 +58,7 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
 - source:
     - libg: the character graphics routine that plays the row's `ContinuousEffect` [`FUN_0093fcc8`, called from `FUN_00936e58`; accessor `FUN_00ee0664`] spawns it at the unit through [`FUN_0092dedc`] with the unit as owner and 1 as the flag after the owner. Trails [`FUN_00955b98`] and a buff's lasting effects [`FUN_009348c8`] pass 1 there, and a buff's one-off `Effect` passes 0, so the flag reads as attached to the owner
     - table: `effects.json`: 14 of the 19 character and building `ContinuousEffect` rows name an effect without `FollowParent`: ChampionGuard (`Guardienne_steps`), ElectroSpirit, ElixirGolem1, ElixirGolem2, FireSpirits, GoblinDemolisher_kamikaze_form (`Goblin_Demolisher_Steps_Idle`), Golem, HealSpirit, IceSpirits, IceSpirits_EV1, InfernoTower, Phoenix, PhoenixNoRespawn, SkeletonKing (`ram_steps`)
-- version: 16.402.20; data 16.635.3
+- version: 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read of the call and its arguments, compared across the spawn's call sites; `EffectsTest`.
 - confidence: Known for the call and its arguments; Believed for the flag's meaning, which is from comparing call sites, not from reading `FUN_0092dedc`. Its lifetime is Believed (W-05).
 
@@ -102,7 +102,7 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
     - libg, the run [`FUN_0092b7ac`]: with an owner and its last argument set, it places the run at the owner's graphics, then sets its follow byte (`+0xc`) to the flag after the owner, or else the effect's `FollowParent` [`FUN_00f2202c`, `+0xac`]. That this byte keeps the run to its owner is as `effects-continuous` read the flag (Believed)
     - table: on 16.635.3 the bake reaches `DashStartEffect` on `Assassin`, `BossBandit`, `MegaKnight`, `MegaKnight_EV1`; `ChargeEffect` on `BattleRam`, `BattleRam_EV1`, `DarkPrince`, `Prince`, `Ram`, `Recruit_EV1`; a dash's `LandingEffect` on `Assassin`, `BossBandit`, `MegaKnight`, `MegaKnight_EV1`. In the bake's `effects.json` (16.635.3) none of these effects, nor any `LandingEffect`'s, sets `Loop` or `FollowParent`. The six charge effects each hold an `SWF` component with a `TextInstanceName`
     - crforge: fork `e2d3f512` (PR #14): `TickFrame.dashes`, `DashMoment`, `EntityFrame.chargeProgress`, `EntityFrame.CHARGE_COMPLETE`
-- version: 16.402.20; fork `e2d3f512`; data 16.635.3
+- version: 16.402.20; fork `e2d3f512`; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra 12.1.4 headless decompile and disassembly of the pre-analysed project (`PTRS`, `XREFS`, `DECOMPILE`, `DISASM`); `EffectsTest` (`a_dash_wind_up_plays…`, `a_dash_moment_on_the_first_tick…`, `a_charge_plays_once…`, `a_charge_plays_nothing_where…`), `test_bake_effects`; the effects bake into the committed folder, `committed.py write --only effects`.
 - confidence: Known (code, 16.402.20) for the moments, the place (the unit, its owner) and that none of these spawns is attached, so each follows only by its effect's `FollowParent`; the ticks are the fork's. Believed: that the follow byte keeps a run to its owner (as `effects-continuous`), that a 2D row's charge slot is its `charge1` clip (W-05's `_charge1_`), ; a looping attached `ChargeEffect`'s stop was not read, no 16.635 row loops, and the plugin plays it once (tracked gap). Not identified: the spawn's angle argument, which the plugin takes as 0 (`spawn-angle`), and the run's virtual `+0x38` that the hook `+0xc0` calls. A forced custom state shown while charging would replay `ChargeEffect` in the client, as `audio-032` notes; not followed. Slot 16, taken before the charge by status bits not identified, is not followed (#134).
 - notes: `dash-charge`, `landing`, `other-columns`. On 16.635.3 the bake gains 10 effects and 8 emitters; `effects.json`, `effects-manifest.json`, `sc/fx_chr_boss_bandit.json`, `sc/fx_effects.json` and `sc/fx_vfx_autochess.json` move, no atlas. The charge effects' `SWF` text parts are drawn without their text (`notDrawn` "SWF text": 6).
@@ -156,7 +156,7 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
     - trace: `traces/card-plays.json`, written by `:harness:writeCardPlayTrace` ([`WriteCardPlayTrace`]), plays side 0's Knight (tick 100), Lightning on side 1's left princess tower (told on tick 221), side 1's Lightning on side 0's (tick 271), and side 0's Mirror repeating its Lightning (tick 583); `renderCardPlays` holds its scenes, and `traces/card-plays.cues.txt` its cues
     - table: `csv_logic/spells_*.csv` with their TOML rows, read by the roster bake's `Rows`: 304 of 375 rows set `Effect`, equal to crforge's decoded tables (`tables/16.635.3/spells_*.json`) on all 375. Only `spell_lightning_deploy` (`Lightning`, and `Lightning_hero`, which no card lists) and `deploy_mirror` (`Mirror`, and `Mirror_hero`, which no card lists) draw; `CharacterDeploy` (286 rows), `Cast_RainOfArrows`, `Spell_freeze_cast`, `Spell_graveyard_cast`, `log_deploy`, `barb_log_deploy` and `goblin_barrel_spawn` are sound only, and `vfx_mirror_evo_deploy` (`Mirror_EV1`, `NotInUse`) is a Prefab. No effect or emitter either drawn effect reaches names another version
     - crforge: fork PR #9, presentation-api `TickFrame.plays`, `CardPlayFrame` (side, card, form, placed point)
-- version: 16.402.20; data 16.635.3
+- version: 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra 12.1.4 headless decompile of the two functions; `python3 -I` scans of the package with the bake's own `Rows` and `Bake`; the bake, then `committed.py write --only effects`; `EffectsTest`, `CardPlaysTest`, `test_bake_effects.py`.
 - method (issue #191): Ghidra 12.1.4 headless decompile and disassembly of the listener, its vtable, the spawn and the effect loader; the trace written by `writeCardPlayTrace`, then `tools/validate/validate.sh --update renderCardPlays cues:card-plays`; `EffectsTest`.
 - confidence: Known on 16.402.20 for the two spawns, their order, the point, no owner, and the version: `EnemyVersion` for a player who is not the viewing one, and a prestige version by the card's two bits. The renderer's viewer is the side at the bottom of the view. **Believed**: that the two bits are the star level (drawn as 0, which on 16.635.3 changes nothing); that the spawn draws before the units the play makes, whose graphics are made after it; that a Mirror with no card told before it spawns only its own. Stills of `renderCardPlays` at ticks 222, 272 and 584 show both sides' Lightning and the Mirror's shards.
@@ -183,7 +183,7 @@ Findings: [`../findings/effects.md`](../findings/effects.md). Gaps: [`../parity/
     - libg, the floor: the particle constructor zeroes the floor at particle `+0x1e0` with the 8 bytes at `+0x1dc`, then sets it to `0xc9742400` (−1,000,000.0) when its `param_16` is 0 [`FUN_0092f2c0`]; the spawn passes `FUN_00f56fd0(row) & 1` there [`FUN_009311e8`], and `FUN_00f56fd0` returns `(NoBounce ^ 0xffffffff) & 1`, the flag negated [`FUN_00f56fd0`, the only reference to the string `NoBounce`]. The step clamps the height to that floor and calls the landing when it reaches it from above [`FUN_009306a4`]
     - libg, the bounce: the step passes direction x, direction y, height velocity and speed by pointer [`FUN_009306a4`]; the landing multiplies only the first three by 0.65, or zeroes them with `StopOnBounce`, and restarts the height clock [`FUN_00931d08`]
     - table: `legacy_vfx/emitters.json`
-- version: 16.402.20; data 16.635.3
+- version: 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read; `EffectsTest` holds the motion to hand-worked numbers, and `ParticleRulesTest` the live cap, the spawn order, the floor and the bounce.
 - confidence: Known on 16.402.20.
 - notes: the floor was first read the wrong way round (only `NoBounce` rows landing), as the negation in its accessor was missed; corrected for issue #28. Two constants [`DAT_0043cdc0`, `DAT_0043cdc4`] are 15 and 12 in the file; the area offset and the buff top lift use the same two through globals whose value is only at run time, read as equal (**Believed**).
@@ -231,7 +231,7 @@ Findings: [`../findings/effects-colour.md`](../findings/effects-colour.md). Same
 - source:
     - libg: the buff graphics object's constructor makes a filter from the row's two accessors [`FUN_009348c8`, `FUN_00edae3c`, `FUN_00edae44`], looping unless a byte at row `+0x139` is set, the transform flag from `+0x138`
     - table: `character_buffs*.toml`: 32 reached rows with a filter, e.g. Freeze, ZapFreeze and IceWizardSlowDown `filter_cold`, Poison `filter_poison`, Rage `filter_rage`, Invisibility `filter_invisible`, HealSpiritBuff `filter_heal`
-- version: 16.402.20; data 16.635.3
+- version: 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read; `ColourTest`.
 - confidence: Known for the filter; Believed that the two flags are unset on 16.635 rows (their columns were not named); Believed that it ends with the buff (the destructor was not read).
 
@@ -261,7 +261,7 @@ Findings: [`../findings/effects-colour.md`](../findings/effects-colour.md). Same
 - source:
     - libg: the component starter's type 1 makes a filter on the effect's owner with the effect's loop flag [`FUN_0092c58c`]; the component loader names the types [`FUN_00f65a8c`]
     - table: `legacy_vfx/effects.json`: 16 reached components
-- version: 16.402.20; data 16.635.3
+- version: 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read; `ColourTest`.
 - confidence: Known for the start; Believed for the owner being the entity it is placed at, and for its end with its effect.
 

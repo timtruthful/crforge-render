@@ -12,7 +12,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - decision: draw the timer, hand, elixir bar and crowns from the exports listed in the finding.
 - source:
     - asset: sc/ui.sc, exports `HUD_player`, `HUD_topRight`, `HUD_topRight_replay`, `HUD_topRight_overtime`, `HUD_topRight_replay_overtime`, `HUD_topRight_double_elixir`, `HUD_rightMiddle`, `HUD_topLeft`, `Replay_HUD_player_bottomMiddle`, `Replay_HUD_enermy_topMiddle`
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: as above.
 - confidence: Known for what the clips hold; Believed for what each is for, from its name.
 - notes: whether the client loads further files for the HUD is open.
@@ -23,7 +23,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - table: csv_client/health_bars.csv, rows `Small`, `Medium`, `High`, `Tower`, `Summoner`
     - table: csv_logic rows, column `HealthBar`
     - asset: sc/ui.sc, exports `hp_player_*` and `hp_enemy_*`, each with a 100-frame `bar`
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: as above.
 - confidence: Known for the rows and clips, with the frame by share of hit points in `hud-009`; Believed for `HealthBar` naming the row, as `hud-011`.
 - notes: `csv_client/healthbars.toml` describes bars too. Which applies on this build is open.
@@ -32,7 +32,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - decision: read a field's font, box and colours from the 40-byte struct described in the finding.
 - source:
     - asset: sc/ui.sc, the second chunk after the data storage: 2,706 fields
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: the stride came from the chunk's length over its count. Font indices resolved to font names on every field, and the box and colours were read on the HUD's fields.
 - confidence: Known for font, box and colour offsets; Believed for colour order and the size byte.
 
@@ -41,7 +41,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - source:
     - asset: font/supercell-magic_0.ttf and font/sc_ccbackbeatregular.ttf, `name` table ids 1 and 4
     - asset: sc/ui.sc, text field font names
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: read each font's `name` table and compared it with the field's font name.
 - confidence: Known for the equal names; Believed that the client resolves fonts by this name, as its code was not read.
 - notes: the other six names have no file of that name, and remain open in the finding. No field drawn today names `SC CCBackBeat`: of those reached, only `clan` does, and it stands empty.
@@ -50,7 +50,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - decision: `TID_TIME_LEFT`, `TID_OVERTIME` and `TID_NEXT_CARD` show their `EN` column.
 - source:
     - table: csv_client/texts.csv, rows of those names
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: as above.
 - confidence: Known for the rows; Believed for a field's name selecting its row, and for English.
 
@@ -101,7 +101,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - source:
     - table: csv_logic rows, columns `HealthBar`, `HealthBarOffsetY`
     - table: csv_client/health_bars.csv
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: `bake_hud.py`.
 - confidence: Known for the columns; Believed for the offset's unit being stage units; the fallback is a tracked approximation.
 
@@ -110,7 +110,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - source:
     - table: csv_logic/spells_characters.csv, spells_buildings.csv, spells_other.csv and the evolved and hero tables, columns `IconSWF`, `IconFile`, each row with its TOML override over it (`deploy-timer-row` in [`deploy.md`](deploy.md), #146). The TOML sets the icon of 22 rows whose CSV icon is a placeholder: the 18 hero rows (`Knight_hero`'s CSV row names `knight`, its TOML `knight_hero_card` in `sc/ui_card_knight_hero.sc`), `Giant_EV1` and `Mirror_EV1`, and `Ronin` and `MinionGiant`, whose CSV names `prototypes_generic_card`
     - asset: sc/ui_spells.sc exports, and the `sc/ui_card_*.sc` files the rows name
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: `bake_hud.py`; `hud-manifest.json` lists the cards with no such export.
 - confidence: Known for the columns and exports; Believed for the default file, since the rows that leave it empty resolve there. Believed that the client merges the TOML over the CSV as crforge's decoded tables do: its TOML loader was not read.
 
@@ -119,7 +119,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - source:
     - asset: sc/ui.sc, the clip `elixir_bar` of `Replay_HUD_player_bottomMiddle`, children `bar_tip`, `bar_flow` and `elixirRequirementBar`, read frame by frame
     - crforge: presentation-api/src/main/java/org/crforge/presentation/CardFrame.java:13 (`cost`)
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: the SC reader of `bake_hud.py`, printing each frame's placement.
 - confidence: Known for the frames; Believed for what each clip is for, from its name and frames. How the client drives them was not read, so the rules are chosen and listed as approximated in `hud-elixir`.
 
@@ -139,7 +139,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - libg: the function holding `level` and `snappoint_for_level_bg` (`FUN_00953574`), which sets a `level` text to the level it is given.
     - asset: sc/ui.sc, the `level` text field of every `hp_*` bar clip
     - crforge: presentation-api/src/main/java/org/crforge/presentation/EntityFrame.java (`level`, `NO_LEVEL`), fork `d12a73e1`
-- version: 16.402.20; clips 16.635.3
+- version: 16.402.20; clips 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read; the fork's Javadoc says its level counts from 1 across rarities as the match counts a card's level.
 - confidence: Known for the text's rule; Believed that the fork's level equals the client's sum; the restyle's field is Unknown.
 
@@ -149,7 +149,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - libg: the HUD update holding `out_start`, `in_start`, `print_extra_time` and `TID_TIME_M_S` (`FUN_009d38c4`)
     - libg: the multiplier's setter holding `x%d.%d` (`FUN_009d5158`)
     - asset: sc/ui.sc, `HUD_topRight_replay` labels `out_start` 0 and `out_end` 14, `HUD_topRight_replay_overtime` labels `in_start` 0 and `in_end` 14, both at 30 frames a second
-- version: 16.402.20; clips 16.635.3
+- version: 16.402.20; clips 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read; frames read with the SC reader of `bake_hud.py`.
 - confidence: Known.
 
@@ -170,7 +170,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - table: csv_client/texts.csv, rows `TID_60`, `TID_30`, `TID_SECONDS`, `TID_LEFT`, `TID_ELIXIR_MULTIPLIER`
     - table: csv_logic/battle_timelines.csv, row `Default`: `SectionFlags` empty, `ElixirNotifyChange` true
     - asset: sc/ui.sc, the three exports and their text fields
-- version: 16.402.20; rows and clips 16.635.3
+- version: 16.402.20; rows and clips 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read, with the string destructor `FUN_0152fcc4` taken as returning (Ghidra marks it as not returning, which cuts its callers short; the flag was cleared in memory, never saved).
 - confidence: Known for the triggers, order and text; Believed that the flag stopping the 60 seconds' banner is `SectionFlags` and is unset on `Default`, and that the point is the arena's middle; the rate banner's placement and every banner's scale are chosen.
 
@@ -180,7 +180,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - libg: `FUN_009d38c4` makes `print_extra_time` through the generic banner maker (`FUN_0098f3d8`) with no segment or placement in the code read; `print_endTimer`'s frame follows the time left past a threshold read from a field (`FUN_00f3df34`) not resolved
     - libg: the hand's panel setup holding `cardArea1`, `cardArea2`, `cardArea` (`FUN_009d8898`), and the card item class (vtable `0x019996c0`): creation, delays, drag and release read; the update that moves a played card not found
     - asset: sc/ui.sc, `print_extra_time` labels `suddendeath_start` 0 and `suddendeath_end` 58
-- version: 16.402.20; clips 16.635.3
+- version: 16.402.20; clips 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read.
 - confidence: Known for what was read; the rules not found are Unknown.
 
@@ -193,7 +193,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - libg: the layer's mapping `FUN_009583bc`: a position times 0.002, mirrored for the other side, times the floats at `0x0043cdc0` and `0x0043cdc4` (15 and 12), plus an origin whose x `FUN_009578e4` sets to -15 times half the arena's columns and whose y the constructor `FUN_00955d04` leaves at 0
     - libg: the replay test the layout uses, `FUN_00cdfa24` (battle type 3), and the one for type 4, `FUN_00cdfa58`
     - table: csv_client/client_globals.csv: `REPLAY_BACKGROUND_Y_SIZE` 1200, `REPLAY_BACKGROUND_Y_OFFSET` 250, `BACKGROUND_Y_SIZE` 1120, `BACKGROUND_Y_OFFSET` 90, `DEFAULT_MAP_HEIGHT_TILES` 64, baked by `bake_hud.py` into `hud.json` as `replayFraming`
-- version: code 16.402.20; data 16.635.3
+- version: code 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra queries over a private copy of the analysed project (FIND, IMM on the field offsets, DECOMPILE, PTRS on the layer's vtable `0x0198dfd8`), and a Capstone disassembly of the same file for the string scans.
 - confidence: Known for the scale, offset, origin and units. Believed that the layer's parent is at the stage's centre (not read), and that crforge's replays are battle type 3.
 
@@ -213,7 +213,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - table: `csv_logic/tower_skin_sets.toml`: the `Default` and `Flood` sets give `PrincessTower` `ExportName` `StarTower_base_blue` and `ExportNameRed` `StarTower_base_red`, the row's own names, and `tower_skin_sets.csv` gives both the file `sc/building_tower.sc`; `GoldRush`, `GemRush` and `ElixerPump` name clips of their own. The other 157 rows of the csv (`UseChronosId`) each name a file of their own and have no names in the toml. `csv_logic/game_modes.csv`: `SkinSet` is empty for `Ladder`, `Ranked1v1_NewArena` and `Challenge_AllCards_EventDeck_NoSet`, and set (`GoldRush` or `ElixerPump`) for 20 other rows. `csv_logic/arenas.csv`: `FixedTowerSkinSet` is set only for `Arena_Flood` (`Flood`) and `Arena_AllRandom_Princess` (`TowerSkin1033`)
     - fork: crforge's `ReplayScenario` plays only `Ladder`, `Ranked1v1_NewArena` and `Challenge_AllCards_EventDeck_NoSet`, and refuses such a mode when a column outside its listed exceptions (none of them `SkinSet`) differs from `Ladder`'s. It carries each player's `hbd[i].sk` (its `ats` the selected set, 87000001 in its test replay) without consuming it, and its presentation API has no tower skin
     - asset: sc/building_tower.sc, first-frame tops `StarTower_base_blue` -65, `StarTower_base_red` -65.5 (and `KingTower_blue` -80.75, `KingTower_red` -75, which the client does not read for the bar)
-- version: code 16.402.20; data and art 16.635.3
+- version: code 16.402.20; data and art 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: as `hud-020`; the two other branches by decompiles on the 16.402.20 project (the index's setter `0x01094050`: each call's argument from the instructions before it, then `FUN_00e378d8`, `FUN_00e37e10`, `FUN_00e38650`, `FUN_00e388b4`, the kind-3 components and `FUN_00e55858` decompiled; the `NeutralObject` store by a Ghidra disassembly of the loader with each `adrp`/`add` pair's string) and a Capstone disassembly of its dumped memory (the columns stored at `0x571`, `0x572` and `0x1c8`, and the JSON key at `0x1b58ff8`), and the skin tables from the 16.635.3 package; the loader's column names were read by a Capstone disassembly of `libg.decrypted.so` (each `adrp`/`add` pair's string, then the lookup and the store after it), the caller of `0x00ede618` by scanning every `bl` in the file, and the tower rows by `bake_roster.py`'s merged rows over the 16.635.3 package (the lock's hashes for both toml files match). The tops were computed from a roster bake's `building_tower.json` by the same rule as `ScArt.top`.
 - confidence: Known for the arithmetic, the side, and that `0x2f8` is the row's `AttachedCharacter`, so the princess towers read their clip and the plain `KingTower` reads none. Believed that the table's lookup returns null for an empty name (the lookup through vtable slot `0x40` was not read; each reader of `0x2f8` read here tests it for null). Known for the two other branches: what each reads, the order of the skin sets, that the player's set is skipped when it is `Default`, and the `IsSummonerTower` gate, so that no skin set moves the King's bar. Known on 16.635.3 that no game mode crforge plays names a `SkinSet`. Known (code 16.402.20 with data 16.635.3, so approximated) for the three `spawnInitialObjects` placement paths and the read constant-100 callers of the setter: the client places every starting tower with a player's index, 0 or 1 in a 1v1 battle, and gives 100 only to a tilemap object whose row sets `NeutralObject`, which no tower row does. Believed overall that the first branch is not taken for a replay's towers. Not established: the setter's other callers that pass a computed index were not each read, and one of them could move a tower to 100 later. Known since `hud-028` that a set answers a row by its `SkinType` (the loader stores it at `0x148` as 0 `NoSkin`, 1 `KingTower`, 2 `PrincessTower`, at `0x00ee1f78` to `0x00ee2000`; the set's lookup, slot `0x48`, gives the `KingTower` or `PrincessTower` names for 1 or 2), so the tower troops take the `PrincessTower` names. Known since `hud-028` that the slots return the names object's fields in the order a chronos set builds `_blue`, `_red`, `_blue_top`, `_red_top`; Believed that a toml set's `ExportName`, `ExportNameRed`, `TopExportName` and `TopExportNameRed` fill them in that order (only `ExportName` was read); with that, the `Default` and `Flood` sets give the princess towers the row's own clip in the same file, so the same anchor. Not established: where the arena row at `0xd0` comes from for a replay (only two event arenas name a fixed set). Read since in `hud-028`: the player's selected set is filled from the replay's `hbd[i].sk` (its `ats`, rerolled from `ss` as the player is set), and `FUN_00e37430` finds avatar `i` for a replay's player `i`. So a replay whose player's set is not `Default` has that player's princess bars anchored on the set's base clip. The renderer follows that since `hud-029` (`tower-skins`); which entry of an `ss` list of more than one the client takes is not established, and that side keeps the default clip. The bar's scale on the client (the layer's) is not followed: the renderer keeps the HUD's.
 
@@ -222,7 +222,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
 - source:
     - libg: the HUD setup `FUN_009cd4ec`, which stores the global (`0x4d4`, loaded at `0x00efb194`) over 100 at `0x3ec` when the shown battle's player (`FUN_00e2b088`) is not the local one, and 1 otherwise; its readers `FUN_009d4f44` (the banner maker) and `FUN_009d38c4` (`print_endTimer`), which pass it to `FUN_0133cbc0`, a display object's alpha
     - table: csv_client/client_globals.csv: `BATTLE_HUD_TRANSPERANCY_PERCENT` 50
-- version: code 16.402.20; data 16.635.3
+- version: code 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read.
 - confidence: Known for what reads it and that it is an alpha; Believed for the condition's meaning.
 
@@ -236,7 +236,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - libg: the bar helper (vtable `0x01997770`, made by `FUN_009b2368(length, clip, end)`): `FUN_009b2490(share)` sets the clip's x scale to `(length - end width) * share * scale / width` and puts the end at the clip's right edge; the `ghost`'s helper is made with no end
     - libg: `FUN_010a1c84` (the whole elixir: the player's `0x2f8` over 10000, less `FUN_01099808`, clamped to 0 and the most) and `FUN_010a1d10` (the same in hundredths, clamped)
     - asset: sc/ui.sc, `elixir_bar` (clip 1599): `ghost` (clip 1587) is placed under `bar_end` and `bar_body`, on the same shape as the body; `elixirAmount` is placed at scale 1
-- version: code 16.402.20; art 16.635.3
+- version: code 16.402.20; art 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra queries over a private copy of the analysed project (FIND on the child names, XREFS, DECOMPILE, VTBL on the helper, PTRS on `0x01a7f388` and `0x0043c860`); the asset through `bake_hud.py`'s SC reader.
 - confidence: Known for the move, its length, the `ghost`'s share, the tip's place and play, the flow's trigger and that the requirement bar is hidden in a replay. Believed: that `bar_flow` loops once played (it is started by setting the play state to 0, not by a frame range), that slots `0x38` and `0x40` are the x and y scales, that the API's `wholeElixir` is the client's `FUN_010a1c84` (`FUN_01099808` was not read), and that a replay's 1v1 panels take the first update's class (both read classes give the same rules here). Not followed: the panel update shows the body and `ghost` only while a player field at `0x2fc` is above 0, which was not identified, and they are always drawn; when the elixir rises by more than 1 at once, it plays `bar_refund` and a clip at `0x1f0`, neither in the replay's export; when a field it reads exceeds the most elixir it takes the whole elixir unclamped; the client starts the move on the frame after the change and the renderer at the change's tick; and where the client's stored whole elixir starts was not read, so a run's first frame is taken as settled.
 
@@ -246,7 +246,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - crforge: presentation-api/src/main/java/org/crforge/presentation/PresentationPlugin.java (`cardCommandAt`), CardCommand.java, PresentContext.java (`selectedSide`, `selectedSlot`), fork `a8877a5f`
     - crforge: desktop/src/main/java/org/crforge/desktop/screen/DebugGameScreen.java (`askedOfHand`, `playAsked`, `selectCard`, `updateHover`), fork `a8877a5f`
     - asset: sc/ui.sc, the `cardArea` marker of `Replay_HUD_player_bottomMiddle` and `Replay_HUD_enermy_topMiddle` (the cells, as `hud-layout` places the cards)
-- version: fork `a8877a5f`; clips 16.635.3
+- version: fork `a8877a5f`; clips 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: code read of the fork; the plugin's own painter for the cells.
 - confidence: Known for what the host does with each command. The input moves were chosen here; `hud-026` and `hud-027` read the client's since.
 
@@ -270,7 +270,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - libg: the drag `FUN_009e2a74` (sets `+0x318`, keeps the press's offset from the card's origin at `+0x2c8`, `+0x2cc`, selects, and puts the item above its siblings through `FUN_009d57f8`) and its move `FUN_009e1fb8`: the card at the pointer plus that offset times its fade; the fade `min(1, 1 - (d / range)^4)`, with `d` the pointer's way past the hand towards the line `FUN_009583bc(0, rows * 500)` and `rows` the globals' `+0x1c8`, flipped by the arena's flip test `FUN_00958430` and `+0x2a0`; at a fade of 0 or less the card is hidden at 0.01, and the ghost `+0x2e0` (`FUN_009d95ac` from the card's data `+0x1d8`) is made and set, through its slot `0x18`, to `1 - fade`
     - libg: the battle screen's touch handler `FUN_00ce1120`: with a card selected (`FUN_009d7178`) it calls `FUN_009d6ffc`; with none, unless `FUN_00e33844`, `FUN_00e33664` or `FUN_00e360a8` holds, it shows `TID_NO_SPELL_SELECTED_TAP` at the tap's y in colour `0xffff3366` (`FUN_0098cb54`)
     - asset: sc/ui.sc, `card_item_frame` (clip 8375): labels `0`, `1`, `3` on frames 0, 1, 2; frame 0 places shape 3266 (x -64 to 64, y -79.3 to 81.1); frame 1 also places shape 3267 (x -80 to 80, y -96.5 to 96.5) before it, at scale 0.9697 and 1.2 down, colour multiply 255 and add 200 per channel; frame 2 places 3267 at scale 0.9795, black, alpha 179, add 102, 255, 255. `card_item_frame_legendary` and `card_item_frame_champion` add their own layer on frame 1. No clip of the package's `.sc` files has an in-battle card's `selected` label
-- version: code 16.402.20; art 16.635.3
+- version: code 16.402.20; art 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra queries over a private copy of the analysed project (DECOMPILE, XREFS, VTBL, PTRS, FUNC), a Capstone scan of the dumped 16.402.20 image (`captured/libg.decrypted.so`, whose strings and code match the project's at its addresses less `0x100000`) for the `adrp`/`add` pairs reaching `0x01b49c80` and for the readers of `+0x319` and `+0x320`, and `bake_roster.read_sc` over the 16.635.3 package's `.sc` files for the frame labels, placements, colours and shape points.
 - confidence: Known for the selection's arithmetic and labels, the raise's rule, the release's paths in the item, the drag's fade as a fourth power and the ghost's alpha, and the art. Believed: what the fade's distance and range measure, read from the decompile's points (the conversions `FUN_009583bc` and `FUN_0133c788` were not read); that `+0x2a0` is 0 for the bottom hand, so its card moves up, towards the arena; that the 17 units are the panel's, which the renderer draws at the stage's scale (the card's parent was not read); that no path outside the item lets go of a card on a tap, the panel's dispatch of touches not being read; that `FUN_00ce1634` and `FUN_009d6ffc` play the card; and that the frame clip with a card is the rarity's `card_item_frame` variant. Not established: what the kind-1 command a tap's release sends is, the meaning of the globals' `+0x2dc` and `+0x1c8`, and the deploy ghost's and the sound's art.
 
@@ -289,7 +289,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - table: `csv_logic/tower_skin_sets.csv`: 162 rows; `Default` (87000001), `GoldRush`, `GemRush`, `ElixerPump`, `Flood` (87000007) in `sc/building_tower.sc`; 157 with `UseChronosId`, `Id` 1 to 2004, each in a file of its own. `csv_logic/tower_skin_sets.toml` has tables only for the five plain rows. `csv_client/tower_skins_ui.csv` gives `SkinSetGlobalId` 94000001 for `towerskins_01_shark_tank`, the chronos id of `TowerSkin1`
     - asset: each of the 157 chronos `.sc` files exports `kingtower_blue`, `kingtower_red`, `princesstower_blue`, `princesstower_red`, `princesstower_blue_top` and `princesstower_red_top`
     - fork: `Scenarios.java` (test fixtures) and `desktop/src/test/resources/replays/archer_queen_every_field.json` give `sk` as `os` [87000001], `ss` [87000001], `ats` 87000001, `rnd` false; `ReplayFormat` lists `sk` among the player data's fields it carries without consuming; the presentation API has no tower skin field
-- version: code 16.402.20; data and art 16.635.3
+- version: code 16.402.20; data and art 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra queries over a private copy of the analysed project (DECOMPILE, FUNC, XREFS, VTBL, PTRS); the runtime key strings and the stores Ghidra's decompiles cut short by a Capstone disassembly of `captured/libg.decrypted.so` (each `adrp`/`add` pair reaching a key's address, and the literal its static initializer builds there); the tables by LZMA unpacking from the 16.635.3 package; the exports by `bake_roster.read_sc` over every chronos file.
 - confidence: Known: that a replay's `hbd[i].sk.ats` is loaded as player `i`'s selected set; that the client finds avatar `i` for player `i` when the replay names that avatar; the reroll as the player is set; a chronos set's id and clip names; and that a set answers a row by its `SkinType`, which settles `hud-021`'s belief. So a player whose set, after that reroll, is not `Default` has princess towers drawn from the set's file and their bars anchored on its `ExportName` or `ExportNameRed` (for a chronos set `princesstower_blue` or `princesstower_red` in its own file), and the King's body from its `KingTower` names, the bar staying at its place. Believed: that the toml's other keys go to the slots in the order their names were built (only `ExportName` into `+0x28` was read), and that the avatar keys are `avatar0` to `avatar5` (the fork's replays name `avatar0` and `avatar1`; the joining code was not read). Not established: which `ss` entry the client takes when the list has more than one, which depends on whether anything draws from the home's random between the seed and the player's setting; when the list has one entry it is that entry. The check of `ats` runs only under a globals test not identified. Not followed: the renderer cannot draw any of this, since crforge passes no set (issue #81).
 
@@ -300,7 +300,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - libg: as `hud-021` and `hud-028`: the reroll in `FUN_00e338c4` and `FUN_012d246c`, the `Default` test in `FUN_01082908`, the `SkinType` answer at `0x012d3890`, the names objects of `FUN_012d321c`, `FUN_012d0dbc` and `FUN_012d0b84`, and what `FUN_00936e58` does with an answer
     - table: `csv_logic/tower_skin_sets.csv` (162 rows: 161 baked, `Default` not), `csv_logic/tower_skin_sets.toml` (`GoldRush`, `GemRush`, `ElixerPump` and `Flood` name their own clips; `ElixerPump` names no top), the tower rows' `SkinType`, `IsSummonerTower` and `IsSummoner`
     - asset: `sc/building_tower.sc` and the 157 `sc/towerskin_season_*.sc` files, baked by `bake_roster.py`
-- version: code 16.402.20; data and art 16.635.3; fork `f3e0ae79`
+- version: code 16.402.20; data and art 16.635.3; fork `f3e0ae79`; held on data 17.456.261206 (`move-recheck`)
 - method: the rule carried from the reads of `hud-021` and `hud-028`; the bake over the 16.635.3 package; unit tests (`TowerSkinsTest`, `test_bake_roster.py`). No render was made: staging renders.
 - confidence: Known for the selection when `ss` has at most one entry or every pick agrees, for the ids, for the chronos names, and for which rows a set answers and which bars it moves. Believed, as in `hud-028`: that a plain set's `ExportNameRed`, `TopExportName` and `TopExportNameRed` fill the slots in that order; that the replay names avatar `i` for each player, so that the player's set is asked (the API does not tell the avatars; the fork's replays name `avatar0` and `avatar1`); and that no fixed arena set applies (the API tells no arena, `arena-choice`). Approximated or not followed, tracked in `tower-skins`: an `ss` of more than one entry whose picks differ; exports the bake cannot show (a mask in `TowerSkin1064`'s four bodies and in `TowerSkin47`'s `princesstower_red_top`, a scaling grid in `TowerSkin1058`'s `princesstower_blue_top`); a set's `KingDeathFx` and `PrincessDeathFx`, and its `particle_base` and `particle_debris` names, which are not drawn (the ruins and death effects stay the rows' own). Checked on the bake: every set's King body has `king_dummy` at its top level, so the ruler stands in it, and its `idle`, `start` and `stop` labels, which the waking frames are read by; 128 of the 161 sets' King bodies have no `turret` child, so nothing is turned on them, and a ruler with no turret is now posed (it was dropped before). That the client turns nothing on such a body is Believed (its turret code finds no child).
 
@@ -318,7 +318,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - asset: `sc/ui.sc` (16.635.3): the 13 exports, each one shape; `deployArea_base` spans 30 by 24 art units, a 1000-unit tile in the arena's layer (15 and 12 art units for every 500 game units)
     - crforge: `PresentationPlugin.pointerMoved`, `SideFrame.deployArea`, `PresentContext.placement`, `DeployArea`, `PlacementPreview`, fork `31173539`
     - asset: `csv_logic/globals.csv` and `csv_client/client_globals.csv` (16.635.3): no row names a deploy line; `SPELL_DRAG_OBJECT_ALPHA` is 50
-- version: code 16.402.20; art and data 16.635.3; fork `31173539`
+- version: code 16.402.20; art and data 16.635.3; fork `31173539`; held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra queries over a private copy of the analysed project (DECOMPILE, XREFS, FUNC, VTBL, PTRS, FIND, IMM); `bake_roster.read_sc` over the 16.635.3 package's `sc/ui.sc`; a search of the IMM sites storing to `+0x1c8`, `+0x2dc` and `+0x759` for the globals' loader, which found none.
 - confidence: Known for the drag's and the overlay's arithmetic, the pieces' rule, the timers, the fade and the art. Believed: that `rows` is 0 or less (a positive one would refuse the viewer's back rows); that the overlay's marked objects are the other side's standing towers, which the fork's deploy mask stands for; that the ghost's characters stand at the placement's creation points. Not established: the `+0x1c8` global; when the overlay's show flag is set; the ghost's own look; `FUN_00e36084`; the row-filling card field and the `+0x168` mode. The global, the show flag, `FUN_00e36084`, the row-filling field and the mode were read in `hud-032`.
 
@@ -364,7 +364,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - libg: the card display's frame clip, `FUN_00a0acc8`: with a card, the name at `+0xc0`, `+0xd0` or `+0xe0` of the object at `+0x2e0` of the card's row for its level (`FUN_00f7ddc8`), picked by two of the rarity row's virtual tests (`+0x168`, `+0x160`); then a layer from the rarity row's `+0x268`, its `active` child shown by the display's flag bit 17. Not drawn
     - asset: `sc/ui.sc` (16.635.3), `floater_text`: 161 frames at 60 a second, one child `FloaterContent` holding `shadow` (a clip whose scaling grid the HUD bake does not draw, so it is left out) and the text field `Text` (Supercell-Magic, 26, outlined); its first frame at x scale 0.8, y scale 0.4 and 48 down, rising to about 18 up
     - table: `rarities.csv` (16.635.3): `SpellSelectedSound` is `ui_battle_general_select_legendary_spell` for `Legendary` and `Experimental` and empty for the rest; `texts.csv`: `TID_NO_SPELL_SELECTED_TAP` is "No card selected"; `sounds.csv` lists the three events in `ui_battle_general.bank`
-- version: code 16.402.20; data and art 16.635.3
+- version: code 16.402.20; data and art 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra queries over a private copy of the analysed project (DECOMPILE, XREFS, VTBL, PTRS, IMM, FIND, FUNC); a Capstone disassembly of `libg.decrypted.so` for the hand's set-up outside any function, the root's loader, its `adrp`/`ldr` pairs reaching the string pointers, and the relocation table's pointers to the static strings; `bake_roster.read_sc` over `sc/ui.sc`; `HudTest`, `HandInputTest`, `CueRulesTest`, `test_bake_audio`.
 - confidence: Known: the select sounds and when they play; the root's three sound paths; the arrival's set-up, timing, motion and sound; that the bottom panel's cards raise up the stage; the no-card text's path, condition, text, colour and placement; `Ladder` passing the two mode tests. Believed: that the display's slots `0x60` and `0x68` give its width and height (they size the floater's shadow to its text); that the floater is gone once its clip has played (its manager's update was not read); that the touch's y is in the stage's units. Not established: `FUN_00e360a8`, the HUD's `+0x258` child, the panel's `+0x270` (which turns off the start delays), the frame clip's names on the card row's `+0x2e0` and the rarity row's `+0x268`, and where the floater's layer lies.
 ### hud-034: The overlay's hold, the hand card's form and the ghost units' alpha, read and drawn
@@ -382,7 +382,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - table: the 16.635.3 character and building rows with both no-deploy sizes: 32 rows, the crown towers and their variants (`KingTower` 18 by 16, `PrincessTower` 11 by 21, the tower troops `DaggerDuchess`, `Cannoneer`, `ChefTower`), and event rows; `client_globals.csv`: `SPELL_DRAG_OBJECT_ALPHA` 50
     - table: the 16.635.3 card tables with their TOML overrides, as the HUD bake reads them: of 101 evolved and hero rows that cards list, none answers the overlay's flag otherwise than its card's own row (11 differ in a column the rule reads without changing its answer, such as `OnlyOwnTroops` on `Giant` against `Giant_EV1`)
     - fork: `DeathFrame` (a character or crown tower that died, with its row and side), `CardFrame.evolved`; the presentation API's own TODO lists a hand card's hero form as not yet told (fork `e2d3f512`)
-- version: code 16.402.20; data 16.635.3; fork `e2d3f512`
+- version: code 16.402.20; data 16.635.3; fork `e2d3f512`; held on data 17.456.261206 (`move-recheck`)
 - method: Capstone scans of `libg.decrypted.so` (the stores to a state reached through the HUD's `+0x368`, the calls taking that state, the relocations naming a function, the virtual calls through a gfx's `+0x30`, the reads of `+0x1ac` after the client globals' getter, the character data loader's column names by `adrp`/`add` pairs and the store after each); Ghidra decompilation of `FUN_0094ddcc`, `FUN_009e0b84` and the cached decompilations of the ghost, the overlay's state and the placement code; the rows' columns over the 16.635.3 tables.
 - confidence: Known: the hold's writer, its 3 s, its tests of the row and its run; the hand item's descriptor carrying the next play's form and the overlay and ghost resolving it; the readers of `SPELL_DRAG_OBJECT_ALPHA` and the ghost calling the one on each unit; the marker's choice and the refused ghost's hiding, for 16.402.20's code. Believed: that the gfx's slot `+0x30` reached from `FUN_01083990` is the only way a death reaches `FUN_00940c4c` (other calls through a `+0x58` object's `+0x30` were not followed); that `FUN_01083990` is the object's death (it pays `ManaOnDeath` and spawns `DeathAreaEffect`) and that every death runs it; that `FUN_0094ddcc` is "on the viewer's team" in a battle the viewer plays and in a replay; that form 1 is the evolved play the fork tells (`FUN_010a461c` not read) and form 2 a hero slot's; that a fresh ghost unit holds no buff, so takes × 0.01 (a unit with a `StartingBuff` may take × 0.0015 + 0.85; `FUN_00f82010`'s list count not confirmed); the gates `FUN_009caf60` puts on the hold's run besides the flag (its other arguments, not identified) hold in every battle the renderer draws. Not established: the ghost units' state, clip, facing and tint and what the character gfx's `+0x250` hides at `+0x618`; the card row's `+0x180` and the other path of the ghost's update it takes; the marker's offsets `+0xf0` and `+0xf4`; the level text's placement; whether a refused ghost's units show.
 ### hud-035: The card display's frame clip and icon, read and drawn; the ghost marker's offsets, read
@@ -397,7 +397,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - libg: the ghost's offsets: `FUN_009e4348` zeroes `+0xf0` (8 bytes); a card with a first summoned row (`FUN_00f7e7d8`) leaves them; else from the card's projectile (`FUN_00f7e97c`, `+0xc0`): its `+0x138` projectile's spawned row (`FUN_00f5b04c`, `+0xf8`) and count (`FUN_00f5b05c`, `+0x104`), `+0xf4` its `+0x234` (`FUN_00f5b090`), negated unless `FUN_00ce1058`; the spell loader stores `+0x17c` to `+0x17f` and `+0x194` on, nothing at `+0x180` or `+0x188`
     - asset: `sc/ui.sc` (16.635.3): `card_item_image`'s `image` child at scale 0.97, 0.85 down, its reach `-60.03, -71.88` to `59.25, 73.58`; `card_item_frame` (`-64, -79.3` to `63.95, 81.05`), `_legendary` and `_champion` each three frames labelled `"0"`, `"1"`, `"3"`, baked whole; `card_item_frame_evolution` and `_evolution_legendary` hold a mask (`card_image_evo`) the bake refuses; a card icon of `sc/ui_spells.sc` is 236 by 300
     - table: `card_forms.toml` (16.635.3): `BasicForm` `card_item_frame`, `card_item_frame_legendary`, `card_item_frame_champion`; `EvoForm` `card_item_frame_evolution`, `_evolution_legendary`, `card_item_frame_champion`; `HeroForm` `card_item_frame_hero`, `_hero_legendary`, `card_item_frame_champion`; `rarities.csv`: `GoldFrameExportName` `card_frame_gold` (`legendary_card_frame_gold`, `champion_card_frame_gold`); no spell table carries `CardForm`
-- version: code 16.402.20; data and art 16.635.3
+- version: code 16.402.20; data and art 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra queries (DECOMPILE, XREFS, VTBL, PTRS, FIND) over a private copy of the analysed project; a scan of the binary for `adrp`/`add` pairs reaching the statics and the relocation table's pointers to them, with a Capstone disassembly of the start-up code; the bake's reader over `sc/ui.sc`; `HudTest`, `test_bake_hud.py`; a still of `traces/roster-battle.json` at tick 200 (both hands framed).
 - confidence: Known: the frame clip's choice by form and rarity, the rarity tests' rows, the columns, the labels and the icon's place in the display; the ghost's offsets for a summoning card. Believed: that the default form at `+0xf48` is `BasicForm`; that the item's height the hand scales by is its display's with no card, `card_item_frame`'s; that the image bounds are measured through the child's matrix; that `+0x4d` 2 is stopped; that the display's `+0x18` is the card's star level. Not established: the next card's display (`+0x178`, whose maker Ghidra does not hold), the card row's `+0x180` and `+0x188`, and the hand item's flags (bits 13 to 15 of the display's `+0x88`) that may force a form.
 
@@ -431,7 +431,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - libg: `FUN_00a0b0a8`: with flag bit 9 (the next card's `0x200`), the form `FUN_00ed4c2c(+0x20)` (bit 0 → 1, else bit 1 → 2), its row's card form, `FUN_00ed50c0` (its `+0x100` for a legendary, else `+0xf0`); the card forms loader `FUN_00ed5124`: `BattleTopDiamondExportName` `+0xf0`, `BattleLegendaryTopDiamondExportName` `+0x100`, the top diamond labels `+0x110` to `+0x130`, `ShardProgressBarExportName` `+0x140`; without bit 9, `card_item_form_top` or `_legendary` by `+0x8c` and `+0x90`
     - asset: `sc/ui.sc` (16.635.3): `card_item_frame_evolution` (clip 9872) frame 0 places modifier 488 (kind 38), shape 4099 (a rounded rectangle, -63.7 to 64 by -80 to 80, all one texel), modifier 489 (39), `card_image_evo` (clip 7767, matrix scale 0.5596 at 0, 1.5; it holds `card_image` at -116, -148), modifier 490 (40), two shapes' clips and `charge_anim` (82 frames); `sc/ui_card_items.sc`: `card_item_frame_hero` (clip 1147) and `_hero_legendary` (1148) the same order (`card_image_evo` at 0.5596 and 0.5996); `card_item_elixir_ingame` reaches -21 to 19.3 by 37.6 to 85.5; card icons reach -118 to 118 by -150 to 150
     - table: `card_forms.toml`, `texts.csv` (`TID_MANA_UNKNOWN` "?"); no 16.635.3 card row sets `ManaCostFromSummonerMana`; `Mirror`, `Mirror_EV1` and `Mirror_hero` set `Mirror`; no `Champion` card has an evolved or hero row
-- version: code 16.402.20; data and art 16.635.3; fork `dd64b4f8` (presentation API 1.10)
+- version: code 16.402.20; data and art 16.635.3; fork `dd64b4f8` (presentation API 1.10); held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra queries (DECOMPILE, XREFS, PTRS, FIND) over a private copy of the analysed project, with the cached decompilations of `FUN_00a0bb28`, `FUN_00a0aedc`, `FUN_00a0b0a8`, `FUN_009dc37c`, `FUN_00a09fbc` and `FUN_00a0a348`; the bake's reader over `sc/ui.sc` and `sc/ui_card_items.sc`; `test_bake_hud.py`, `HudTest`; `:harness:renderStills` stills of `traces/3d-heroes.json` at tick 60 (hero frames in both hands), `traces/3d-forms.json` at ticks 60 and 300 (hero frames in the hand and the next card) and `traces/sweep/sweep-04.json` at ticks 200 to 1800 (evolved frames), each card with its badge.
 - confidence: Known: the swap of the icon into `card_image_evo` and its placement, the gold layer's gate, the next card's descriptor, that its progress piece shows nothing, that both cost badges are `card_item_elixir_ingame` added at identity and their text's rule, for 16.402.20's code. Believed: that `DAT_01b47e50` is 0 (no write found); that the hand item's `+0x278` sprite stands at the item's origin; that `charge_anim` plays its own timeline; that a row's table gives its default card form (`EvoForm` for an evolved row, `HeroForm` for a hero row); that the hand display's flags leave bit 13 clear, so an evolved or hero play draws its form's frame; that the fork's `CardFrame.cost` is the row's `ManaCost` the client shows. Approximated: the hero frames' file, as 16.402.20 makes every frame from one file. Not established: the hand display's flags (`+0x88`, so whether it takes the battle top diamond or `card_item_form_top`), the top diamond's frame or label, and the display's `+0x18` (the gold layer's star level), which no source tells.
 
@@ -451,7 +451,7 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - asset: `sc/ui.sc` (16.635.3): `card_item_evolution_cycle` (clip 9899) and `_legendary` (9895), one frame placing `dark_elixir_cycle5` to `dark_elixir_cycle1` (`n + 1` frames each: a background shape, `cycle1` to `cycle<k>` on frame `k`, 99 or 100 frames each, empty on their first, and `evo_glow`, 188 frames, blend 8, from frame 1); no child named `glow`; `hp_player_wizard` (16334) and `hp_enemy_wizard` (16331), 62 frames at 60 a second, `stop` on 61: modifier 488 (38), a shape, 489 (39), two clips, `bar` (100 frames), a clip, 490 (40), a clip, `level`, `hpNumber`; `spell_placement_text` (1834): a shape, `txt`, `level`, `mana` (a `txt` field and a shape). `sc/ui_card_items.sc`: `card_item_hero_top_in_game` (1143) and `_legendary` (1146), one empty frame; its `card_item_evolution_cycle` copy at 30 frames a second
     - table: `card_forms.toml` (16.635.3): `EvoForm` `BattleTopDiamondExportName` `card_item_evolution_cycle`, `BattleLegendaryTopDiamondExportName` `card_item_evolution_cycle_legendary`, `TopDiamondLabelActive` `evo_active`; `HeroForm` `card_item_hero_top_in_game`, `_legendary`, `hero_active`; `health_bars.csv`: `Summoner` `hp_player_wizard`, `hp_enemy_wizard` for all four columns, no `MinimumHitpointValue`; the merged building and character rows: `HealthBar` `Summoner` for every king tower row (`KingTower`, its variants, `ChefTowerKing`, `GoblinQueenTower`, `HeistStorage`), `Tower` for the princess towers, tower troops and `CaptureTower`
     - fork: `CardFrame.evolutionCount` (the side's count for an evolution slot's card) and `evolutionNeed` (its evolved row's `DarkElixirCost` when its slot flags are exactly the evolution slot's, `BattleAdapter.card`), `hero` (set for a hero slot's card whose next play is not evolved, `MatchSide.item`)
-- version: code 16.402.20; data and art 16.635.3; fork `dd64b4f8`
+- version: code 16.402.20; data and art 16.635.3; fork `dd64b4f8`; held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra queries (DECOMPILE, VTBL, XREFS, FIND) over a private copy of the analysed project; reads of the binary (`captured/libg.decrypted.so`) at `0x0043c848`, `0x003b2058` and `0x003b1c10` and of the strings the code names; a Capstone disassembly of `FUN_00e08e40` and `FUN_00e08fa4`, of the calls to `FUN_009e0750` in `0x009d0000` to `0x009f0000`, and a scan of the whole code for calls through slot `0x18` of an object at `+0x130`; `bake_roster.read_sc` over `sc/ui.sc` and `sc/ui_card_items.sc`; the HUD bake (`bake_hud.py`) into a scratch folder; `HudTest`, `test_bake_hud.py`.
 - confidence: Known: that both battle displays set flag bit 9 and so take the slot's top diamond, the diamond's export by form and rarity, the cycles' rule and its two callers, `glow` changing nothing in 16.635.3's art, the hero diamonds being empty; that a row's `HealthBar` names its bar row by name, so a king tower takes `Summoner`. Believed: that the fork's count is the player's counter the client reads; that `evo_glow` plays its own timeline from its making; that `FUN_00f42144` is `MinimumHitpointValue`. Approximated: the hero diamonds' file; the king's bar drawn on `stop`. Not established: what plays the `Summoner` intro, and whether a battle draws the `health_bars.csv` or the `healthbars.toml` bar; the ghost units' state, clip and facing, `FUN_00ee0710`, the name and level text's placement and `mana`, the marker's gate `+0x180`, the special ghost classes.
 
@@ -471,6 +471,6 @@ Decisions from [`../findings/hud.md`](../findings/hud.md).
     - libg: the special ghosts (`FUN_009d95ac`): each constructor calls the general ghost's (`FUN_009e3fd4`), sets its own class table and keeps a row by name from `FUN_00f19ebc`: `GoblinDrill` `GoblinDrill_EV1_relocate` (`0x01999ad0`), `Cannon` `Cannon_EV1_barrage` (`0x01999a10`), `Musketeer` `Musketeer_EV1_snipe_targeting` (`0x01999d10`), `MegaMinionHero` `MegaMinion_hero_mark_target`'s `+0xf0` (`0x01999b90`), `BarbBarrelHero` `BarbLogHero_spawn_reroll` (`0x01999950`); `MinionHordeEvo` keeps none (`0x01999c50`)
     - table: `csv_client/health_bars.csv` (16.635.3): `MinimumHitpointValue` 0, 75, 150 for `Small`, `Medium`, `High` and their `_EV1` and segmented rows, none for `Tower`, `Summoner`, the shields, `ClanBoatDefense` and `Resurrection`; `csv_client/healthbars.toml`: `Healthbar_*` groups of `ClientActionAddHealthBarPart` actions; `csv_logic/characters/*.toml`: `OnStartingClientActions` naming a `Healthbar_*` group on the heroes, the champions and others (#245); `ram_rider.toml`, `goblingiant.toml` and `hero_form/ice_wizard_hero.toml` set `SpawnAttach`; `client_globals.csv`: `SPELL_DRAG_NAME_Y_POS` -30
     - bake: the HUD bake with this change: 105 of 360 units carry a resolved bar, among them `Cannon`, `Tesla`, `InfernoTower`, `Mortar`, `ElixirCollector`, the huts and `GoblinDrill` (`High`, was the plugin's `Medium`) and the bombs and bottles (`Small`); every other file byte for byte as before
-- version: code 16.402.20; data and art 16.635.3; fork `dd64b4f8`
+- version: code 16.402.20; data and art 16.635.3; fork `dd64b4f8`; data 17.456.261206: the Merge Maiden's bar moved, see `move-recheck`
 - method: Ghidra queries (DECOMPILE, XREFS, FIND, IMM, PTRS) over a private copy of the analysed project; Capstone disassemblies of `captured/libg.decrypted.so` at `0x009e4994` to `0x009e4bf4` and `0x00ef27b8` to `0x00ef2820`, and a scan of the client globals' loader for the names built before its stores; the character loader scan of `crv-issue135` and the spell loader scan of `crv-issue96` (Capstone, names and stores in order); the HUD bake run into scratch and diffed against the committed tree; the 16.635.3 tables read from the package
 - confidence: Known: the fallback's rule and its column, the hit points at level index 0, the controller holding the bar clips and when it plays them, the bar update's choice between the parts and the clip, the field names above, the ghost's turn towards the other leader, `+0x180`'s sources and the marker's gate, the text's offset global. Believed: that the tables' leader `i` is that team's King tower; that the controller's flag is the King's sleep (`tower-visuals.md`); that `FUN_00fda734` is `ClientActionAddHealthBarPart`'s data, so its `ContainerName` defaults to `HealthBar`; that slot `0x170` with 0 hides the units' bars; that a fresh ghost object's clip is its idle one. Not read: the 0.3 s delay's condition (`king-activation`), the area object, the caller's scale for the text, the special classes' overrides, a fresh object's state and tint

@@ -52,7 +52,7 @@ Code source for every `libg` entry: the analysed Ghidra project of `clash-royale
 - source:
     - table: assets/csv_logic/** `PROJECTILE` rows, merged along `Base`
     - table: assets/legacy_vfx/effects.json, for the component types of each `TrailEffect`
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: the bake's table reader (`Rows.merged`), run with `python3 -I`, then counted.
 - confidence: Known.
 

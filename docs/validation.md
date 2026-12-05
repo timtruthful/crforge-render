@@ -367,12 +367,12 @@ Both live in a per-user home that outlives the worktrees: `$CRFORGE_HOME`, by de
   the Python imports `texture2ddecoder`, `PIL`, `zstandard`, `flatbuffers`, `numpy` and `orjson`.
 - **The package.** Unless `CRFORGE_XAPK` is set, the script takes the first of
   `<repo>/assets-src/<package>` and `$CRFORGE_HOME/assets-src/<package>`, where `<package>` is the
-  name `version.properties` gives (today `Clash Royale_160635007.xapk`). It never fetches the
+  name `version.properties` gives (today `clash-royale-cdn-17.456.261206.xapk`, which `tools/migration/cdn_package.py` assembles from the CDN: [`migration.md`](migration.md), step 2). It never fetches the
   package; put it, or a symlink to it, in `$CRFORGE_HOME/assets-src/` once per machine:
 
   ```
   mkdir -p ~/.local/share/crforge-render/assets-src
-  ln -s "<checkout>/assets-src/Clash Royale_160635007.xapk" ~/.local/share/crforge-render/assets-src/
+  ln -s "<checkout>/assets-src/clash-royale-cdn-17.456.261206.xapk" ~/.local/share/crforge-render/assets-src/
   ```
 
 Before any gate it exits 1, naming the missing input and how to supply it. The tables default to

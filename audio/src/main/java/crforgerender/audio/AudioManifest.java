@@ -67,6 +67,8 @@ public final class AudioManifest {
   /**
    * The numbers that time a buff's hits, for a buff whose `HitEffect` has a sound: `HitFrequency`,
    * `DamagePerSecond`, `CrownTowerDamagePerHit` and `HitTickFromSource`, 0 where the row has none.
+   * From client 17.456 a row without the two damage columns gives its `Damage` table's `BaseDamage`
+   * and `TowerDamage` in their places (the bake's `BUFF_DAMAGE`).
    */
   public record BuffHit(int frequency, int damagePerSecond, int towerDamagePerHit, int tickFromSource) {}
 

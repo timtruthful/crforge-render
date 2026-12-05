@@ -406,6 +406,31 @@ class TowerProjectiles(unittest.TestCase):
         )
 
 
+    def test_a_selections_summoner_action_fires_for_its_stat_character(self):
+        # Client 17.456: the Royal Chef's cooking is its selection's SummonerAction, not a king row's.
+        table = {
+            ("BUILDING", "KingTower"): {"Projectile": "KingProjectile"},
+            ("BUILDING", "ChefTower"): {"Projectile": "Spatula"},
+            ("ACTION", "Cooking"): {"BuffProjectile": "Pancake"},
+            ("PROJECTILE", "KingProjectile"): {},
+            ("PROJECTILE", "Spatula"): {},
+            ("PROJECTILE", "Pancake"): {},
+        }
+        rows = rows_of(table)
+        for key in table:
+            rows.by_name.setdefault(key[1], []).append(key)
+        rows.effects, rows.spells = {}, {}
+        cards = b"[King_ChefTowers]\nSpawnGroup='King_ChefTowers'\nSummonerAction='Cooking'\nStatCharacter='ChefTower'\n"
+        rows.read = lambda apk, name: cards
+        actions = bake_roster.selection_actions(rows, None)
+        self.assertEqual(actions, {"Cooking": "ChefTower"})
+        fired = bake_roster.tower_projectiles(rows, ["ChefTower", "KingTower"], actions)
+        self.assertEqual(fired, {"KingProjectile": {"KingTower"}, "Pancake": {"ChefTower"}, "Spatula": {"ChefTower"}})
+        rows.read = lambda apk, name: b"[X]\nSummonerAction='Cooking'\nStatCharacter='Nobody'\n"
+        with self.assertRaises(Refused):
+            bake_roster.selection_actions(rows, None)
+
+
 class TowerTroop(unittest.TestCase):
     """A tower's troop carries the part its own row draws over it, as a unit's top."""
 
@@ -545,7 +570,11 @@ class SkinSets(unittest.TestCase):
         rows = rows_of({})
         package = self.Package()
         rows.read, rows.csv_rows = package.read, package.csv_rows
-        return bake_roster.skin_sets(rows, None, lambda name: files.setdefault(name, files.get("*")), gaps)
+        return bake_roster.skin_sets(rows, self.Apk(), lambda name: files.setdefault(name, files.get("*")), gaps)
+
+    class Apk:
+        def namelist(self):
+            return ["assets/csv_logic/tower_skin_sets_base.csv", "assets/csv_logic/tower_skin_sets.toml"]
 
     def test_each_set_but_default_by_the_clients_id(self):
         chronos = ("kingtower_blue", "kingtower_red", "princesstower_blue", "princesstower_red",
@@ -568,6 +597,31 @@ class SkinSets(unittest.TestCase):
         sets = self.sets(files, gaps)
         self.assertEqual(sets["94000001"]["PrincessTower"], {"blue": "princesstower_blue"})
         self.assertIn({"row": "TowerSkin1", "clip": "princesstower_red", "why": "no such export"}, gaps)
+
+
+class TableFiles(unittest.TestCase):
+    """Client 17.456 names a table's CSV `<table>_base.csv`; the chaos mode's row files are skipped."""
+
+    def test_a_table_is_its_base_csv_or_its_csv_never_both(self):
+        self.assertEqual(bake_roster.table_csv(["assets/csv_logic/spells_other_base.csv"], "spells_other"),
+                         "assets/csv_logic/spells_other_base.csv")
+        self.assertEqual(bake_roster.table_csv(["assets/csv_logic/spells_other.csv"], "spells_other"),
+                         "assets/csv_logic/spells_other.csv")
+        with self.assertRaises(Refused):
+            bake_roster.table_csv(["assets/csv_logic/spells_other.csv", "assets/csv_logic/spells_other_base.csv"], "spells_other")
+        with self.assertRaises(Refused):
+            bake_roster.table_csv(["assets/csv_logic/spells_other.toml"], "spells_other")
+
+    def test_the_chaos_rows_are_not_read(self):
+        names = ["assets/csv_logic/chaos/chaos_manifest.toml", "assets/csv_logic/chaos/content/spells/knight_spells.toml",
+                 "assets/csv_logic/characters_base.toml", "assets/csv_logic/characters/knight.toml", "assets/csv_logic/a.csv"]
+        self.assertEqual(bake_roster.row_tomls(names),
+                         ["assets/csv_logic/characters/knight.toml", "assets/csv_logic/characters_base.toml"])
+
+    def test_single_quoted_rows_parse(self):
+        self.assertEqual(bake_roster.parse_toml("[CHARACTER]\n\n [CHARACTER.Archer]\n  AttackStartEffect='ArcherAttackStart'\n"
+                                                "  Tribe=['Kingdom']\n"),
+                         {"CHARACTER": {"Archer": {"AttackStartEffect": "ArcherAttackStart", "Tribe": ["Kingdom"]}}})
 
 
 class UnitTurret(unittest.TestCase):

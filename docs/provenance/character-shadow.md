@@ -42,7 +42,7 @@ Addresses are Ghidra addresses (ELF vaddr + 0x100000) on `clash-royale-rl/captur
     - libg: `FUN_00f483a4`: the row's six columns
     - libg: string `SHADOW_BLUR_DISTANCE`, loader 0xef4c58..0xef4cc4: x0.01 stored at +0x2fc, the offset the composite reads from `FUN_00f16210`'s object
     - table: `csv_logic/locations.csv`, `csv_client/client_globals.csv`
-- version: code 16.402.20, shader and tables 16.635
+- version: code 16.402.20, shader and tables 16.635; the shaders not re-checked on 17.456.261206 (`client-files-pin`)
 - method: read. Blend `ONE, ONE_MINUS_SRC_ALPHA` chosen from `u_c`'s form and looked at.
 - confidence: Known for the formula, Believed for `d`'s object and the blend.
 
@@ -62,7 +62,7 @@ Addresses are Ghidra addresses (ELF vaddr + 0x100000) on `clash-royale-rl/captur
 - source:
     - table: `csv_logic/locations.csv`, row `PvP_goblin`: 0, 30, 0, 55, 100, 200
     - table: `csv_client/client_globals.csv`, `SHADOW_BLUR_DISTANCE`: 170
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - confidence: Known for the values. The choice of location is a stand-in: `BattleStart` names none.
 
 ### shadow-route: the high quality route alone

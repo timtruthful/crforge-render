@@ -10,7 +10,7 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
     - table: `csv_logic/spells_characters`, `spells_buildings`, `spells_other`, `spells_evolved`, `spells_hero_form`, `.csv` and `.toml`
     - table: `csv_logic/` object rows, `legacy_vfx/effects.json`
     - findings: W-11's `coverage-001`, `coverage-002`, `coverage-003`
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: run on the package. It gives 121 base 2D, 41 evolution 2D, 2 base, 4 evolution and 18 hero needing 3D, W-11's counts exactly. The lock holds these counts, and a bake with others is refused.
 - confidence: Known for the counts; Believed that the pool equals Ladder's, as W-11 says.
 - notes: A `Base` naming a row by another table, `CHARACTER.x` for a row in `BUILDING`, follows to that row. A row is found by name and kind, and a name with art in two tables is refused. W-11's scripts were not committed, so this walk is a rewrite. A form's class here comes from reaching `sc3d/` paths or a component's `PrefabAsset`, without W-11's asset closure, and agrees on all 186 forms' classes by count.
@@ -87,7 +87,7 @@ Unlisted decisions carry over from [`w22-first-slice.md`](w22-first-slice.md). I
 - source:
     - table: `area_effect_objects*.toml`, `legacy_vfx/effects.json`
     - findings: W-16's composition and layer table
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: read; the fit is chosen. W-16 and W-05 leave firing moments open (G2, G6), and the columns' moments are read from their names.
 - confidence: Known for the components; Believed for the moments and the fit.
 

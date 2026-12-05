@@ -12,7 +12,8 @@ the other inputs to it (docs/migration.md, "What pins a version"):
   - --fork <dir>: crforge's crforge-data.lock lists the data version among its `compatible` ones,
     so the renderer is on a version crforge plays (VM-02);
   - --xapk <file>: the package is that content (package identity, VM-08). Every file its own listing
-    (assets/fingerprint.json) names, and that it holds, has the listed SHA-1; the listing, normalized
+    (assets/fingerprint.json; a package assembled from the CDN by cdn_package.py carries the CDN's)
+    names, and that it holds, has the listed SHA-1; the listing, normalized
     to CDN form (those entries, with `assets.scdb` first at the value of assets/.assetdbhash),
     hashes to `contentSha`; and the files no listing vouches for (VM-12: the client-bound files,
     such as the 139 `.shader` files and settings.csv, and the listing's own files), and the
@@ -90,8 +91,12 @@ def content_sha(files):
 
 def cdn_form(listing, held, assetdbhash):
     """VM-08: a packed listing in CDN form. Entries with no file in the package go, and
-    `assets.scdb` comes first at the `.assetdbhash` value. Returns the normalized file list."""
-    kept = [f for f in listing["files"] if f["file"] in held]
+    `assets.scdb` comes first at the `.assetdbhash` value. Returns the normalized file list.
+
+    A package assembled from the CDN (cdn_package.py) carries the CDN's listing, already in that
+    form: its own `assets.scdb` entry is dropped here and stands first at `.assetdbhash`, which the
+    assembly wrote from it. A client package's packed listing has no such entry."""
+    kept = [f for f in listing["files"] if f["file"] in held and f["file"] != "assets.scdb"]
     return [{"file": "assets.scdb", "sha": assetdbhash}] + kept
 
 

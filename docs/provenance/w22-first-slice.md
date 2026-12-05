@@ -11,7 +11,7 @@ Findings: [`../findings/first-slice-render.md`](../findings/first-slice-render.m
     - external: sc-workshop/SupercellFlash `41e894d` (MIT), `sc2_schemas/`, for field slots
     - external: sc-workshop/SupercellTexture `ebd2b0e`, for layout, nothing copied
     - external: PyPI `texture2ddecoder` 1.0.6, `zstandard` 0.25.0, `pillow` 13.0.0, pinned in `tools/bake/requirements.txt`
-- version: 16.635.3. The package's own fingerprint says 16.635.1, and W-10 established it is 16.635.3's data byte for byte.
+- version: 16.635.3. The package's own fingerprint says 16.635.1, and W-10 established it is 16.635.3's data byte for byte; held on data 17.456.261206 (`move-recheck`)
 - method: run repeatedly from the XAPK, and the two runs of the final script gave identical hashes. Outputs: `atlas_0.png` `f58fc1e428638c9d`, `unit.json` `421c564db5bf453f` ([`bake-manifest.json`](../renders/w22-first-slice/bake-manifest.json)).
 - confidence: Known for the bake's determinism and the layout; Believed for pixel accuracy (no reference decoder, W-15).
 - notes: written fresh for this repo so the pipeline does not depend on `clash-royale-rl`. Field layout was checked against that repo's generated SC2 modules.
@@ -23,7 +23,7 @@ Findings: [`../findings/first-slice-render.md`](../findings/first-slice-render.m
     - table: archer.toml `HitSpeed` = 900, `LoadTime` = 400
     - asset: `archer1_attack1_*`, 24 frames at 24 fps, `action_frame` 14
     - crforge: core/src/main/java/org/crforge/core/pathfinding/target/AttackTimerAdvance.java:107-111 and :150: the load time is credited and the timer advanced by a step in the same advance
-- version: 16.635.3; `libg` 16.402.20
+- version: 16.635.3; `libg` 16.402.20; held on data 17.456.261206 (`move-recheck`)
 - method: measured. On the committed trace every arrow's first tick has a shooter on `action_frame`, 8 of 8, and arrows repeat 18 ticks apart. A first version without the `+ 1` was 2 clip frames late on all 8, which is what led to reading the sim.
 - confidence: Known against the sim for a fresh attack; Believed against the client.
 - notes: an arrow is matched to "a shooter on its side", since the API does not name a projectile's owner.
@@ -71,7 +71,7 @@ Findings: [`../findings/first-slice-render.md`](../findings/first-slice-render.m
 - decision: clip origin on the entity's position, 40 game units per clip unit × row `Scale`, straight-down camera.
 - source:
     - table: archer.toml `Scale` = 87
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: 40 was chosen by eye. Not derived from the client.
 - confidence: Believed for `Scale`'s use. The rest is a tracked approximation.
 
@@ -79,7 +79,7 @@ Findings: [`../findings/first-slice-render.md`](../findings/first-slice-render.m
 - decision: none drawn, each listed in the parity list.
 - source:
     - table: archer.toml `AttackStartEffect`, `DeathEffect`, `MoveEffect`, `ProjectileEffect`, `SpawnEffect`
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: read from the row.
 - confidence: Known.
 

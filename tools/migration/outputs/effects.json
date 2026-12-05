@@ -1,8 +1,8 @@
 {
- "code": "a8d3e4530cb79fc8407df261f6b7beeef563270d5cbc6d71e79782c405c0faf7",
+ "code": "877890dc11400381af7b136d6bf2f613916a7ec64ab1fb0f79a452b4b7cc0449",
  "files": {
-  "effects-manifest.json": "58c62c30641374c8e8c5638493e82b6c90498a12a0d2af6da5e594bbcca42f6f",
-  "effects.json": "0382ec645113b462cc18d75260b64eab67f591d8a6a0b2a32b1fdb9e1b795839",
+  "effects-manifest.json": "332f6ec1318ad510fd9e393f66e6f04f2c24958d00d735eeea0821243e040810",
+  "effects.json": "2541f1d137bb2eb34ef8cc95ddc373d116f87748002cbd18d0a99b08ef9126f7",
   "sc/fx_building_clanwars_towers.json": "14f0bfca1ad534bdeb2598d00220306f99585f23b58a22beb52c188992e0e34c",
   "sc/fx_building_clanwars_towers_0.png": "6f3333b216f74e4a1028e085ed9000f5d4becebb67381a192ead269931046cd2",
   "sc/fx_building_mega_bomb.json": "6d39d1469d47f255a1c51e4e12d9cd12472c36c8790b5084d098ace76fa221ab",
@@ -89,16 +89,16 @@
   "sc/fx_chr_zap_machine_0.png": "c146fc7b5d13f67a09c4e7fbd033505c7539ab500732f68c6ffd7f7a98e80c51",
   "sc/fx_effects.json": "d66114a537ec03aa2e2728285882ef5b7cf174ddcf58e996d952860139071e9d",
   "sc/fx_effects_0.png": "6700d4efcb74130cb7211063435157de3cbad1bd39347b2e4e59d6322ee1fd9f",
-  "sc/fx_effects_evolution.json": "cc34602581f5b1ba098f77a124494929c8f81754c04ef91dd59ff6d91c4832ff",
-  "sc/fx_effects_evolution_0.png": "6638aeeb5ce46ec05172c44ca6348c04153ac2d133dfb62e931001829b65fb05",
+  "sc/fx_effects_evolution.json": "2dc5e763ad427bd5803e71d653506ff1c23420648172d5fec7e0d386e229b603",
+  "sc/fx_effects_evolution_0.png": "ba7b98a6e502a6e2d0cfc6897c37b9139d584e5f486d9ae60486ad31c775b17e",
   "sc/fx_spell_royale_delivery_dl.json": "3ce02e028225c1e5e2342fb5748de9e3ab1e2801e579403f9dc1d1d689d85ce9",
   "sc/fx_spell_royale_delivery_dl_0.png": "05213be801f522f3d9628b956bfbe2c63ca87a0a03c55727b05bdb532abd899f",
   "sc/fx_spell_vine.json": "e05f963515043f226e1545ef1351d62150d1d265b7007495067739e34e80b3af",
   "sc/fx_spell_vine_0.png": "0bcc0e5795851b3d991a6487441c98033a5f87a37b62f4d057bba89c57d8bae8",
   "sc/fx_spell_zap.json": "b8814e405db2f719cdc02a2299d126cb25a7ea751225beaff908dfe010ec32b1",
   "sc/fx_spell_zap_0.png": "f6669098e6c3153c2e622b6ebd52493d8c1e11c2e917c2c9b758923d0916c783",
-  "sc/fx_vfx_autochess.json": "b7570d36faf177b9b7073f6a596a08d3f36b676f708959d3d593e7da8362c7cc",
-  "sc/fx_vfx_autochess_0.png": "cdbbb4b070348a21dda4dd14e0f5b8d745cd54d05b3f2ee601ddab8a412aa5a1"
+  "sc/fx_vfx_autochess.json": "138bdf981ccd47342e227228f9a6abe042d094b97bb990b92f2f5dc12bc43b98",
+  "sc/fx_vfx_autochess_0.png": "55d3af70743b970cbb9b0075849696d9781c87fc4d58b04749bf4a8f55a50d3b"
  },
- "tree": "41f0324a367d4eb3dfc437bd7a81b106bd564ee904b4efef4ad403010dcd2d12"
+ "tree": "b120852432af3755972c0edf27a93c71f652659c81a94a0dae21aa74036dda47"
 }

@@ -962,8 +962,12 @@ public final class Effects {
     if (row.columns().get("HitEffect") == null || row.number("HitTickFromSource") != 0 || status.totalMs() < 0) {
       return false;
     }
+    // 16.635's DamagePerSecond and CrownTowerDamagePerHit; client 17.456's Damage table, which the
+    // effects bake carries as BaseDamage and TowerDamage (docs/findings/version-move-17456.md).
     boolean damage =
-        row.number("DamagePerSecond") > 0 || (kind == EntityKind.TOWER && row.number("CrownTowerDamagePerHit") > 0);
+        row.number("DamagePerSecond") > 0
+            || row.number("BaseDamage") > 0
+            || (kind == EntityKind.TOWER && (row.number("CrownTowerDamagePerHit") > 0 || row.number("TowerDamage") > 0));
     int visit = (status.totalMs() - status.remainingMs()) / TICK_MS + ahead;
     int frequency = row.number("HitFrequency");
     if (!damage || visit < 1 || frequency == 0) {

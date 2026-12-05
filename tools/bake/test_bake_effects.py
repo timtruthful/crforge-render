@@ -133,7 +133,7 @@ class ReachedRowsTest(unittest.TestCase):
     def test_every_tower_and_what_it_fires_is_reached(self):
         rows = bake_effects.Rows.__new__(bake_effects.Rows)
         rows.rows = {
-            ("BUILDING", "KingTower"): {"Projectile": "KingProjectile", "OnStartingAction": "Cooking"},
+            ("BUILDING", "KingTower"): {"Projectile": "KingProjectile"},
             ("BUILDING", "Cannoneer"): {"Projectile": "CannoneerProjectile"},
             ("ACTION", "Cooking"): {"BuffProjectile": "Pancake"},
             ("PROJECTILE", "KingProjectile"): {},
@@ -145,13 +145,15 @@ class ReachedRowsTest(unittest.TestCase):
             rows.by_name.setdefault(key[1], []).append(key)
         rows.effects, rows.spells = {}, {}
         rows.forms = lambda: []
-        original = bake_effects.roster.tower_rows
+        original = bake_effects.roster.tower_rows, bake_effects.roster.selection_actions
         bake_effects.roster.tower_rows = lambda rows, apk: ["Cannoneer", "KingTower"]
+        # A selection's SummonerAction (client 17.456's Royal Chef cooking) is reached with its tower.
+        bake_effects.roster.selection_actions = lambda rows, apk: {"Cooking": "KingTower"}
         try:
             reached = bake_effects.reached_rows(rows, None)
         finally:
-            bake_effects.roster.tower_rows = original
-        self.assertEqual(reached, ["Cannoneer", "CannoneerProjectile", "KingProjectile", "KingTower", "Pancake"])
+            bake_effects.roster.tower_rows, bake_effects.roster.selection_actions = original
+        self.assertEqual(reached, ["Cannoneer", "CannoneerProjectile", "Cooking", "KingProjectile", "KingTower", "Pancake"])
 
 
     def test_a_played_spell_row_keeps_its_effect_only_where_it_draws(self):
@@ -193,6 +195,18 @@ class RowTest(unittest.TestCase):
         fake = FakeSc(())
         fake.sc = sc
         return table, Bake(table, {}, lambda name: fake)
+
+    def test_a_17_456_buffs_damage_table_gives_its_hit_effect_and_numbers(self):
+        rows = {
+            ("BUFF", "Snare"): {"HitFrequency": 1000, "Damage": {"BaseDamage": 60, "TowerDamage": 14, "Effect": "boom"}},
+            ("BUFF", "Poison"): {"HitFrequency": 1000, "HitEffect": "boom", "Damage": {"BaseDamage": 36, "Effect": "other"}},
+        }
+        table, state = self.state(rows)
+        snare = bake_effects.row_value(table, state, "Snare")["BUFF"]
+        self.assertEqual(snare["columns"], {"HitEffect": "boom"})
+        self.assertEqual(snare["numbers"], {"HitFrequency": 1000, "BaseDamage": 60, "TowerDamage": 14})
+        # A row's own HitEffect stays.
+        self.assertEqual(bake_effects.row_value(table, state, "Poison")["BUFF"]["columns"], {"HitEffect": "boom"})
 
     def test_a_unit_keeps_its_kamikaze_hit_clips_clone_look_and_beam_stages(self):
         rows = {

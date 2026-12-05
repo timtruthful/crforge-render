@@ -47,6 +47,10 @@ import org.crforge.desktop.battle.EntityView;
  * aimed at the other side's tower nearest the lane, and any other in front of the side's own tower.
  * The battles take turns at saving for the hand's dearest card or playing the first it can, and a
  * champion's ability is used when it may be.
+ *
+ * <p>The forms new in data 17.456.261206 ({@link #NEW_FORMS}) are left out of the sweep's choice:
+ * the captain chose to ignore new cards for now (docs/parity/README.md, {@code new-cards-17456}).
+ * Their rows count toward no deck, and the Archer Queen plays in a plain slot, as before.
  */
 public final class WriteRosterTraces {
 
@@ -67,6 +71,13 @@ public final class WriteRosterTraces {
   private static final int SHOWCASE_TICKS = 1400;
 
   private static final int SWEEP_TICKS = 6000;
+
+  /**
+   * The forms new in data 17.456.261206, by their spell rows: the Barbarian King (a champion card)
+   * and the Archer Queen's evolution (csv_logic/characters/barbarian_king_spell.toml and
+   * archer_queen_ev1_spell.toml).
+   */
+  static final Set<String> NEW_FORMS = Set.of("BarbarianKing", "ArcherQueen_EV1");
 
   private static final List<String> SHOWCASE_BLUE =
       List.of("Knight", "Archer", "Giant", "BabyDragon", "Cannon", "Fireball", "SkeletonArmy", "Musketeer");
@@ -103,6 +114,9 @@ public final class WriteRosterTraces {
     Set<String> evolved = new HashSet<>();
     roster.get("forms").forEach(
         form -> {
+          if (NEW_FORMS.contains(form.get("row").asText())) {
+            return;
+          }
           cardOfForm.put(form.get("row").asText(), form.get("card").asText());
           if (form.get("form").asText().equals("evo")) {
             evolved.add(form.get("card").asText());

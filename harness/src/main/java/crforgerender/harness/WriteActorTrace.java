@@ -175,9 +175,10 @@ public final class WriteActorTrace {
           2000);
 
   /**
-   * Side 0 meets the heroes with Skeletons only. The Giant is not in its evolution slot: crforge
-   * refuses the evolved Giant's row and halts the battle (docs/findings/3d-more-actors.md, "The
-   * attack sequences' trace").
+   * Side 0 meets the heroes with Skeletons only. The Giant is not in its evolution slot: when this
+   * trace was first written, crforge refused the evolved Giant's row and halted the battle
+   * (docs/findings/3d-more-actors.md, "The attack sequences' trace"). crforge plays it since the
+   * fork's upstream merge (data 17.456.261206); adding it to a trace is #114's.
    * The cards past Skeletons are filler that side 0 never plays; they stay so the deal, and the
    * committed trace, do not change.
    */
@@ -279,7 +280,8 @@ public final class WriteActorTrace {
               new Play(0, "AngryBarbarians", 0, LEFT_LANE_X, 2500),
               new Play(0, "Skeletons", 0, RIGHT_LANE_X, 9000),
               // Its barbarian comes out of the barrel holding another. Its ability, which throws it,
-              // is not tapped: crforge never offers it (docs/findings/3d-more-actors.md).
+              // is not tapped: crforge did not offer it when this trace was first written. It does
+              // since the fork's upstream merge (data 17.456.261206); tapping it is #167's.
               new Play(0, "BarbLog", 0, RIGHT_LANE_X, 9000),
               new Play(0, "IceSpirits", 0, RIGHT_LANE_X, 9000),
               new Play(0, "Bats", 0, RIGHT_LANE_X, 8000),

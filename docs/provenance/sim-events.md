@@ -14,7 +14,7 @@ Decisions about which simulation signals drive presentation, from [`../findings/
     - crforge: pathfinding/target/AttackTimerAdvance.java:107-112 (load-time credit)
     - table: csv_logic/characters/{archer,knight,musketeer,hogrider,pekka,giant,wizard,prince}.toml: `LoadTime`, `HitSpeed`
     - asset: sc/chr_{archer,knight,musketeer,hog_rider,pekka,giant,wizard,prince}.sc, `*_attack1_5` clips: `fps`, `action_frame` label, frame count
-- version: as above.
+- version: as above; held on data 17.456.261206 (`move-recheck`)
 - method: read source; decoded TOML with LZMA (`FORMAT_ALONE`, size field padded); read clips with `clash-royale-rl/tools/sc_render.py` `ScFile`.
 - confidence: Known for the measurements and the missing fields; Believed for the first-hit times.
 - notes: the clip warp rule is Unknown (W-05, W-13). Sample is eight units in one direction.

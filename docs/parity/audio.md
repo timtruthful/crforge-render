@@ -1,6 +1,6 @@
 # Parity: sound
 
-Part of the [parity list](README.md), with its states. Rules were read on **client 16.402.20** unless the entry says data; assets are 16.635; the API is the crforge fork's `e7eecc41` ([finding](../findings/audio-bake.md), [provenance](../provenance/audio.md)). No entry is `matched` against the real game: nobody has compared it with a recording.
+Part of the [parity list](README.md), with its states. Rules were read on **client 16.402.20** unless the entry says data; the data version of its assets is the [list's](README.md#entries); the API is the crforge fork's `e7eecc41` ([finding](../findings/audio-bake.md), [provenance](../provenance/audio.md)). No entry is `matched` against the real game: nobody has compared it with a recording.
 
 ## Paths and gates
 
@@ -50,7 +50,7 @@ Part of the [parity list](README.md), with its states. Rules were read on **clie
 
 **What holds:** All columns, sounds and timings are this build's data
 
-**What is missing:** **Trigger rules were read on 16.402.20; assets are 16.635.** No 16.635 code is readable. A capture of this client would settle it, and is the captain's call
+**What is missing:** **Trigger rules were read on 16.402.20; assets are a later client's.** No code of that client has been read. A capture of this client would settle it, and is the captain's call
 
 **Provenance:** all
 
@@ -414,7 +414,7 @@ Part of the [parity list](README.md), with its states. Rules were read on **clie
 
 **What is matched:** `BattleMusic`, `60sec_loop`, `30sec_loop` by seconds left
 
-**What is not, and what is missing:** That a new one cuts the old is **Believed**: FMOD's transitions are not run. The trace names no arena, so `MusicOverride` and arena `ExtraTimeMusic` are not used
+**What is not, and what is missing:** That a new one cuts the old is **Believed**: FMOD's transitions are not run. The trace names no arena, so `MusicOverride` and arena `ExtraTimeMusic` are not used. **On data 17.456.261206 `BattleMusic` is a playlist** (`move-battle-music`): `music_arena_general_battle`, one placed instrument holding a list of mode 1 over three tracks of 120 s and equal weight, of which a battle plays one, drawn as for any playlist. That mode 1 is a weighted random choice is **Believed**: an inference from its lists' weights, not read from the bank, which names the mode by number only. The client may instead play them in order, which would make its first track, subsound 1, the one every battle plays. On 16.635.3 it was the single track `music_arena_202610`
 
 **Provenance:** `audio-009`
 

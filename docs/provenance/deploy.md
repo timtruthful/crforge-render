@@ -104,7 +104,7 @@ Findings: [`../findings/deploy.md`](../findings/deploy.md) (issue #96). Code sou
 - source:
     - libg: the timer's constructor picks the export by a flag, finds the `end` label and stores the length [`FUN_009d9748`]; its update [`FUN_009d9ad0`], called each frame by the container's list update, which removes it once done [`FUN_009d47a8`]; its two makers, the own side's and the other's play handlers [`FUN_00ce5b4c`, `FUN_00ce6008`, both from `FUN_0095b058`] through [`FUN_009d5d24`], which places it at the play's coordinates projected to the screen at scale 1 in a container of the battle screen
     - asset: `sc/ui.sc`: both exports 324 frames at 30 a second, `end` on frame 299, seven shapes
-- version: 16.402.20; data 16.635.3
+- version: 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read; `DeployTimersTest`.
 - confidence: Known for the rule; Believed that the client's "player" is the side at the bottom of a replay's view. The container is `deploy-timer-container`.
 
@@ -135,7 +135,7 @@ Findings: [`../findings/deploy.md`](../findings/deploy.md) (issue #96). Code sou
     - libg: the own side's handler reads the spell's first summoned row and its count [`FUN_00f7e840`, `FUN_00f7e8a8`], the other's `SummonCharacter` and `SummonNumber` [`FUN_00f7e828`, `FUN_00f7e838`]; each makes the timer only if the row's `+0x580` is 0, `SpawnPathfindSpeed` [stored by the loader at `0x00ede8a8`], over `DeployTime` [`FUN_00ee0bd8`, `+0x490`]
     - libg: the spell loader stores `SummonCharacter` at `+0xa8`, `SummonNumber` held to at least 1 at `+0x150`, `SummonCharacterSecond` at `+0xb0`, its count at `+0x164`, and `SummonCharactersList` at `+0x2e8` with its count at `+0x2f4` [spell loader from `0x00f7c738`]
     - table: `spells_characters.csv`, `spells_buildings.csv`, `spells_evolved.csv`, `spells_other.csv`, `spells_hero_form.csv`: their `Summon*` and `EvolvedSpells` columns; no `SummonCharactersList` column. Their TOML overrides (`csv_logic/**/*.toml`, a `SPELL_*` row or a bare row in the table's own `spells_*.toml`) set the columns they name over the CSV row, `SummonCharactersList` on 9 rows (`IceWizard`, `ElectroWizard`, `ThreeMusketeers`, `Giant_EV1`, `AngryBarbarians_EV1`, `SkeletonArmy_EV1`, `IceWizard_hero`, `ElectroWizard_hero`, `Tombstone_hero`) and `EvolvedSpells` on 19 cards; the HUD bake reads the merged row (`Rows.spells`, which matches the audio bake's `read_spells` on `EvolvedSpells` and `CardForm` for all 375 rows) (#146)
-- version: 16.402.20; data 16.635.3
+- version: 16.402.20; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile and capstone reads; the bake on the package; `tools/bake/test_bake_hud.py`.
     - libg (issue #171): the other side's handler [`FUN_00ce6008`] gates the timer on `SummonNumber` above 0 [`FUN_00f7e838`, `+0x150`] and a set `SummonCharacter` [`FUN_00f7e828`, `+0xa8`]; the loader [`FUN_00f7c738`] writes `+0xa8` only from the `SummonCharacter` column, and the list's rows only to `+0x2e8`, with no fallback between them. Reproduced on a scratch replay: a side-1 Electro Wizard, plain or hero, makes no `troopDeployTimer_enemy`; a side-0 one makes `troopDeployTimer_player`
 - confidence: Known for the client's rule and the rows. Believed that the client's tables merge the TOML over the CSV as crforge's decoded tables do: the client's TOML loader was not read.

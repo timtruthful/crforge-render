@@ -49,12 +49,13 @@ HEADER = "baseline.json"
 HEADER_KEYS = ("dataVersion", "environment", "package")
 
 # In the order the Gradle tasks run them. `code` is every file whose bytes decide the output:
-# bake_effects and bake_hud import bake_roster, and every bake reads version.properties.
+# bake_effects and bake_hud import bake_roster, bake_roster and bake_audio import package_tables, and
+# every bake reads version.properties.
 BAKES = {
     "roster": {
         "script": "tools/bake/bake_roster.py",
         "lock": "tools/bake/roster.lock.json",
-        "code": ["tools/bake/bake_roster.py", "tools/bake/roster.lock.json", "tools/bake/requirements.txt", "version.properties"],
+        "code": ["tools/bake/bake_roster.py", "tools/bake/package_tables.py", "tools/bake/roster.lock.json", "tools/bake/requirements.txt", "version.properties"],
         "manifest": "manifest.json",
         "lockFlag": "--lock",
     },
@@ -62,7 +63,7 @@ BAKES = {
         "script": "tools/bake/bake_hud.py",
         "lock": "tools/bake/hud.lock.json",
         "code": [
-            "tools/bake/bake_hud.py", "tools/bake/bake_roster.py", "tools/bake/hud.lock.json", "tools/bake/requirements.txt",
+            "tools/bake/bake_hud.py", "tools/bake/bake_roster.py", "tools/bake/package_tables.py", "tools/bake/hud.lock.json", "tools/bake/requirements.txt",
             "version.properties",
         ],
         "manifest": "hud-manifest.json",
@@ -72,7 +73,7 @@ BAKES = {
         "script": "tools/bake/bake_effects.py",
         "lock": "tools/bake/effects.lock.json",
         "code": [
-            "tools/bake/bake_effects.py", "tools/bake/bake_roster.py", "tools/bake/effects.lock.json",
+            "tools/bake/bake_effects.py", "tools/bake/bake_roster.py", "tools/bake/package_tables.py", "tools/bake/effects.lock.json",
             "tools/bake/requirements.txt", "version.properties",
         ],
         "manifest": "effects-manifest.json",
@@ -81,7 +82,7 @@ BAKES = {
     "audio": {
         "script": "tools/audio/bake_audio.py",
         "lock": "tools/audio/audio.lock.json",
-        "code": ["tools/audio/bake_audio.py", "tools/audio/audio.lock.json", "version.properties"],
+        "code": ["tools/audio/bake_audio.py", "tools/bake/package_tables.py", "tools/audio/audio.lock.json", "version.properties"],
         "manifest": "audio-manifest.tsv",
         "lockFlag": "--lock",
     },

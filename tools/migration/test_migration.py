@@ -14,6 +14,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import cdn_package
 import committed
 import ledger
 import pins
@@ -268,6 +269,80 @@ class Pins(unittest.TestCase):
         version = pins.read_version(ROOT)
         self.assertEqual(pins.check_locks(ROOT, version), [])
         self.assertEqual(sorted(set(pins.LOCKS) - {pins.PACKAGE_LOCK, pins.BASELINE}), sorted(ledger.LOCKS.values()))
+
+
+class CdnPackage(unittest.TestCase):
+    """A package assembled from a content set the CDN serves: a fake CDN in a folder, by file://."""
+
+    FILES = {"a.csv": b"a", "sc/b.sc": b"b"}
+
+    def setUp(self):
+        try:
+            from compression import zstd
+        except ImportError:
+            self.skipTest("no zstd in this Python's standard library")
+        self.root = tempfile.mkdtemp()
+        with open(database(os.path.join(self.root, "db.sqlite"), {"sc3d/x": ("Prefab", "u", b"m", b"a")}), "rb") as f:
+            self.plain = f.read()
+        packed = zstd.compress(self.plain)
+        container = b"scdb" + __import__("struct").pack("<4I", 1, 1, len(packed), len(self.plain)) + bytes(16) + packed
+        self.served = dict(self.FILES, **{"assets.scdb": container})
+        self.cdn = os.path.join(self.root, "cdn")
+
+    def serve(self, files=None, listing=None, sha=None):
+        files = files or self.served
+        entries = listing or [{"file": "assets.scdb", "sha": hashlib.sha1(files["assets.scdb"]).hexdigest()}] + [
+            {"file": n, "sha": hashlib.sha1(d).hexdigest()} for n, d in files.items() if n != "assets.scdb"]
+        content = sha or pins.content_sha(entries)
+        for name, data in files.items():
+            path = os.path.join(self.cdn, content, *name.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+        with open(os.path.join(self.cdn, content, "fingerprint.json"), "w") as f:
+            json.dump({"files": entries, "sha": content, "version": "17.456.261206"}, f)
+        return content
+
+    def assemble(self, content, name="p.xapk"):
+        out = os.path.join(self.root, name)
+        args = ["--content-sha", content, "--out", out, "--work", os.path.join(self.root, "work"),
+                "--base", "file://" + self.cdn, "--threads", "2"]
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return cdn_package.main(args), out
+
+    def test_the_package_holds_the_content_as_a_client_package_does_and_is_that_content(self):
+        content = self.serve()
+        code, out = self.assemble(content)
+        self.assertEqual(code, 0)
+        inner = pins.read_version(ROOT)["innerApk"]
+        with zipfile.ZipFile(out) as package:
+            self.assertEqual(package.namelist(), [inner])
+            split = os.path.join(self.root, "split.apk")
+            with open(split, "wb") as f:
+                f.write(package.read(inner))
+        with zipfile.ZipFile(split) as apk:
+            self.assertEqual(sorted(apk.namelist()), ["assets/.assetdbhash", "assets/a.csv", "assets/assets.scdb",
+                                                      "assets/fingerprint.json", "assets/sc/b.sc"])
+            self.assertEqual(apk.read("assets/assets.scdb"), self.plain)
+            self.assertEqual(apk.read("assets/.assetdbhash").decode(), hashlib.sha1(self.served["assets.scdb"]).hexdigest())
+            found = pins.read_package(apk)
+        self.assertEqual((found["sha"], found["mismatched"]), (content, []))
+        self.assertEqual(sorted(found["unlisted"]), [".assetdbhash", "fingerprint.json"])
+        # Run again from the work folder's checked copies: the same bytes.
+        code, again = self.assemble(content, "q.xapk")
+        with open(out, "rb") as a, open(again, "rb") as b:
+            self.assertEqual(a.read(), b.read())
+
+    def test_a_file_that_is_not_its_listed_bytes_is_refused(self):
+        content = self.serve()
+        with open(os.path.join(self.cdn, content, "a.csv"), "wb") as f:
+            f.write(b"tampered")
+        self.assertEqual(self.assemble(content)[0], 1)
+
+    def test_a_listing_that_is_not_its_content_sha_or_names_an_unsafe_path_is_refused(self):
+        self.assertEqual(self.assemble(self.serve(sha="0" * 40))[0], 1)
+        entries = [{"file": "../x", "sha": "0" * 40}]
+        self.assertEqual(self.assemble(self.serve(files=self.served, listing=entries))[0], 1)
 
 
 class VersionReaders(unittest.TestCase):

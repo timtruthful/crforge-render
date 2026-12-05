@@ -94,6 +94,6 @@ Findings: [`../findings/attack-clips.md`](../findings/attack-clips.md) (issue #1
     - table: `InfernoDragon` (`HitSpeed` 400, `VisualHitSpeed` 1200, `VariableDamageTime1` and `2` 2000: steps 0, 1, 2 in `Hittime`; `FileName` `sc/chr_baby_dragon.sc`, `BlueExportName` `inferno_dragon`), `InfernoDragon_EV1` (`AttackSequenceList` of four entries, each `VisualHitSpeed` 1200; `Manual`)
     - asset: `legacy_vfx/effects.json` `inferno_dragon_attack_start`: a sound alone
     - replay: a scratch Inferno Dragon replay (not committed): 24 `AttackStartEffect` cues in its first attack before, none after
-- version: 16.402.20; data and art 16.635.3
+- version: 16.402.20; data and art 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile reads; `AttackClipsTest`, `ClipClockTest`, `CueRulesTest`.
 - confidence: Known (code). **Believed**: that the out-of-bounds index lands on a step with 1200; that the clip holds its last frame past it.

@@ -67,6 +67,7 @@ val bakeEffects = tasks.register<Exec>("bakeEffects") {
     inputs.files(
         rootProject.file("tools/bake/bake_effects.py"),
         rootProject.file("tools/bake/bake_roster.py"),
+        rootProject.file("tools/bake/package_tables.py"),
         rootProject.file("tools/bake/effects.lock.json"),
         rootProject.file("version.properties"),
     )
@@ -98,6 +99,7 @@ tasks.register<Exec>("bake") {
     val python = (findProperty("crforge.python") as String?) ?: "python3"
     inputs.files(
         rootProject.file("tools/bake/bake_roster.py"),
+        rootProject.file("tools/bake/package_tables.py"),
         rootProject.file("tools/bake/roster.lock.json"),
         rootProject.file("version.properties"),
     )
@@ -129,6 +131,7 @@ tasks.register<Exec>("bakeHud") {
     inputs.files(
         rootProject.file("tools/bake/bake_hud.py"),
         rootProject.file("tools/bake/bake_roster.py"),
+        rootProject.file("tools/bake/package_tables.py"),
         rootProject.file("tools/bake/hud.lock.json"),
         rootProject.file("version.properties"),
     )
@@ -166,6 +169,7 @@ tasks.register<Exec>("bake3d") {
     inputs.files(
         rootProject.file("tools/bake/bake_3d.py"),
         rootProject.file("tools/bake/bake_roster.py"),
+        rootProject.file("tools/bake/package_tables.py"),
         rootProject.file("tools/bake/3d.lock.json"),
         rootProject.file("version.properties"),
     )

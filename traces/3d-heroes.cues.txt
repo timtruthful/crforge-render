@@ -1,4 +1,4 @@
-0 MUSIC music:180 -1 -1 music_arena_202610/music_arena_202610 loop | 0 5787001 samples/music_arena_202610/0.wav -9.9000 0.0000
+0 MUSIC music:180 -1 -1 music_arena_general_battle/music_arena_general_battle once | 0 96000 samples/music_arena_general_battle/2.wav -5.0000 0.0000
 111 SOUND SPELL.Effect:ElectroWizard_hero -1 0 ui_battle_general/ui_battle_general_character_deploy once | 0 50 samples/ui_battle_general/31.wav -72.0000 -0.0200
 111 SOUND SPELL.Effect:MegaMinion_hero -1 1 ui_battle_general/ui_battle_general_character_deploy once | 0 50 samples/ui_battle_general/31.wav -72.0000 -0.0200
 111 SOUND deploy_timer_tick:player -1 0 ui_battle_general/ui_battle_general_deploy_timer_tick once | 0 23001 samples/ui_battle_general/43.wav -20.5000 0.0000
@@ -76,12 +76,12 @@
 479 SOUND MoveEffect:Knight 5000009 1 card_common_knight/card_common_knight_steps once | 0 17589 samples/card_common_knight/9.wav -12.5000 -0.0200
 485 SOUND DeathEffect:Knight 5000009 1 card_common_knight/card_common_knight_die once | 0 72999 samples/card_common_knight/10.wav -11.0000 0.0000
 485 SOUND DeathEffect:Knight 5000009 1 uncategorized/sound_generic_death once | 0 45322 samples/uncategorized/3.wav -16.0000 -0.0800
-519 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -14.0000 -0.0600
-530 SOUND ProjectileImpact:TowerPrincessProjectile 4000012 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -18.5000 -0.0600
-535 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -14.0000 -0.0600
-546 SOUND ProjectileImpact:TowerPrincessProjectile 4000013 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -18.5000 -0.0600
-561 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -14.0000 -0.0600
-572 SOUND ProjectileImpact:TowerPrincessProjectile 4000014 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -18.5000 -0.0600
-577 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -14.0000 -0.0600
-588 SOUND ProjectileImpact:TowerPrincessProjectile 4000015 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -18.5000 -0.0600
-588 SOUND DeathEffect:ElectroWizardHero 5000006 0 card_evolution_npc/card_evolution_npc_die once | 0 131886 samples/card_evolution_npc/0.wav -11.5000 0.0000
+518 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -14.0000 -0.0600
+529 SOUND ProjectileImpact:TowerPrincessProjectile 4000012 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -18.5000 -0.0600
+534 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -14.0000 -0.0600
+545 SOUND ProjectileImpact:TowerPrincessProjectile 4000013 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -18.5000 -0.0600
+560 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -14.0000 -0.0600
+571 SOUND ProjectileImpact:TowerPrincessProjectile 4000014 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -18.5000 -0.0600
+576 SOUND ProjectileEffect:PrincessTower 5000004 1 card_tower_archertower/card_tower_archertower_attack once | 0 27622 samples/card_tower_archertower/0.wav -14.0000 -0.0600
+587 SOUND ProjectileImpact:TowerPrincessProjectile 4000015 1 card_common_archer/card_common_archer_arrow_hit once | 0 11490 samples/card_common_archer/0.wav -18.5000 -0.0600
+587 SOUND DeathEffect:ElectroWizardHero 5000006 0 card_evolution_npc/card_evolution_npc_die once | 0 131886 samples/card_evolution_npc/0.wav -11.5000 0.0000

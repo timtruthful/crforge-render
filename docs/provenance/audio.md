@@ -14,7 +14,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - asset: `soundbanks/*.bank`, FSB5 mode 15
     - finding: `audio-fmod.md`, "If the runtime fails", and audio-fmod-001 for the condition
     - web: https://github.com/vgmstream/vgmstream `COPYING`, `doc/BUILD.md`, release `r2168`
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: bake; re-baked and matched the lock's output hash.
 - confidence: Known that this works. Known that it is not the Engine's mix.
 - notes: 615 samples, 107 MB. Replaced when the captain downloads the Engine and the W-18 experiment passes.
@@ -24,7 +24,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - source:
     - asset: `soundbanks/clashroyale.strings.bank`, `STDT`
     - asset: `soundbanks/*.bank`: `EVNT`, `TLNB`, `MUIT`, `PLST`, `WAIT`, `WAV `
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: bake; `test_bake_audio.py` on built bytes.
 - confidence: Known for the links; Believed for each field's meaning.
 - notes: supersedes the open name-by-name item in audio-fmod-004 and data-triggers-003: all 1,068 exist.
@@ -34,7 +34,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - source:
     - asset: `INST` in `soundbanks/*.bank`, range -80 to +5 and -5 to +7.5
     - asset: `MODB` in the same, unused
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: range check over all 1,408 multi-instruments.
 - confidence: Believed.
 - notes: W-18 reads `MODB` as random pitch and volume, but its unit and shape are not established, so `audio-modulators` tracks it.
@@ -55,7 +55,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - libg: as event-emission-002, -006 and -017. Answered: W-06 question 4 for these columns
     - table: `csv_logic/characters/*.toml`: `SpawnEffect`, `AttackStartEffect`, `MoveEffect`, `HitSpeed`, `LoadTime`, `LoopMoveEffect`
     - asset: `sc/chr_*.sc`, `*_attack1_5` and `*_run1_5`: frame count, rate, `action_frame`, `action_frame1`, `action_frame2`
-- version: rule **16.402.20**; data 16.635.3
+- version: rule **16.402.20**; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: bake; `CueRulesTest` holds W-05's values for Archer, Pekka and Musketeer.
 - confidence: Known for the rule on 16.402.20; Believed for 16.635 and for once a cycle.
 - notes: the wind-up reads the battle's attack timer and hit speed the frame tells (`attack-timer`, `w22-attack-timer`), followed on every tick whatever the state, so a retarget it keeps the timer through sounds no new wind-up and a speed buff moves it. A frame built without attack timing derives the timer as the visual rule does. The first tick told, at a battle's start or after a step back, is what is already there: it sounds no deploy and no wind-up.
@@ -65,7 +65,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - source:
     - libg: as W-16's effect clock (`effects-composition.md`, "Effect playback")
     - table: `legacy_vfx/effects.json`: `RenderableComponents[].Time`, `Sound`, `Effect`
-- version: rule **16.402.20**; data 16.635.3
+- version: rule **16.402.20**; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: bake; `test_bake_audio.py`.
 - confidence: Known on 16.402.20.
 
@@ -74,7 +74,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - source:
     - table: `legacy_vfx/effects.json`: `EnemyVersion`
     - finding: W-06's belief that it applies to the enemy side
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: bake.
 - confidence: Believed.
 - notes: the trace names no viewer, and the cue log must not depend on the view. So a flip of the view does not swap sounds.
@@ -86,7 +86,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - table: `csv_client/client_globals.csv`: `SOUNDS_PVP`, `SOUND_START_TIMES`
     - table: `csv_client/sounds.csv`: `sound_get_star_player`, `sound_get_star_enemy`, `sound_extra_time_jingle`, `Gameend Horn`
     - crforge: `presentation-api`, `SideFrame.crowns`, `TickFrame.sectionLeftMs`, `overtime`, `ended`
-- version: call sites **16.402.20**; data 16.635.3
+- version: call sites **16.402.20**; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: `CueRulesTest`.
 - confidence: Known for the calls and the crossing; Believed for binding to crowns, overtime and the end.
 - notes: W-05 G3 and G7. The battle-state flags that suppress warnings are not read. The first tick told, at a battle's start or after a step back, is what is already there: it sounds no star, warning, jingle or horn.
@@ -98,7 +98,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - table: `csv_client/music.csv`
     - table: `csv_logic/locations.csv`: `ExtraTimeMusic`, as W-06 counted it (`Sudden_death` on 179 of 209)
     - asset: `soundbanks/music_arena_202610.bank`: 5,787,001 frames, 120.56 s
-- version: 16.635.3
+- version: 16.635.3; data 17.456.261206: moved, see `move-battle-music`
 - method: bake.
 - confidence: Known for the pairs; Believed for replacing and for stopping.
 - notes: `REPLAY_MUSIC_ENABLED` is FALSE, so a real replay is **Believed** silent. The brief asks for match music, so the renderer plays a live match's: `audio-replay-music` tracks it. The first tick told starts the music for the state it shows, `Sudden_death` in overtime, and stops it once ended, so a step back finds the music it left.
@@ -129,7 +129,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - libg: the effects read ([docs/findings/effects.md](../findings/effects.md) and [docs/provenance/effects.md](effects.md)), `effects-projectile-launch`: fired in the attack's fire routine as the projectile is made. Answered: W-05 G6 for this column
     - table: `csv_logic/` `CHARACTER` and `BUILDING` rows: `Projectile`, `ProjectileEffect`
     - crforge: fork `e7eecc41`, `EntityFrame.kind` `PROJECTILE`
-- version: rule **16.402.20**; data 16.635.3
+- version: rule **16.402.20**; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: bake; `CueRulesTest`; on `archer-duel` arrows sound at 330 and 348, as `alignment.txt` has them.
 - confidence: Known (code, 16.402.20) for the moment; the source row is derived.
 - notes: `audio-shot`. The same inference as the effects read's, so the two agree.
@@ -139,7 +139,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - source:
     - libg: the effects read ([docs/findings/effects.md](../findings/effects.md) and [docs/provenance/effects.md](effects.md)), `effects-projectile-end`: both fired in the impact routine, `DeathEffect` instead of `HitEffect` on rows with `ProjectileRange`
     - table: `csv_logic/` `PROJECTILE` rows: `HitEffect`, `DeathEffect`, `ProjectileRange`
-- version: rule **16.402.20**; data 16.635.3
+- version: rule **16.402.20**; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: bake, `test_bake_audio.py`; `CueRulesTest`.
 - confidence: Known (code, 16.402.20) for the routine; the flag's exact condition and leaving as the impact are Believed.
 - notes: `audio-impact`.
@@ -183,7 +183,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - libg: W-16's effect clock (`effects-composition.md`, "Effect playback"), as audio-006 and audio-021
     - table: `csv_logic/` `AEO` rows: `ScaledEffect`, `LoopingEffect`, `OneShotEffect`
     - crforge: fork `e7eecc41`, `EntityFrame.kind` `AREA_EFFECT`, named by its `AEO` row
-- version: rule **16.402.20** for the clock; moment derived from the sim; data 16.635.3
+- version: rule **16.402.20** for the clock; moment derived from the sim; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: bake, `test_bake_audio.py`; `HeldSoundsTest`.
 - confidence: Derived for the start; Believed that the area's leaving stops what is still to come, as the effects plugin does. This build's read found the 16.402.20 area loader [`FUN_00ec2e74`] storing `LoopingEffect` at `+0xc0`, `ScaledEffect` at `+0xc8` and `OneShotEffect` at `+0xd0`; their readers were not found, since a scan for such small offsets gives over a thousand sites (as audio-011).
 - notes: `audio-area`. 92 moment lines over 45 rows. Earthquake's `Spell_earthquake_loop` is the one repeat, every 3,800 ms. Moments are baked as `AEO.<column>` so that a unit row of the same name, such as `HealSpirit`, cannot share them. `HitEffect` and `SpawnEffect` on area rows are not fired (`audio-area-hit`).
@@ -193,7 +193,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - source:
     - libg: the effects read, `effects-continuous` in [`effects.md`](effects.md): the 16.402.20 character graphics routine spawns it at the unit with the unit as owner
     - table: `csv_logic/` `CHARACTER` and `BUILDING` rows: `ContinuousEffect`
-- version: rule **16.402.20**; data 16.635.3
+- version: rule **16.402.20**; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: bake; `HeldSoundsTest`.
 - confidence: Known (code, 16.402.20) for the spawn; Believed (W-05) for its start out of deploying and for its lifetime.
 - notes: `audio-continuous`. 18 moment lines over 9 rows, among them the rocket silos', Goblin Party Hut's (at 500 ms) and Skeleton King's `ram_steps`. Each plays once: none of their effects restarts (audio-021).
@@ -204,7 +204,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - libg: the effects read, `effects-buffs` in [`effects.md`](effects.md): the 16.402.20 buff graphics object's constructor and update
     - table: `csv_logic/` `BUFF` rows: `Effect`, `PreContinuousEffect`, `ContinuousEffect`, `LoopContinuousEffect`, `TopEffect`
     - crforge: fork `e7eecc41`, `EntityFrame.statuses`, `StatusFrame.name`
-- version: rule **16.402.20**; data 16.635.3
+- version: rule **16.402.20**; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: bake; `HeldSoundsTest`.
 - confidence: Known (code, 16.402.20) for start; Believed that they stop with the buff, as `effects-buffs`.
 - notes: `audio-buffs`. 22 moment lines over 10 buffs. No reached buff has a `PreContinuousEffect` with a sound, or one followed by a `ContinuousEffect` with a sound. Two buffs of one name on one entity are one, as the effects plugin has it. `MarkEffect` is not fired (`audio-buff-other`); `HitEffect` and `RemoveEffect` are audio-028.
@@ -225,7 +225,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - libg: W-16's effect clock (`effects-composition.md`, "Effect playback"), the same rules `EffectRun` draws by
     - table: `legacy_vfx/effects.json`: `Loop`, `ForcedLength`, `RenderableComponents[].Time`
     - asset: each sound's bank timeline: no event any moment reaches loops (`TRNS`), so a sound plays its timeline once
-- version: rule **16.402.20**; data 16.635.3
+- version: rule **16.402.20**; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: `test_bake_audio.py`; a `python3 -I` scan of the package: all 53 sounds that the bake used to leave silent as looping sit in a `Loop` effect without `ForcedLength`, at `Time` 0.
 - confidence: Known (code, 16.402.20) for the clock. Whether an effect's end cuts a sound already playing (`KillLoopingSoundsOnEnd`) was read later, in `audio-040`: only an effect that sets it releases its sounds as it stops.
 - notes: supersedes audio-005's leaving every looping effect silent. `audio-looping-effects`.
@@ -234,7 +234,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
 - decision: the bake's row reader takes keys and headers with leading spaces, and `true` and `false` as 1 and 0.
 - source:
     - table: `csv_logic/**/*.toml`: 155 of the 302 files indent their keys, `goblin_curse.toml` among them
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: `python3 -I` comparison of the old reader against the files' indented keys: 130 moment, `Projectile`, `HitEffect` or `ProjectileRange` values on `CHARACTER`, `BUILDING` and `PROJECTILE` rows were lost, among them every moment of Berserker, Boss Bandit, Chef, Goblin Demolisher and the reworked Furnace; `test_bake_audio.py`.
 - confidence: Known.
 - notes: those units made no sound before. `LoopMoveEffect = true` was never read, so `DartBarrell` and `SkeletonBalloon` stepped on their run clip; they now play no footsteps, as `CueRules` intends for such rows (`audio-footsteps`). The roster and effects bakes parse with `tomllib` and were not affected.
@@ -255,7 +255,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - libg: the effects read's `colour-kamikaze` ([`effects.md`](effects.md)): the attack's fire routine sets the object's flag `+0x171` and hands `KamikazeEffect` (character `+0x518`) to the graphics [`FUN_01083018`, called from `FUN_010c619c`]. This build re-read the death effect getter [`FUN_01082898`]: with no object value at `+0x1c8`, it returns nothing once `+0x171` is set, before a buff's value or the row's `DeathEffect` [`FUN_00ee047c`, `+0x1d0`]
     - table: `csv_logic/` `CHARACTER` rows: `Kamikaze` on 14 rows, 11 of them read by the bake (the three evolution rows, `IceSpirits_EV1`, `SkeletonBalloon_EV1` and `Wallbreaker_EV1`, are not); `KamikazeEffect` on 3, of which only `SkeletonBalloon`'s has a sound (`card_common_skeleton_balloon_die`)
     - crforge: fork `e7eecc41`, presentation-api `DeathCause.KAMIKAZE`
-- version: rule **16.402.20**; data 16.635.3
+- version: rule **16.402.20**; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile read; `CueRulesTest`, `test_bake_audio.py`.
 - confidence: Known (code, 16.402.20) for the rule. The client fires it as the kamikaze attack fires; the sound takes the death told, as the effects plugin does.
 - notes: `audio-death`. Supersedes audio-023 for `KamikazeEffect`. Every kamikaze row but `SkeletonBalloon`, the spirits and Wall Breakers among them, now sounds nothing at its kamikaze end, where it sounded its row's death before.
@@ -306,7 +306,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - table: `csv_logic/` `EXT` rows `Vines_Trap_Snare_Small`, `Medium`, `Large`, `XLarge` and `XXLarge`, `Base = "BUFF.Vines_Trap_Snare_Base"`, each with a `RemoveEffect` `vine_spell_<size>_trap_end` whose one sound is `card_epic_vines_end`. `Vines_Trap_Snare_Base`'s `HitEffect`, `vine_spell_hit_01`, has no sound, nor has `Goblin_Bush_Die_Spell`. Of the 199 `EXT` rows, 14 sit over a buff row. The crazy mode's `Vines_Trap_Snare_<size>_1` to `_3` and `Hunter_crazy_2_Invisibility` are in the fork's decoded tables (`tables/16.635.3/character_buffs.json`) and in no `csv_logic/` row file, so the bake does not reach them
     - asset: `card_epic_vines.bank`: `card_epic_vines_end`'s timeline places a command instrument (`CMDI`, 0 to 9,600) naming `card_epic_vines_hit` with command word 0, and a waveform (0 to 101,042). The other three events with a command instrument: `card_epic_giant_skeleton_bomb_deploy` (naming `card_epic_balloon_steps`), `card_rare_goblin_hut_deploy2` and `die2` (naming `card_rare_goblin_hut_sleep`), each beside sampled parts
     - crforge: fork `e7eecc41`, `StatusFrame.remainingMs` and `totalMs`, `TickFrame.deaths`; its own tests tell the snares by their size names (`Vines_Trap_Snare_Small`)
-- version: rule **16.402.20**; data 16.635.3
+- version: rule **16.402.20**; data 16.635.3; data 17.456.261206: moved, see `move-buff-damage`
 - method: `python3 -I` scan of the package's rows, effects and the vines bank; bake; `BuffMomentsTest`, `test_bake_audio.py`.
 - confidence: Known (code, 16.402.20) for the rules; the moments are derived from the statuses, as the effects plugin's, and **Believed** to be the sim's. What command word 0 does was not read: no source here tells start from stop, so the command is not played.
 - notes: `audio-buff-moments`, `audio-unwalked-events`. 10 new moment lines, the Vines snares' `BUFF.RemoveEffect`, and the two `XLarge` and `XXLarge` overrides with 4 more. The command change also gives sounds to 11 rows' `SpawnEffect` or `DeathEffect`: the bomb and bottle rows (`GiantSkeletonBomb`, `BalloonBomb`, `BombTowerBomb` and the bottles) and Goblin Hut's (`GoblinHut_Rework`, `BarbarianHut`, `AxeManTower_SpookyChess`). No `hit` line is baked on 16.635.3, since no reached buff's `HitEffect` has a sound. `EXT` rows over the other kinds, evolutions and heroes, stay unread.
@@ -318,7 +318,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - table: `legacy_vfx/effects.json`: the effects and sounds in the finding's table
     - crforge: the fork's decoded tables, `tables/16.635.3/characters.json`, `buildings.json`, `projectiles.json`, `area_effect_objects.json`, `character_buffs.json` (`content_sha` `dae6c6cc7e9126338da0c606e47e48a9ef80462c`): each form a row of its own name with its `Base` and merged columns, `BerserkerHero`'s `MoveEffect` `""` and `DamageEffect` `duelist_atk_hit_01`; `Cannon_EV1`, `GoblinQueenTower` and the other `CHARACTER.<building>` overlays in `characters.json`
     - libg: none read for this entry. The moments' rules are `audio-005`, `audio-012` to `audio-015`, `audio-017`, `audio-026` and `event-emission-017`, read on 16.402.20 for 2D rows
-- version: data 16.635.3; rules **16.402.20**
+- version: data 16.635.3; rules **16.402.20**; held on data 17.456.261206 (`move-recheck`)
 - method: `python3 -I` scripts outside the repository that run the bake's own `read_rows`, `overlays`, `row_value` and `flatten_effect` over the package, and compare every column the bake reads on each placed `EXT` row with the decoded tables: 6,804 values, none differing (an absent value against `0` or `""` counted as the same); the bake into scratch writing the lock, then into the committed folder against it, the same output; `test_bake_audio.py`; `:harness:audioReplay` with `-Pcrforge.updateGolden`, then the cue logs' diff, cues added only.
 - confidence: Known for the data and for the merge, against the decoded tables. That a 3D form's graphics object plays a fired `SpawnEffect`, `DamageEffect` and `DeathEffect` as a 2D one does is **Believed**: its path was not read. Which clip times a 3D form's wind-up and footsteps is not established.
 - notes: `audio-hero-forms`, `audio-3d-clip-moments`. On 16.635.3: 100 new `row` lines (25 heroes), 117 events, 902 moment lines, no earlier line changed. New event gap lines: three hero death events (`card_hero_bowler_die`, `card_hero_electro_wizard_die`, `card_hero_valkyrie_die`) place a command instrument, and `card_hero_bowler_die` and `card_hero_electro_wizard_die` hold nothing else, so they are silent (`audio-unwalked-events`); six evolutions' voice and cast events do not walk. `IceWizardColdHero`, the hero Ice Wizard card's area, is baked with `card_hero_ice_wizard_deploy`; no committed trace tells it.
@@ -332,7 +332,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - libg: the play's caller [`FUN_0109ea68`], after the play routine, also spawns the hand card's own row's (`FUN_00f80654`) `Effect` when that row is a Mirror (`+0x179`, `Mirror` [spell loader `FUN_00f7c738`]). The spell loader stores `CastSound` at `+0xd0` and `Effect` at `+0x110`
     - table: `csv_logic/spells_characters.csv`, `spells_buildings.csv`, `spells_other.csv`, `spells_evolved.csv`, `spells_hero_form.csv`, and `csv_logic/**/*.toml`: the merged rows equal crforge's decoded tables (`tables/16.635.3/spells_*.json`) on `Effect`, `CastSound`, `Mirror`, `CardForm` and `EvolvedSpells` for all 375 rows. 286 rows' `Effect` is `CharacterDeploy` (`ui_battle_general_character_deploy`): the troop cards, their evolved and hero forms, and `Heal`, but not `ElectroGiant`, which has a `CastSound` instead; 87 rows set a `CastSound`, 74 of them `ui_battle_general_spellcasting` and the rest their own (Fireball's `card_rare_fireball_cast`)
     - crforge: fork PR #9, presentation-api `TickFrame.plays`, `CardPlayFrame`: each play that put its card down, on its tick, with its side, the hand card, its form and the placed point
-- version: rule **16.402.20**; data 16.635.3
+- version: rule **16.402.20**; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: decompile, disassembly and vtable reads; the bake on the package; `CueRulesTest`, `test_bake_audio.py`; the cue logs regenerated (`audio-cue-determinism`).
 - confidence: Known (code, 16.402.20) for the two moments, their order and the row's columns. Believed: that a hand play leaves the card's second word unset, so the resolver takes the form's row (its writer was not read); that the form's match is a hero row's `CardForm = HeroForm` and an evolution row's none, from the data (the form row at `+0x2e0` was not followed); and that the effects plugin's effect listener and this cue are the client's one spawn. The play's second caller [`FUN_010a06ec`] was not read; the API tells only card plays.
 - notes: `audio-spell-cast`. Supersedes `audio-011`, `audio-023` and `audio-027` for spell `CastSound`. A Mirror's play is a gap: the API tells the Mirror and the form of the card it repeats, not that card, and how the client puts the repeated card down (the resolver's second word, and the Mirror's own `Effect` in [`FUN_0109ea68`]) was not read. The sound held at `+0xca0`, which the handler stops first, was not identified. The cue logs gain one `SPELL.Effect` cue per troop play, and a `SPELL.CastSound` cue per play of a row with one; no other cue moves. Superseded for a Mirror's play by audio-036.
@@ -369,7 +369,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - asset: a bus's first chunk is its GUID, a value field of 24 bytes and its parent's GUID; `BUS ` is two words, then fields in the layout the playlists use (a list is its count coded 2n+1 and a stride; a value is its size, even, then its bytes): two lists of effect GUIDs, a value of two floats whose first is the fader's volume in dB, and a list of VCA GUIDs (`vca:/SFX` on `bus:/SFX`, `vca:/MUSIC` on `bus:/Music`). An event's record names its input bus at bytes 48 to 64 and its master track at 64 to 80, after its timeline. An instrument's record (`INST`, 130 bytes in all 4,437) names its track bus at byte 86, after the word `0x7fffffff` and a value header of 24 bytes
     - asset: the faders on the battle's ways, 16.635.3: `bus:/Music/Arena` -5 dB (the battle music, `music_arena_202610` and `music_arena_general_battle`), `bus:/SFX/Card` +1, `bus:/SFX/UI/Battle/ui_battle_general` +8, `bus:/SFX/UI/Menu/ui_menu_general` +6, `bus:/Music/Lobby` -1; every other mixer fader on a battle's way is 0. A few events' own tracks and master tracks are set too (down to -80 dB on one track)
     - client: 16.402.20 sets only VCAs on the mixer (`FMOD::Studio::System::getVCA` and `VCA::setVolume` are its only bus-side calls, from [`FUN_00dbbcc4`] and [`FUN_00dbbde4`]); no `getBus` is imported, so no fader is changed at run time
-- version: data 16.635.3; client calls 16.402.20
+- version: data 16.635.3; client calls 16.402.20; held on data 17.456.261206 (`move-recheck`)
 - method: `python3 -I` walks of the master bank and every battle bank; `test_bake_audio.py` (the chain on a built bank, and each refusal), `BusGainTest`; the bake with `--update-lock` (the master bank joins the lock's sources), `committed.py write --only audio`, `tools/validate/validate.sh --update` for every committed cue log, in which only gains move.
 - confidence: Known (data) for the routing, which resolves for all 785 parts of the 754 baked events. Believed for the meaning of the fader's first float as its volume in dB: its values (-5, +1, +8, +6, -1, -2) are those of a fader, and the snapshots set the same buses in the same unit (`All_Mute`: -80 on `bus:/SFX` and `bus:/Music`; `Ducking_Music`: -35 on `bus:/Music`). The parts' gain sums are added in dB, as faders in series multiply.
 - notes: `audio-bus-mix`, issue #163. Measured over each committed cue log's samples, by the energy of the battle music against the sounds other than the battle UI's: `roster-battle` from -0.48 to -6.46 dB, `archer-duel` from +9.76 to +3.90 dB, so the music is now about 6 dB lower against a card's sounds, as the bank's faders put it. 745 of 785 parts take +1 dB (`bus:/SFX/Card`), the battle UI's 12 +8, the 4 music parts -5. Live output clamps a source's gain at 0 dB (`audio-live-output`): 58 of the 1,122 choices now pass it, against 19 before, so the live battle UI and the loudest card sounds are less loud than the offline mix.
@@ -381,7 +381,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - asset: snapshots, 6 in the master bank: `Ducking_Music` (-35 dB on `bus:/Music`), `All_Mute` (-80 on `bus:/SFX` and `bus:/Music`), `Character_Ingame_BGM/Hero_Bowler_BGM` and `Hero_Electro_Wizard_BGM` (on `bus:/Music/Arena`, driven by `parameter:/SnapShot_Control/…`), `Lobby_Event/Win_Streak_Event`, `New Snapshot`. `sys_trigger.bank`'s `event:/Main/Trigger/MUS_trigger/Trigger_Ducking` and `Trigger_Mute` hold `Ducking_Music` and `All_Mute`
     - asset: `assets.scdb`: `"sfxVCA":"vca:/SFX","musicVCA":"vca:/MUSIC"`; the bank's VCAs are at 0 dB
     - client: 16.402.20 sets each of the two VCAs to 0 when its option is off, else to its option's value over 100 clamped to [0, 1] [`FUN_00dbbcc4`, `FUN_00dbbde4`, the options' byte and word at `+0`/`+4` and `+1`/`+8`]. Which option is which and their defaults were not read. The trigger events' names are not in its strings, so what plays `Trigger_Ducking` was not found
-- version: data 16.635.3; client 16.402.20
+- version: data 16.635.3; client 16.402.20; held on data 17.456.261206 (`move-recheck`)
 - method: `python3 -I` walks of `clashroyale.bank` and `sys_trigger.bank`; `SYM`, `DECOMPILE` over a private copy of `~/tools/cr-ghidra-proj`, read-only.
 - confidence: Known (data) that these exist and what they are routed to. Believed for the compressor's parameter order (FMOD's documented order fits all five). Unknown: the side-chain modulator's fields, FMOD's compressor and modulator curves, when `Trigger_Ducking` or the hero snapshots play, and the options' defaults. With both options on at the same value the VCAs scale music and effects alike, so they do not move the balance.
 - notes: `audio-bus-mix`, `audio-effects-dsp`, `audio-modulators`. Running them needs FMOD's own DSP, or a reading of its algorithms; that, and the snapshots' moments, are issue #187. Followed by audio-038: what plays the snapshots, and the VCAs' defaults; the DSP is issue #201.
@@ -402,7 +402,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - asset: `legacy_vfx/effects.json`: `deploy_mirror`, the `Mirror` row's `Effect`, plays `soundbanks/card_epic_mirror/card_epic_mirror_deploy`; `Mirror_EV1`'s `vfx_mirror_evo_deploy` plays `card_evolution_mirror_deploy`, which this rule does not reach, since the caller takes the hand card's own row
     - table: `spells_other`: `Mirror` sets `Mirror`, `CastSound` `ui_battle_general_spellcasting`, `Effect` `deploy_mirror` and `EvolvedSpells` `Mirror_EV1`; `Mirror_EV1` and `Mirror_hero` set `Mirror` too
     - crforge: `TickFrame.plays` tells a Mirror's play with the Mirror's card and the form of the card it repeats, as `card-play-effect` reads it
-- version: rule **16.402.20**; data 16.635.3
+- version: rule **16.402.20**; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: `DECOMPILE` over a private copy of `~/tools/cr-ghidra-proj`, read-only; `CueRulesTest` (`aMirrorSounds…`), `test_bake_audio.py`; the bake with `--update-lock` into scratch, then into the committed folder; `committed.py write --only audio`.
 - confidence: Known (code, 16.402.20) for the two plays and that the Mirror's `CastSound` is not played. **Believed**, as for the effects plugin: that the repeated card is the side's last card played that was not a Mirror (the logic's store of it was not read, `deploy.md`, "Timer of a Mirror play"), and that the form the API tells is the one the client plays.
 - notes: `audio-spell-cast`, issue #188. Supersedes audio-030 for a Mirror's play. On 16.635.3 the bake gains the `mirror` line, two `SPELL.Effect` moment lines, one event and one sample (`card_epic_mirror.bank` joins the lock), and loses the two `play Mirror` gap lines. No committed trace plays a Mirror, so no cue log moves.
@@ -453,7 +453,7 @@ Decisions behind the `audio` package and `tools/audio`, from [`../findings/audio
     - libg: the run's destructor [`FUN_0092bcdc`] calls [`FUN_0092be20`], which releases every component's sound the same way without reading the flag; when the manager deletes a stopped run was not read
     - table: `legacy_vfx/effects.json`, 16.635.3: `inferno_beam_lvl1` to `3`, `inferno_dragon_beam_lvl1` to `3`, `mighty_miner_beam`, `_lv2`, `_lv3`: each `Loop`, no `ForcedLength`, no `KillLoopingSoundsOnEnd`, its sounds at `Time` 0; `TargettedDamageEffect1` to `3` on `InfernoTower`, `InfernoDragon`, `InfernoDragon_EV1`, `MightyMiner`, each with `VariableDamageTime1` and `2` of 2000
     - asset: the banks' timelines: none of the 12 events has a loop region (`TRNS`) by the bake's read
-- version: rule **16.402.20**; data 16.635.3
+- version: rule **16.402.20**; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: headless Ghidra 12.1.4 `FIND`, `DECOMPILE`, `VTBL`, `DISASM`, `FUNC` and `XREFS` on the analysed project, read-only through a private copy; `test_bake_audio.py`, `CueRulesTest.aBeamSoundsEachStageAsItsAttackTimerReachesIt`; the audio bake on the package (it gains the 4 `beam` lines, 34 moment lines and 12 events, and drops the 4 `dash` lines the cue rules no longer read).
 - confidence: Known (code, 16.402.20) that the stop releases no beam's sound, and for the clock. Derived for the moments, as the effects plugin's. Believed that each event plays once: an instrument's own loop mode and a sustain point are not parsed by the bake.
 - notes: `audio-beams`, issue #182. Also answers `dash-leap-002`'s open question: `mega_knight_dashing` sets no `KillLoopingSoundsOnEnd`, so stopping it releases nothing. `audio-021`'s open question is answered for every effect: the effects that set `KillLoopingSoundsOnEnd` release their components' sounds as they stop, by key-off where the event has a sustain point; none of them is followed here.

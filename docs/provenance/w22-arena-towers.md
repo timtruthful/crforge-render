@@ -11,7 +11,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
     - crforge: core/src/main/java/org/crforge/core/battle/replay/ReplayFormat.java: a replay's header holds `arena` and its players' `trl`, and neither reaches the plugin
     - table: `csv_logic/arenas.csv`:`PvpLocation`
     - findings: W-11's coverage-inventory provenance: the slice uses `PvP_goblin`'s `.sc` files as its one arena
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: read the API for a cosmetic field; there is none, so the brief's "documented default" applies, and it is W-11's choice.
 - confidence: Known that the plugin cannot see an arena. The choice is a default, not a finding.
 - notes: tracked as `arena-choice`. The other 32 Ladder arenas are tracked as `arena-themes`.
@@ -22,7 +22,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
     - table: `csv_logic/locations.csv`:`FileName`; `locations/goblin_arena.csv`; `csv_logic/decos.csv`:`FileName`, `ExportName`, `Layer`
     - findings: CRRL `arena-art-location-layers`, `arena-art-location-y-down`, confirmed on this package by `Grassland_bush1`'s four points at the river's ends
     - asset: `sc/level_goblin_arena.sc` `goblin_bgr`: one frame, with looping children on slots 84 to 93, read from the bake
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: parsed in `read_location`; composed and looked at on the fitted grid.
 - confidence: Known for the tables. Believed for a blank coordinate (`goblin_tree4`, once) and for the location staying upright in side 1's view, which follows from its blue and red stands being tied to the screen rather than a side (no client read).
 - notes: The four `foldable*Frame` rows are left out and listed in the manifest's gaps: they lie outside any view this camera shows, in a file of their own.
@@ -95,7 +95,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
     - libg: the callers of `FUN_00957ffc` (`FUN_0092a994`, `FUN_00951b84`, `FUN_0094f314`, `FUN_0095c9b8`, `FUN_0095d170`, `FUN_0096a610`, `FUN_00a9c39c`, `FUN_00ce4938`); the callers of `atan2f` (`0x0197d5c0`) and `FUN_01394e04` from `0x00920000` to `0x00980000`: `FUN_0092fcc4`, `FUN_009554b0`, `FUN_0095d2e8`, `FUN_0095e944`, `FUN_0092b7ac`, `FUN_009311e8`, `FUN_00934104`, `FUN_00951828`, `FUN_00961ea8`
     - libg (issue #74, third pass): `FUN_00947694` stores `w3` to `+0xc6c` (mode), `w1` to `+0xc70` (angle), `w2` to `+0xc74` (play time) and `w4` to `+0xc80` (limit); its fourth caller, at `0x009e67e8` in a function starting at `0x009e6738` (no Ghidra function), passes `w1` 0, `w2` 0, `w3` 1, `w4` `0x7fffffff` for the graphics (`+0x58`) of an object it makes once with `FUN_009e6838` and keeps at its `+0x100`
     - table: `csv_logic/actions.toml` (16.635.3): the 21 `ActionRunForcedAnimationOnce` rows, 3 with `PointToInstigator` (`ronin_play_deflect_animation`, `GiantHero_Play_Slap_Animation_Right`, `_Left`); `ChefTower_CookingAction` on `ChefTowerKing`; `Hunter_EV1_net_attack` on `Hunter_EV1`
-- version: code 16.402.20, sha256 `0319b8ec399eabd0...`; data 16.635.3
+- version: code 16.402.20, sha256 `0319b8ec399eabd0...`; data 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra queries over a private copy of the analysed project (DECOMPILE, FUNC, XREFS, PTRS, FIND); Capstone disassembly of the same file for the two loaders; the rows' actions followed through `actions.json`'s references.
 - confidence: Known on 16.402.20 for the three actions and which fields they read, and that `FUN_0092a994`, `FUN_0092fcc4` and `FUN_0095d2e8` turn a clip on screen; approximated on this build. Known (data, 16.635.3) for the rows. Believed that the Chef's posed object is its tower, and that a tower troop faces by a facing angle in game units: which graphics draw a princess tower's troop was not read. Not read: the classes behind `FUN_0092fcc4` and `FUN_0095d2e8`, the fourth call to `FUN_00947694` (`0x009e67e8`), `FUN_009329e8` and `0x0093e408` (code Ghidra holds in no function), and code outside `0x00920000` to `0x00980000`.
 - notes: tracked as `camera`, `facing`, `tower-attacks` and `beams`. The pose's drawing waits on issue #134. Findings: [`aim-angles.md`](../findings/aim-angles.md).
@@ -172,7 +172,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
 - source:
     - table: `csv_logic/characters/princesstower.toml`, `king_tower.toml`
     - findings: CRRL `arena-art-tower-skins`
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: read from the rows by `tower_art`; looked at on the composite.
 - confidence: Known for the exports. Believed for base, troop, top, CRRL's hypothesis in `arena-art-troop-attach`, unread in code.
 
@@ -182,7 +182,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
     - table: `csv_logic/characters/princesstower.toml`:`BUILDING.PrincessTower`, `CHARACTER.TowerPrincess`
     - asset: `sc/chr_princess.sc`, `princess_tower_attack1_*`: 40 frames at 24 fps, `action_frame` 26
     - crforge: desktop/src/main/java/org/crforge/desktop/battle/BattleAdapter.java, a tower's state, target and heading
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: measured against the battle: `tools/render/make_arena_artifacts.py` writes `tower-alignment.txt`. The lift was chosen by eye, so that the troop stands in the deck behind the top.
 - confidence: see the findings for the measure. Lift: chosen.
 - notes: tracked as `tower-troop-attach` and `attack-timer`.
@@ -196,7 +196,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
     - crforge: core/src/main/java/org/crforge/core/battle/unit/BattleExpressionEnvironment.java, the condition's answers: its own king below maximum, or its side down to fewer than two princess towers
     - crforge: core/src/main/java/org/crforge/core/battle/unit/TowerEntity.java: the first two ticks' visits, and the first visit seventy ticks after the condition, which the turret waits for, one tick more as measured on the committed battle
     - findings: CRRL `arena-art-king-composition`, for the swap at `king_dummy`; `sprite-animation-turret-child`, for frames over a half turn
-- version: 16.635.3; CRRL's code addresses are of its 7.1.1 read, and were not re-read
+- version: 16.635.3; CRRL's code addresses are of its 7.1.1 read, and were not re-read; held on data 17.456.261206 (`move-recheck`)
 - method: drew frames 0 to 97 and turret frames across both colours. The turret runs from up through right to down: 97 frames at 30 fps is 3233 ms against the row's 3300 ms.
 - confidence: Known for the art and the condition as the battle answers it. The wake is derived from a tick's frame; the API gives no activation. Mirroring the turret alone was Believed here (CRRL's `sprite-animation-turret-aim`); since issue #111 it is Known on 16.402.20 code (`turret-rule`).
 - notes: tracked as `king-activation`, `turret-aim`, `king-attack`. No child of these clips is moved by `roster-nested` on this art: read from the bake, `turret` and `king_dummy` are replaced when painted, and `King_blue`'s and `King_red`'s child is on for only part of the clip.
@@ -208,7 +208,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
     - table: `legacy_vfx/emitters.json`: `Tower_destroyed_ground`, `KingTower_destroyed_ground`, one particle living 800,000 ms
     - crforge: core/src/main/java/org/crforge/core/battle/unit/TowerEntity.java: a king tower stays in the list dead
     - findings: W-16 ("`MaxLife` of 800,000 ms means permanent"); CRRL `arena-art-tower-ruins`
-- version: 16.635.3
+- version: 16.635.3; held on data 17.456.261206 (`move-recheck`)
 - method: resolved by `tower_ruin`, which refuses two different ruins for one effect.
 - confidence: Known for the art and that a removal is on the battle's tick. Believed that the particle stays for the rest of a battle.
 - notes: tracked as `tower-destruction`.
@@ -220,7 +220,7 @@ CRRL ids below are entries in `clash-royale-rl`'s `findings/arena-art.md` and `f
     - table: `csv_logic/characters/king_tower.toml` (`HealthBarOffsetYBlue` 170, `HealthBarOffsetYRed` -30), `princesstower.toml` (62, -12)
     - table: `csv_client/client_globals.csv`: `REPLAY_BACKGROUND_Y_SIZE` 1200, `REPLAY_BACKGROUND_Y_OFFSET` 250, `BATTLE_HUD_TRANSPERANCY_PERCENT` 50, none of whose strings has a direct reference in the binary
     - findings: CRRL `cr-t098-hud.md` §1 and §2, which named the loader and the columns
-- version: data 16.635.3; code 16.402.20, older than the data
+- version: data 16.635.3; code 16.402.20, older than the data; held on data 17.456.261206 (`move-recheck`)
 - method: Ghidra queries over a private copy of the analysed project: FIND on the column and global names, IMM on the field offsets, DECOMPILE of the getter and its caller.
 - confidence: Known for the sum and the side it picks, on 16.402.20; that the flag means the viewer's own side is Believed, from its use in choosing the blue or red art in the same caller. The point read from the sprite and the replay framing are read in `hud-021` and `hud-020` in [`hud.md`](hud.md), with the Believed parts those entries list.
 
