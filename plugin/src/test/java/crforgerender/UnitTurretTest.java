@@ -5,9 +5,13 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.util.List;
 import java.util.StringJoiner;
+import org.crforge.presentation.AttackFrame;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.TickFrame;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -78,7 +82,9 @@ class UnitTurretTest {
       int id, EntityKind kind, String name, int side, int x, int y, EntityState state, int headingX, int headingY) {
     return new EntityFrame(
         id, kind, side, name, x, y, 500, 50, 100, 0, 0, false, false, state, false, false, false, 0, 0,
-        headingX, headingY, 0, 0, 0);
+        headingX, headingY, 0, 0, 0, List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static EntityFrame cannon(int id, int side, int x, int y, int headingX, int headingY) {
@@ -90,7 +96,8 @@ class UnitTurretTest {
   }
 
   private static TickFrame frame(int tick, EntityFrame... entities) {
-    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0);
+    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   private Scene scene(TickFrame frame, int view) {

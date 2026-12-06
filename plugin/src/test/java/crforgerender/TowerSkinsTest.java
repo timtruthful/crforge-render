@@ -5,10 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.BattleStart;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.TickFrame;
 import org.crforge.presentation.TowerSkinFrame;
 import org.junit.jupiter.api.DisplayName;
@@ -166,7 +170,10 @@ class TowerSkinsTest {
   private static EntityFrame tower(int id, String name, boolean king, int side) {
     return new EntityFrame(
         id, EntityKind.TOWER, side, name, 3500, side == 0 ? 6500 : 25500, 1000, 100, 100, 0, 0, false, king,
-        EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+        EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false,
+        EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+        DashTimerFrame.NONE);
   }
 
   private static Stage stage(TowerSkins.Side[] sides) {
@@ -194,7 +201,8 @@ class TowerSkinsTest {
   }
 
   private static List<Scene.Sprite> sprites(Stage stage, EntityFrame entity, int view) {
-    stage.tick(new TickFrame(0, 0, false, -1, List.of(entity), false, 0, List.of(), 0, 0, 0, 0, 0), view);
+    stage.tick(new TickFrame(0, 0, false, -1, List.of(entity), false, 0, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of()), view);
     return new ArrayList<>(stage.tower(entity, 0, entity.x(), entity.y(), view));
   }
 

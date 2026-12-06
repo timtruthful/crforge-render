@@ -7,12 +7,15 @@ import crforgerender.effects.EffectTable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.CardForm;
 import org.crforge.presentation.CardPlayFrame;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
 import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.MakerKind;
 import org.crforge.presentation.StrikeFrame;
@@ -50,7 +53,7 @@ class DeployTimersTest {
   private static TickFrame frame(int tick, CardPlayFrame... plays) {
     return new TickFrame(
         tick, tick * 50, false, -1, List.of(), false, 1, List.of(), 0, 0, 0, 0, 0, List.<DeathFrame>of(),
-        List.<StrikeFrame>of(), List.of(plays));
+        List.<StrikeFrame>of(), List.of(plays), List.of(), List.of());
   }
 
   /** The effects bake's rows a made unit's timer reads: bombs with no hit points, and their makers. */
@@ -72,17 +75,20 @@ class DeployTimersTest {
     EntityFrame e =
         new EntityFrame(
             id, EntityKind.BUILDING, side, name, 4000, 12000, 500, 0, 0, 0, 0, false, false, EntityState.DEPLOYING,
-            true, false, false, 0, 0, 0, 1, 0, 0, 0, List.of(), false);
+            true, false, false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, EntityFrame.NO_LEVEL,
+            AttackFrame.NONE, EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE,
+            EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
     return new EntityFrame(
         e.id(), e.kind(), e.side(), e.name(), e.x(), e.y(), e.radius(), e.hitPoints(), e.maxHitPoints(), e.shield(),
         e.maxShield(), e.air(), e.king(), e.state(), e.deploying(), e.hidden(), e.hasTarget(), e.targetX(),
         e.targetY(), e.headingX(), e.headingY(), e.aimX(), e.aimY(), e.height(), e.statuses(), e.isClone(), e.level(),
         e.attack(), e.chargeProgress(), e.charging(), e.forcedAnimation(), e.carrierId(), e.animationParameters(),
-        new MakerFrame(99, maker, kind, 0, 1, row));
+        new MakerFrame(99, maker, kind, 0, 1, row), false, 0, DashTimerFrame.NONE);
   }
 
   private static TickFrame entities(int tick, EntityFrame... entities) {
-    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0);
+    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   @Test

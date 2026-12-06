@@ -17,10 +17,13 @@ import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.BattleStart;
 import org.crforge.presentation.DashTimerFrame;
+import org.crforge.presentation.DeployArea;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
 import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
+import org.crforge.presentation.PlacementPreview;
 import org.crforge.presentation.PresentContext;
 import org.crforge.presentation.PresentationPlugin;
 import org.crforge.presentation.StatusFrame;
@@ -107,7 +110,9 @@ class SceneTest {
       int id, EntityKind kind, String name, int side, int x, int y, EntityState state, int aimX, int aimY) {
     return new EntityFrame(
         id, kind, side, name, x, y, 500, 50, 100, 0, 0, false, false, state, false, false, false, 0,
-        0, 0, 100, aimX, aimY, 0);
+        0, 0, 100, aimX, aimY, 0, List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static EntityFrame unit(int id, int side, int x, int y, EntityState state) {
@@ -117,12 +122,16 @@ class SceneTest {
   private static EntityFrame tower(int id) {
     return new EntityFrame(
         id, EntityKind.TOWER, 0, "PrincessTower", 3500, 6500, 1000, 100, 100, 0, 0, false, false,
-        EntityState.NONE, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+        EntityState.NONE, false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false,
+        EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+        DashTimerFrame.NONE);
   }
 
   private static TickFrame tick(int tick, EntityFrame... entities) {
     return new TickFrame(
-        tick, tick * 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0);
+        tick, tick * 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   private static Scene.Units units() {
@@ -172,7 +181,10 @@ class SceneTest {
             0,
             new EntityFrame(
                 7, EntityKind.TROOP, side, "Archer", 0, 0, 500, 50, 100, 0, 0, false, false, state,
-                false, false, false, 0, 0, headingX, headingY, 0, 0, 0));
+                false, false, false, 0, 0, headingX, headingY, 0, 0, 0, List.of(), false,
+                EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+                ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE,
+                false, 0, DashTimerFrame.NONE));
     units.tick(tick(0), 0);
     units.tick(frame, 0);
     return first(null, frame, 1f, units).clip();
@@ -182,7 +194,10 @@ class SceneTest {
   private static EntityFrame heading(int id, int headingX, int headingY) {
     return new EntityFrame(
         id, EntityKind.TROOP, 0, "Archer", 1000 * id, 5000, 500, 50, 100, 0, 0, false, false,
-        EntityState.STANDING, false, false, false, 0, 0, headingX, headingY, 0, 0, 0);
+        EntityState.STANDING, false, false, false, 0, 0, headingX, headingY, 0, 0, 0, List.of(),
+        false, EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+        DashTimerFrame.NONE);
   }
 
   /**
@@ -298,7 +313,8 @@ class SceneTest {
     return new EntityFrame(
         7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 0, 0, false, false, state, false, false, false,
         0, 0, 0, 100, 0, 0, 0, List.of(), false, 1, AttackFrame.NONE, progress,
-        progress >= EntityFrame.CHARGE_COMPLETE, ForcedAnimationFrame.NONE);
+        progress >= EntityFrame.CHARGE_COMPLETE, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER,
+        List.of(), MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   @Test
@@ -566,7 +582,8 @@ class SceneTest {
         entity.king(), entity.state(), entity.deploying(), entity.hidden(), entity.hasTarget(),
         entity.targetX(), entity.targetY(), entity.headingX(), entity.headingY(), entity.aimX(),
         entity.aimY(), entity.height(), entity.statuses(), entity.isClone(), entity.level(),
-        entity.attack(), entity.chargeProgress(), entity.charging(), entity.forcedAnimation(), carrierId);
+        entity.attack(), entity.chargeProgress(), entity.charging(), entity.forcedAnimation(), carrierId,
+        List.of(), MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static EntityFrame withStatuses(EntityFrame entity, String... buffs) {
@@ -579,7 +596,9 @@ class SceneTest {
         entity.hitPoints(), entity.maxHitPoints(), entity.shield(), entity.maxShield(), entity.air(),
         entity.king(), entity.state(), entity.deploying(), entity.hidden(), entity.hasTarget(),
         entity.targetX(), entity.targetY(), entity.headingX(), entity.headingY(), entity.aimX(),
-        entity.aimY(), entity.height(), statuses, false, entity.level());
+        entity.aimY(), entity.height(), statuses, false, entity.level(), AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static EntityFrame withStatusFrames(EntityFrame entity, StatusFrame... statuses) {
@@ -588,13 +607,17 @@ class SceneTest {
         entity.hitPoints(), entity.maxHitPoints(), entity.shield(), entity.maxShield(), entity.air(),
         entity.king(), entity.state(), entity.deploying(), entity.hidden(), entity.hasTarget(),
         entity.targetX(), entity.targetY(), entity.headingX(), entity.headingY(), entity.aimX(),
-        entity.aimY(), entity.height(), List.of(statuses), false, entity.level());
+        entity.aimY(), entity.height(), List.of(statuses), false, entity.level(), AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static EntityFrame projectile(String name, int side, int x, int y, int aimX, int aimY, int height) {
     return new EntityFrame(
         9, EntityKind.PROJECTILE, side, name, x, y, 0, 0, 0, 0, 0, false, false, EntityState.NONE, false,
-        false, false, 0, 0, 0, 0, aimX, aimY, height);
+        false, false, 0, 0, 0, 0, aimX, aimY, height, List.of(), false, EntityFrame.NO_LEVEL,
+        AttackFrame.NONE, EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE,
+        EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   @Test
@@ -756,7 +779,10 @@ class SceneTest {
     EntityFrame right =
         new EntityFrame(
             7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 0, 0, false, false,
-            EntityState.STANDING, false, false, false, 0, 0, 100, 0, 0, 0, 0);
+            EntityState.STANDING, false, false, false, 0, 0, 100, 0, 0, 0, 0, List.of(), false,
+            EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+            ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+            DashTimerFrame.NONE);
     TickFrame later = tick(Facing.CHANGE_LIMIT_TICKS, right);
     turning.tick(tick(0, right), 0);
     turning.tick(later, 0);
@@ -785,8 +811,9 @@ class SceneTest {
     CrForgeRenderPlugin.offline(null, scenes::add, tick -> false);
     try {
       CrForgeRenderPlugin plugin = new CrForgeRenderPlugin();
-      plugin.battleStarted(new BattleStart(18000, 32000, 0));
-      PresentContext sideZero = new PresentContext(0, 0, 720, 1280, 0);
+      plugin.battleStarted(new BattleStart(18000, 32000, 0, List.of(), 0, false));
+      PresentContext sideZero = new PresentContext(0, 0, 720, 1280, 0, PresentContext.NO_SELECTION,
+          PresentContext.NO_SELECTION, DeployArea.NONE, PlacementPreview.NONE);
       plugin.present(sideZero);
       plugin.tick(
           tick(
@@ -796,7 +823,8 @@ class SceneTest {
                   9, EntityKind.PROJECTILE, "ArcherArrow", 1, 4000, 20000, EntityState.NONE, 5000,
                   19000)));
       plugin.present(sideZero);
-      plugin.present(new PresentContext(0, 0, 720, 1280, 1));
+      plugin.present(new PresentContext(0, 0, 720, 1280, 1, PresentContext.NO_SELECTION,
+          PresentContext.NO_SELECTION, DeployArea.NONE, PlacementPreview.NONE));
       assertThat(scenes).hasSize(2);
       assertThat(scenes.get(0)).contains("clip=archer1_idle1_").contains("angle=45.0");
       assertThat(scenes.get(1)).contains("clip=archer1_enemy_idle1_").contains("angle=225.0");
@@ -812,8 +840,9 @@ class SceneTest {
     CrForgeRenderPlugin.offline(null, scene -> {}, tick -> false);
     try {
       CrForgeRenderPlugin plugin = new CrForgeRenderPlugin();
-      plugin.battleStarted(new BattleStart(18000, 32000, 0));
-      PresentContext sideZero = new PresentContext(0, 0, 720, 1280, 0);
+      plugin.battleStarted(new BattleStart(18000, 32000, 0, List.of(), 0, false));
+      PresentContext sideZero = new PresentContext(0, 0, 720, 1280, 0, PresentContext.NO_SELECTION,
+          PresentContext.NO_SELECTION, DeployArea.NONE, PlacementPreview.NONE);
       plugin.present(sideZero);
       // Nothing is drawn before a tick: the host keeps its own mapping.
       assertThat(plugin.arenaProjection()).isNull();
@@ -826,11 +855,12 @@ class SceneTest {
       assertThat(bottom.x(bottom.pixelX(3000))).isCloseTo(3000f, within(1f));
       assertThat(bottom.y(bottom.pixelY(5000))).isCloseTo(5000f, within(1f));
       assertThat(bottom.pixelX(3000)).isNotCloseTo(3000 * 720 / 18000f, within(1f));
-      plugin.present(new PresentContext(0, 0, 720, 1280, 1));
+      plugin.present(new PresentContext(0, 0, 720, 1280, 1, PresentContext.NO_SELECTION,
+          PresentContext.NO_SELECTION, DeployArea.NONE, PlacementPreview.NONE));
       assertThat(plugin.arenaProjection())
           .isEqualTo(ArenaCamera.of(framing, 18000, 32000, 720, 1280, 1).projection());
       // A new battle drops the last one's camera until it has drawn.
-      plugin.battleStarted(new BattleStart(18000, 32000, 0));
+      plugin.battleStarted(new BattleStart(18000, 32000, 0, List.of(), 0, false));
       assertThat(plugin.arenaProjection()).isNull();
     } finally {
       CrForgeRenderPlugin.offline(null, null);
@@ -903,9 +933,11 @@ class SceneTest {
     CrForgeRenderPlugin.offline(still, scenes::add, tick -> false);
     try {
       CrForgeRenderPlugin plugin = new CrForgeRenderPlugin();
-      plugin.battleStarted(new BattleStart(18000, 32000, 0));
-      PresentContext sideZero = new PresentContext(0, 0, 720, 1280, 0);
-      PresentContext sideOne = new PresentContext(0, 0, 720, 1280, 1);
+      plugin.battleStarted(new BattleStart(18000, 32000, 0, List.of(), 0, false));
+      PresentContext sideZero = new PresentContext(0, 0, 720, 1280, 0, PresentContext.NO_SELECTION,
+          PresentContext.NO_SELECTION, DeployArea.NONE, PlacementPreview.NONE);
+      PresentContext sideOne = new PresentContext(0, 0, 720, 1280, 1, PresentContext.NO_SELECTION,
+          PresentContext.NO_SELECTION, DeployArea.NONE, PlacementPreview.NONE);
       plugin.present(sideZero);
       limitTicks().forEach(plugin::tick);
       plugin.present(sideZero);
@@ -956,7 +988,10 @@ class SceneTest {
               0,
               new EntityFrame(
                   9, EntityKind.AREA_EFFECT, 0, "Ground", 0, 0, radius, 50, 100, 0, 0, false, false,
-                  EntityState.NONE, false, false, false, 0, 0, 0, 100, 0, 0, 0));
+                  EntityState.NONE, false, false, false, 0, 0, 0, 100, 0, 0, 0, List.of(), false,
+                  EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+                  ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE,
+                  false, 0, DashTimerFrame.NONE));
       units.tick(frame, 0);
       List<Float> scales =
           Scene.of(null, frame, 1f, units, 0).items().stream()
@@ -1181,7 +1216,10 @@ class SceneTest {
       told.add(
           new EntityFrame(
               7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 0, 0, false, false, EntityState.MOVING,
-              false, false, false, 0, 0, at < 3 ? 0 : 100, at < 3 ? 100 : 0, 0, 0, 0));
+              false, false, false, 0, 0, at < 3 ? 0 : 100, at < 3 ? 100 : 0, 0, 0, 0, List.of(),
+              false, EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+              ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false,
+              0, DashTimerFrame.NONE));
     }
     assertThat(footstepTicks(roster, told)).containsExactly(1, 2, 3, 4, 5);
   }
@@ -1213,7 +1251,10 @@ class SceneTest {
     EntityFrame shielded =
         new EntityFrame(
             7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 10, 10, false, false,
-            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0);
+            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0, List.of(), false,
+            EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+            ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+            DashTimerFrame.NONE);
     TickFrame frame = tick(0, shielded);
     units.tick(frame, 0);
     List<Scene.Item> items = Scene.of(null, frame, 1f, units, 0).items();
@@ -1235,7 +1276,10 @@ class SceneTest {
               leap(
                   new EntityFrame(
                       7, EntityKind.TROOP, 0, "Archer", 0, 0, 500, 50, 100, 0, 0, air, false,
-                      EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0),
+                      EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0, List.of(),
+                      false, EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+                      ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE,
+                      false, 0, DashTimerFrame.NONE),
                   air ? 3000 : 0,
                   DashTimerFrame.NONE));
       units.tick(frame, 0);
@@ -1259,13 +1303,19 @@ class SceneTest {
         leap(
             new EntityFrame(
                 7, EntityKind.TROOP, 0, "Archer", 4000, 9000, 500, 50, 100, 0, 0, true, false,
-                EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0),
+                EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0, List.of(), false,
+                EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+                ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE,
+                false, 0, DashTimerFrame.NONE),
             3000,
             DashTimerFrame.NONE);
     EntityFrame unknown =
         new EntityFrame(
             8, EntityKind.BUILDING, 1, "Unknown", 6000, 9000, 500, 50, 100, 0, 0, false, false,
-            EntityState.NONE, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+            EntityState.NONE, false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false,
+            EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+            ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+            DashTimerFrame.NONE);
     TickFrame frame = tick(0, flyer, unknown, projectile("Dart", 0, 4000, 8000, 4000, 9000, 1000));
     units.tick(frame, 0);
     Scene scene = Scene.of(null, frame, 1f, units, 0);
@@ -1300,7 +1350,10 @@ class SceneTest {
         leap(
             new EntityFrame(
                 7, EntityKind.TROOP, 1, "Archer", 4000, 9000, 500, 50, 100, 0, 0, true, false,
-                EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0),
+                EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0, List.of(), false,
+                EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+                ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE,
+                false, 0, DashTimerFrame.NONE),
             3000,
             DashTimerFrame.NONE);
     // The battle's homing shot ends at its target's place and height (ProjectileFlight.snapToTarget).
@@ -1320,7 +1373,10 @@ class SceneTest {
     EntityFrame flyer =
         new EntityFrame(
             8, EntityKind.TROOP, 1, "Unknown", 4000, 9000, 500, 50, 100, 0, 0, true, false,
-            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0);
+            EntityState.STANDING, false, false, false, 0, 0, 0, 100, 0, 0, 0, List.of(), false,
+            EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+            ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+            DashTimerFrame.NONE);
     TickFrame before = tick(0, flyer, projectile("NoArt", 0, 4000, 8000, 4000, 9000, 1000));
     TickFrame after = tick(1, flyer, projectile("NoArt", 0, 4000, 9000, 4000, 9000, 3000));
     units.tick(before, 0);
@@ -1405,7 +1461,8 @@ class SceneTest {
     assertThatThrownBy(
             () ->
                 new CrForgeRenderPlugin()
-                    .battleStarted(new org.crforge.presentation.BattleStart(18000, 32000, 0)))
+                    .battleStarted(
+                        new org.crforge.presentation.BattleStart(18000, 32000, 0, List.of(), 0, false)))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("run the bake");
   }
@@ -1484,7 +1541,10 @@ class SceneTest {
     EntityFrame king =
         new EntityFrame(
             5, EntityKind.TOWER, 1, "KingTower", 9000, 29000, 1000, 4000, 4000, 0, 0, false, true,
-            EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+            EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false,
+            EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+            ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+            DashTimerFrame.NONE);
     TickFrame frame = tick(0, king);
     assertThat(CrForgeRenderPlugin.leader(frame, 0)).containsExactly(9000, 29000);
     assertThat(CrForgeRenderPlugin.leader(frame, 1)).isNull();
@@ -1530,7 +1590,7 @@ class SceneTest {
   private static TickFrame dashTick(int tick, EntityState state, int height, DashTimerFrame timers) {
     return new TickFrame(
         tick, tick * 50, false, -1, List.of(leap(unit(7, 0, 0, 0, state), height, timers)), false, 0, List.of(),
-        0, 0, 0, 0, 0);
+        0, 0, 0, 0, 0, List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   private static DashTimerFrame windUp(int ms) {

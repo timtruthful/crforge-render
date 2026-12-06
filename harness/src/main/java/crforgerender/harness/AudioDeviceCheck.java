@@ -7,6 +7,7 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import crforgerender.audio.AudioOutput;
 import crforgerender.audio.BattleAudio;
 import java.nio.file.Path;
+import java.util.List;
 import org.crforge.core.battle.data.GameTables;
 import org.crforge.desktop.battle.BattleSession;
 import org.crforge.desktop.presentation.HostTicks;
@@ -73,7 +74,7 @@ public final class AudioDeviceCheck extends ApplicationAdapter {
         return;
       }
       audio = new BattleAudio(null);
-      audio.battleStarted(new BattleStart(0, 0, session.tick()));
+      audio.battleStarted(new BattleStart(0, 0, session.tick(), List.of(), 0, false));
       HostTicks.follow(session, audio::tick);
       startedNanos = System.nanoTime();
     } catch (Throwable t) {

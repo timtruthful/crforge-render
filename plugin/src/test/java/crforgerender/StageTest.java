@@ -5,9 +5,13 @@ import static org.assertj.core.api.Assertions.within;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.crforge.presentation.AttackFrame;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.TickFrame;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -91,7 +95,9 @@ class StageTest {
       int id, String name, boolean king, int side, int x, int y, int hp, EntityState state, boolean target, int tx, int ty) {
     return new EntityFrame(
         id, EntityKind.TOWER, side, name, x, y, 1000, hp, 100, 0, 0, false, king, state, false, false,
-        target, tx, ty, 0, 0, 0, 0, 0);
+        target, tx, ty, 0, 0, 0, 0, 0, List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static EntityFrame princess(int id, int side) {
@@ -103,7 +109,8 @@ class StageTest {
   }
 
   private static TickFrame frame(int tick, EntityFrame... entities) {
-    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0);
+    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   private Scene scene(TickFrame frame, int view) {
@@ -142,7 +149,10 @@ class StageTest {
     EntityFrame knight =
         new EntityFrame(
             7, EntityKind.TROOP, 0, "Knight", 9000, 12000, 500, 50, 100, 0, 0, false, false,
-            EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+            EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false,
+            EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+            ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+            DashTimerFrame.NONE);
     TickFrame frame = frame(1, knight);
     stage.tick(frame, 0);
     withShadows.tick(frame, 0);
@@ -247,7 +257,9 @@ class StageTest {
             0,
             new EntityFrame(
                 5, EntityKind.TROOP, 0, "Bat", 100, 500, 100, 1, 1, 0, 0, true, false, EntityState.MOVING, false,
-                false, false, 0, 0, 0, 0, 0, 0, 0));
+                false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, EntityFrame.NO_LEVEL,
+                AttackFrame.NONE, EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE,
+                EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0, DashTimerFrame.NONE));
     List<Scene.Item> items = scene(frame, 0).items();
     int bat = -1;
     int nearest = -1;
@@ -414,7 +426,11 @@ class StageTest {
                         1,
                         new EntityFrame(
                             9, EntityKind.TOWER, 0, "KingTower", 9000, 3000, 1000, 99, 100, 0, 0, false, true,
-                            EntityState.STANDING, false, false, false, 0, 0, 100, 10, 0, 0, 0),
+                            EntityState.STANDING, false, false, false, 0, 0, 100, 10, 0, 0, 0,
+                            List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+                            EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE,
+                            EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+                            DashTimerFrame.NONE),
                         a,
                         b),
                     0)
@@ -439,7 +455,10 @@ class StageTest {
   private static EntityFrame projectile(int id, int side, String name) {
     return new EntityFrame(
         id, EntityKind.PROJECTILE, side, name, 9000, 4000, 100, 1, 1, 0, 0, false, false,
-        EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+        EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false,
+        EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+        DashTimerFrame.NONE);
   }
 
   @Test
@@ -585,7 +604,10 @@ class StageTest {
     EntityFrame troop =
         new EntityFrame(
             5, EntityKind.TROOP, 0, "KingTower", 0, 0, 500, 10, 10, 0, 0, false, false,
-            EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0);
+            EntityState.STANDING, false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false,
+            EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+            ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+            DashTimerFrame.NONE);
     assertThat(tops.barAnchor(troop, 0)).isZero();
   }
 

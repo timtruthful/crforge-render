@@ -6,12 +6,17 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
+import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.CardFrame;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
+import org.crforge.presentation.DeployArea;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.SideFrame;
 import org.crforge.presentation.StatusFrame;
 import org.crforge.presentation.StrikeFrame;
@@ -69,13 +74,15 @@ class HeldSoundsTest {
     }
     return new EntityFrame(
         id, kind, 0, name, 0, 0, 0, 1, 1, 0, 0, false, false, EntityState.STANDING, deploying, false, false,
-        0, 0, 0, 0, 0, 0, 0, statuses, false);
+        0, 0, 0, 0, 0, 0, 0, statuses, false, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static TickFrame frame(int tick, List<DeathFrame> deaths, EntityFrame... entities) {
     return new TickFrame(
         tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(side(0), side(1)), 0, 170000, 0, 0, 0,
-        deaths, List.<StrikeFrame>of());
+        deaths, List.<StrikeFrame>of(), List.of(), List.of(), List.of());
   }
 
   private static TickFrame frame(int tick, EntityFrame... entities) {
@@ -83,7 +90,7 @@ class HeldSoundsTest {
   }
 
   private static SideFrame side(int number) {
-    return new SideFrame(number, 0, 0, 0, List.of(), CardFrame.NONE, List.of(), 0);
+    return new SideFrame(number, 0, 0, 0, List.of(), CardFrame.NONE, List.of(), 0, DeployArea.NONE);
   }
 
   private static List<String> sounds(List<Cue> cues) {

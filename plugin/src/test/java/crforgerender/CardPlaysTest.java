@@ -5,12 +5,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.CardForm;
 import org.crforge.presentation.CardPlayFrame;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.StrikeFrame;
 import org.crforge.presentation.TickFrame;
 import org.junit.jupiter.api.Test;
@@ -46,13 +50,15 @@ class CardPlaysTest {
   private static EntityFrame unit(int id, int side, int x, int y) {
     return new EntityFrame(
         id, EntityKind.TROOP, side, "Stab", x, y, 500, 100, 100, 0, 0, false, false, EntityState.DEPLOYING, true, false,
-        false, 0, 0, 0, 1, 0, 0, 0, List.of(), false);
+        false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static TickFrame frame(int tick, List<EntityFrame> entities, CardPlayFrame... plays) {
     return new TickFrame(
         tick, tick * 50, false, -1, entities, false, 1, List.of(), 0, 0, 0, 0, 0, List.<DeathFrame>of(),
-        List.<StrikeFrame>of(), List.of(plays));
+        List.<StrikeFrame>of(), List.of(plays), List.of(), List.of());
   }
 
   private static List<String> rows(CardPlays plays, TickFrame frame) {
