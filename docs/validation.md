@@ -376,11 +376,26 @@ Both live in a per-user home that outlives the worktrees: `$CRFORGE_HOME`, by de
   ```
 
 Before any gate it exits 1, naming the missing input and how to supply it. The tables default to
-the committed `tables/<dataVersion>`, or `CRFORGE_TABLES`; JDK and fork default to
-`/home/user/tools/jdk-21.0.12.1+1` and `/home/user/firstmate/projects/crforge-fork` unless
-`JAVA_HOME` and `CRFORGE_FORK` are set. `ORG_GRADLE_PROJECT_crforge.*` environment variables do not
-work, because gradlew's `sh` drops dotted names; that is why the script takes `CRFORGE_PYTHON` and
-`CRFORGE_XAPK`.
+the committed `tables/<dataVersion>`, or `CRFORGE_TABLES`.
+
+The JDK and the fork are per-user too, so neither the script nor the `test` command in
+`.no-mistakes.yaml` names a user or a home path; both expand `$HOME` at run time, and a `JAVA_HOME`
+or `CRFORGE_FORK` that is already set wins:
+
+- **The JDK.** `JAVA_HOME` defaults to `$HOME/tools/jdk-21.0.12.1+1`.
+- **The fork.** `CRFORGE_FORK` defaults to `$CRFORGE_HOME/fork` (the `test` command spells it
+  `${XDG_DATA_HOME:-$HOME/.local/share}/crforge-render/fork`, the same place unless
+  `CRFORGE_HOME` is set). A no-mistakes run works in a worktree under `~/.no-mistakes/worktrees/`, where `settings.gradle.kts`'s own default,
+  the sibling `../crforge-fork`, is not the fork, so point that path at the fork checkout once per
+  machine, the way `assets-src/` is:
+
+  ```
+  mkdir -p ~/.local/share/crforge-render
+  ln -s "<fork checkout>" ~/.local/share/crforge-render/fork
+  ```
+
+`ORG_GRADLE_PROJECT_crforge.*` environment variables do not work, because gradlew's `sh` drops
+dotted names; that is why the script takes `CRFORGE_PYTHON` and `CRFORGE_XAPK`.
 
 ## The staging branch, retired
 

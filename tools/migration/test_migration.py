@@ -2,6 +2,7 @@
 """The migration tools' rules. Usage: python3 -I tools/migration/test_migration.py (no game data needed)."""
 import contextlib
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -10,6 +11,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -343,6 +345,49 @@ class CdnPackage(unittest.TestCase):
         self.assertEqual(self.assemble(self.serve(sha="0" * 40))[0], 1)
         entries = [{"file": "../x", "sha": "0" * 40}]
         self.assertEqual(self.assemble(self.serve(files=self.served, listing=entries))[0], 1)
+
+
+class CdnFetch(unittest.TestCase):
+    """A fetch retries a body cut short, as it retries a dropped connection, up to RETRIES tries."""
+
+    def run_fetch(self, outcomes):
+        calls = []
+
+        class Response:
+            def __init__(self, outcome):
+                self.outcome = outcome
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                if isinstance(self.outcome, Exception):
+                    raise self.outcome
+                return self.outcome
+
+        def urlopen(url, timeout):
+            calls.append(url)
+            return Response(outcomes[min(len(calls), len(outcomes)) - 1])
+
+        with mock.patch.object(cdn_package.urllib.request, "urlopen", urlopen), \
+                mock.patch.object(cdn_package.time, "sleep", lambda s: None):
+            try:
+                return cdn_package.fetch("https://cdn.invalid/x"), len(calls)
+            except cdn_package.Refused as refused:
+                return refused, len(calls)
+
+    def test_a_body_cut_short_is_fetched_again(self):
+        cut = http.client.IncompleteRead(b"par", 4)
+        self.assertEqual(self.run_fetch([cut, cut, b"data"]), (b"data", 3))
+
+    def test_a_body_cut_short_every_time_is_refused_after_the_retries(self):
+        got, calls = self.run_fetch([http.client.IncompleteRead(b"", 4)])
+        self.assertIsInstance(got, cdn_package.Refused)
+        self.assertIn("IncompleteRead", got.args[0])
+        self.assertEqual(calls, cdn_package.RETRIES)
 
 
 class VersionReaders(unittest.TestCase):

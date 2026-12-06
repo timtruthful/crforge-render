@@ -16,8 +16,8 @@ pr:
   base_branch: main
 commands:
   test: >-
-    JAVA_HOME="${JAVA_HOME:-/home/user/tools/jdk-21.0.12.1+1}"
-    CRFORGE_FORK="${CRFORGE_FORK:-/home/user/firstmate/projects/crforge-fork}"
+    JAVA_HOME="${JAVA_HOME:-$HOME/tools/jdk-21.0.12.1+1}"
+    CRFORGE_FORK="${CRFORGE_FORK:-${XDG_DATA_HOME:-$HOME/.local/share}/crforge-render/fork}"
     GRADLE_OPTS="-Xmx512m"
     ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs=-Xmx768m
     :plugin:test :audio:test :harness:test

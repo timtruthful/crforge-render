@@ -110,8 +110,6 @@ case $frames in
   *) echo "validate: --frames takes all, none, or a comma list of every:N and ticks, not $frames" >&2; usage ;;
 esac
 
-export JAVA_HOME="${JAVA_HOME:-/home/user/tools/jdk-21.0.12.1+1}"
-export CRFORGE_FORK="${CRFORGE_FORK:-/home/user/firstmate/projects/crforge-fork}"
 [ -n "$out" ] || out=$(mktemp -d)
 mkdir -p "$out"
 echo "validate: output under $out"
@@ -120,6 +118,11 @@ echo "validate: output under $out"
 # no raw package, so both live in a per-user home that outlives them (docs/validation.md, "The bake's
 # Python and the raw package").
 CRFORGE_HOME="${CRFORGE_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/crforge-render}"
+# The JDK and the fork default to per-user places too, named from $HOME at run time: the fork is
+# $CRFORGE_HOME/fork, a symlink to the fork checkout, because a run worktree has no sibling
+# ../crforge-fork (docs/validation.md, "The bake's Python and the raw package").
+export JAVA_HOME="${JAVA_HOME:-$HOME/tools/jdk-21.0.12.1+1}"
+export CRFORGE_FORK="${CRFORGE_FORK:-$CRFORGE_HOME/fork}"
 XAPK_NAME="$(sed -n 's/^package=//p' "$ROOT/version.properties")"
 requirements="$ROOT/tools/bake/requirements.txt"
 requirements3d="$ROOT/tools/bake/requirements-3d.txt"

@@ -29,12 +29,13 @@ absolute or climbs out of the folder is refused.
   cdn_package.py --content-sha <sha> --out <package> --work <dir> [--threads 8] [--base <url>]
 
 The whole 17.456.261206 set is 12,631 files and a 0.93 GB package; at 8 threads it took 13.5
-minutes and 180 MB of memory (docs/migration.md, "The package"). On a machine busy with other
+minutes and 180 MB of memory (docs/migration.md, step 2, "The new package"). On a machine busy with other
 work, give fewer threads (3): a run that is stopped and run again refetches nothing it has checked.
 """
 import argparse
 import concurrent.futures
 import hashlib
+import http.client
 import json
 import os
 import sys
@@ -74,12 +75,16 @@ def safe_path(name):
 
 
 def fetch(url, timeout=60):
-    """A URL's bytes, retried with a growing pause; an HTTP error after the retries is refused."""
+    """A URL's bytes, retried with a growing pause; an HTTP error after the retries is refused.
+
+    A body cut short (http.client.IncompleteRead, an HTTPException rather than an OSError) is
+    retried the same way, so one dropped connection does not stop a run of thousands of files.
+    """
     for attempt in range(RETRIES):
         try:
             with urllib.request.urlopen(url, timeout=timeout) as response:
                 return response.read()
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:
             if attempt == RETRIES - 1:
                 raise Refused("could not fetch %s: %s" % (url, error))
             time.sleep(2**attempt)
