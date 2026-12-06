@@ -9,6 +9,7 @@ import java.util.List;
 import org.crforge.presentation.AbilityFrame;
 import org.crforge.presentation.CardForm;
 import org.crforge.presentation.CardFrame;
+import org.crforge.presentation.DeployArea;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.SideFrame;
 import org.crforge.presentation.TickFrame;
@@ -16,17 +17,20 @@ import org.junit.jupiter.api.Test;
 
 class HudTest {
 
-  private static final CardFrame KNIGHT = new CardFrame("Knight", 3, 11, false, true, 0, 0, false);
+  private static final CardFrame KNIGHT = new CardFrame("Knight", 3, 11, false, true, 0, 0, false,
+      false);
 
   private static SideFrame side(int side, int elixir, int crowns) {
     return new SideFrame(
-        side, elixir, elixir / 10_000, crowns, List.of(KNIGHT, CardFrame.NONE), KNIGHT, List.<AbilityFrame>of(), 0);
+        side, elixir, elixir / 10_000, crowns, List.of(KNIGHT, CardFrame.NONE), KNIGHT, List.<AbilityFrame>of(), 0,
+        DeployArea.NONE);
   }
 
   private static TickFrame frame(int tick, int leftMs, int rate, boolean overtime) {
     return new TickFrame(
         tick, tick * 50, false, -1, List.of(), overtime, rate,
-        List.of(side(0, 50_000, 1), side(1, 100_000, 2)), overtime ? 1 : 0, leftMs, 0, 0, 0);
+        List.of(side(0, 50_000, 1), side(1, 100_000, 2)), overtime ? 1 : 0, leftMs, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   /** The banners' lengths in frames, as sc/ui.sc holds them. */
@@ -157,7 +161,8 @@ class HudTest {
   private static TickFrame elixir(int tick, int bottom, int top) {
     return new TickFrame(
         tick, tick * 50, false, -1, List.of(), false, 1,
-        List.of(side(0, bottom, 0), side(1, top, 0)), 0, 1000, 0, 0, 0);
+        List.of(side(0, bottom, 0), side(1, top, 0)), 0, 1000, 0, 0, 0, List.of(), List.of(),
+        List.of(), List.of(), List.of());
   }
 
   @Test
@@ -263,7 +268,8 @@ class HudTest {
 
   @Test
   void noMatchMeansNoHud() {
-    TickFrame none = new TickFrame(0, 0, false, -1, List.of(), false, 0, List.of(), 0, 0, 0, 0, 0);
+    TickFrame none = new TickFrame(0, 0, false, -1, List.of(), false, 0, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
     assertThat(tracker().of(none, 0)).isNull();
   }
 
@@ -276,7 +282,7 @@ class HudTest {
   }
 
   private static CardFrame card(String name, int cost, boolean available) {
-    return new CardFrame(name, cost, 11, false, available, 0, 0, false);
+    return new CardFrame(name, cost, 11, false, available, 0, 0, false, false);
   }
 
   @Test
@@ -380,7 +386,7 @@ class HudTest {
                 + "\"Knight\":{\"sc\":\"hud_ui_spells\",\"export\":\"knight\"}},"
                 + "\"labels\":{\"TID_MANA_UNKNOWN\":\"?\"},\"fonts\":{},\"holdsOverlay\":[],"
                 + "\"dragObjectAlpha\":50,\"replayFraming\":{\"height\":1200,\"offset\":250}}");
-    assertThat(HudPainter.badgeText(new CardFrame("Mirror", 4, 11, false, true, 0, 0, false), data)).isEqualTo("?");
+    assertThat(HudPainter.badgeText(new CardFrame("Mirror", 4, 11, false, true, 0, 0, false, false), data)).isEqualTo("?");
     assertThat(HudPainter.badgeText(KNIGHT, data)).isEqualTo("3");
     // With no frame files named, every frame is the HUD's own file's.
     assertThat(data.frameFile("card_item_frame_hero")).isEqualTo(HudPainter.UI);
@@ -740,13 +746,17 @@ class HudTest {
     assertThat(fourThirds[1]).isCloseTo(10240f / 1024f, within(1e-4f));
   }
 
-  private static final CardFrame ARCHERS = new CardFrame("Archers", 3, 11, false, true, 0, 0, false);
+  private static final CardFrame ARCHERS = new CardFrame("Archers", 3, 11, false, true, 0, 0, false,
+      false);
 
   private static TickFrame hands(int tick, CardFrame bottomSlot1, CardFrame topSlot0) {
     SideFrame bottom =
-        new SideFrame(0, 50_000, 5, 0, List.of(KNIGHT, bottomSlot1), KNIGHT, List.<AbilityFrame>of(), 0);
-    SideFrame top = new SideFrame(1, 50_000, 5, 0, List.of(topSlot0, KNIGHT), KNIGHT, List.<AbilityFrame>of(), 0);
-    return new TickFrame(tick, tick * 50, false, -1, List.of(), false, 1, List.of(bottom, top), 0, 100_000, 0, 0, 0);
+        new SideFrame(0, 50_000, 5, 0, List.of(KNIGHT, bottomSlot1), KNIGHT, List.<AbilityFrame>of(), 0,
+            DeployArea.NONE);
+    SideFrame top = new SideFrame(1, 50_000, 5, 0, List.of(topSlot0, KNIGHT), KNIGHT, List.<AbilityFrame>of(), 0,
+        DeployArea.NONE);
+    return new TickFrame(tick, tick * 50, false, -1, List.of(), false, 1, List.of(bottom, top), 0, 100_000, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   @Test

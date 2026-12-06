@@ -37,6 +37,8 @@ import org.crforge.core.battle.data.GameTables;
 import org.crforge.desktop.presentation.PresentationHost;
 import org.crforge.desktop.render.BattleRenderer;
 import org.crforge.desktop.replay.ReplayPlayer;
+import org.crforge.presentation.DeployArea;
+import org.crforge.presentation.PlacementPreview;
 import org.crforge.presentation.PresentContext;
 
 /**
@@ -523,7 +525,9 @@ public final class RenderReplay extends ApplicationAdapter {
     Lockstep battles = new Lockstep(replayFile, tables);
     ReplayPlayer shown = battles.shown();
     PresentationHost host = PresentationHost.discover(new BattleRenderer());
-    PresentContext context = new PresentContext(0, 0, WIDTH, HEIGHT, bottomSide);
+    PresentContext context = new PresentContext(0, 0, WIDTH, HEIGHT, bottomSide,
+        PresentContext.NO_SELECTION, PresentContext.NO_SELECTION, DeployArea.NONE,
+        PlacementPreview.NONE);
 
     // The view is told once before the first tick, so that the plugin knows which way it looks.
     target.begin();

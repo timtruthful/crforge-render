@@ -16,10 +16,12 @@ import org.crforge.presentation.DashMoment;
 import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
+import org.crforge.presentation.DeployArea;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
 import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.SideFrame;
 import org.crforge.presentation.StrikeFrame;
 import org.crforge.presentation.TickFrame;
@@ -150,29 +152,34 @@ class CueRulesTest {
   private static EntityFrame unit(int id, int side, String name, EntityState state) {
     return new EntityFrame(
         id, EntityKind.TROOP, side, name, 0, 0, 0, 1, 1, 0, 0, false, false, state, false, false, false,
-        0, 0, 0, 0, 0, 0, 0);
+        0, 0, 0, 0, 0, 0, 0, List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static EntityFrame at(int id, EntityKind kind, int side, String name, int x, int y, EntityState state) {
     return new EntityFrame(
         id, kind, side, name, x, y, 0, 1, 1, 0, 0, false, false, state, false, false, false, 0, 0, 0, 0, 0,
-        0, 0);
+        0, 0, List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE,
+        false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false,
+        0, DashTimerFrame.NONE);
   }
 
   private static TickFrame told(int tick, List<DeathFrame> deaths, List<StrikeFrame> strikes, EntityFrame... units) {
     return new TickFrame(
         tick, tick * 50, false, -1, List.of(units), false, 1, List.of(side(0, 0), side(1, 0)), 0, 100000, 0, 0,
-        0, deaths, strikes);
+        0, deaths, strikes, List.of(), List.of(), List.of());
   }
 
   private static SideFrame side(int number, int crowns) {
-    return new SideFrame(number, 0, 0, crowns, List.of(), CardFrame.NONE, List.of(), 0);
+    return new SideFrame(number, 0, 0, crowns, List.of(), CardFrame.NONE, List.of(), 0,
+        DeployArea.NONE);
   }
 
   private static TickFrame frame(int tick, int leftMs, boolean overtime, boolean ended, int crowns0, int crowns1, EntityFrame... units) {
     return new TickFrame(
         tick, tick * 50, ended, -1, List.of(units), overtime, 1, List.of(side(0, crowns0), side(1, crowns1)),
-        overtime ? 1 : 0, leftMs, 0, 0, 0);
+        overtime ? 1 : 0, leftMs, 0, 0, 0, List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   private static List<String> events(List<Cue> cues) {
@@ -250,7 +257,9 @@ class CueRulesTest {
   private static EntityFrame told(int id, String name, EntityState state, int timerMs, int hitSpeedMs) {
     return new EntityFrame(
         id, EntityKind.TROOP, 0, name, 0, 0, 0, 1, 1, 0, 0, false, false, state, false, false, false, 0, 0, 0, 0,
-        0, 0, 0, List.of(), false, 1, new AttackFrame(timerMs, 0, 0, hitSpeedMs, 300, 0));
+        0, 0, 0, List.of(), false, 1, new AttackFrame(timerMs, 0, 0, hitSpeedMs, 300, 0),
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static List<Integer> windUps(List<EntityFrame> told) throws IOException {
@@ -586,7 +595,7 @@ class CueRulesTest {
   private static TickFrame dashed(int tick, List<DashFrame> dashes, EntityFrame... units) {
     return new TickFrame(
         tick, tick * 50, false, -1, List.of(units), false, 1, List.of(side(0, 0), side(1, 0)), 0, 100000, 0, 0,
-        0, List.of(), List.of(), List.of(), dashes);
+        0, List.of(), List.of(), List.of(), dashes, List.of());
   }
 
   private static TickFrame passed(int tick, List<AreaHitPassFrame> passes, EntityFrame... units) {
@@ -644,7 +653,8 @@ class CueRulesTest {
   private static EntityFrame charging(int id, EntityState state, int progress) {
     return new EntityFrame(
         id, EntityKind.TROOP, 0, "Charger", 0, 0, 0, 1, 1, 0, 0, false, false, state, false, false, false, 0, 0,
-        0, 0, 0, 0, 0, List.of(), false, 1, AttackFrame.NONE, progress, progress >= 10000, ForcedAnimationFrame.NONE);
+        0, 0, 0, 0, 0, List.of(), false, 1, AttackFrame.NONE, progress, progress >= 10000, ForcedAnimationFrame.NONE,
+        EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   @Test
@@ -706,7 +716,7 @@ class CueRulesTest {
   private static TickFrame played(int tick, CardPlayFrame... plays) {
     return new TickFrame(
         tick, tick * 50, false, -1, List.of(), false, 1, List.of(side(0, 0), side(1, 0)), 0, 100000, 0, 0, 0,
-        List.of(), List.of(), List.of(plays));
+        List.of(), List.of(), List.of(plays), List.of(), List.of());
   }
 
   private static CardPlayFrame play(int side, String card, CardForm form) {

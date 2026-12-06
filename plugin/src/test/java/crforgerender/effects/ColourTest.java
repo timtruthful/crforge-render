@@ -11,6 +11,7 @@ import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
 import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.MakerKind;
 import org.crforge.presentation.StatusFrame;
@@ -107,7 +108,9 @@ class ColourTest {
       boolean clone, boolean hasTarget, int targetX, int targetY) {
     return new EntityFrame(
         id, kind, side, name, x, y, 500, 100, 100, 0, 0, false, false, state, false, false, hasTarget, targetX, targetY,
-        0, 1, 0, 0, 0, statuses, clone);
+        0, 1, 0, 0, 0, statuses, clone, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static EntityFrame troop(int id, int side, String name, int x, int y) {
@@ -123,12 +126,14 @@ class ColourTest {
   }
 
   private static TickFrame tick(int tick, EntityFrame... entities) {
-    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0);
+    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   private static TickFrame events(int tick, List<DeathFrame> deaths, List<StrikeFrame> strikes, EntityFrame... entities) {
     return new TickFrame(
-        tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0, deaths, strikes);
+        tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0, deaths, strikes,
+        List.of(), List.of(), List.of());
   }
 
   private static List<String> clips(Effects effects) {
@@ -166,7 +171,7 @@ class ColourTest {
 
   /** A unit as told with the maker the API names for it. */
   private static EntityFrame made(EntityFrame e, MakerKind kind, String maker) {
-    return made(e, new MakerFrame(99, maker, kind, 0, 1));
+    return made(e, new MakerFrame(99, maker, kind, 0, 1, ""));
   }
 
   /** A unit as told with a maker that ran a row, its index and its batch's count. */
@@ -180,7 +185,7 @@ class ColourTest {
         e.maxShield(), e.air(), e.king(), e.state(), e.deploying(), e.hidden(), e.hasTarget(), e.targetX(),
         e.targetY(), e.headingX(), e.headingY(), e.aimX(), e.aimY(), e.height(), e.statuses(), e.isClone(), e.level(),
         e.attack(), e.chargeProgress(), e.charging(), e.forcedAnimation(), e.carrierId(), e.animationParameters(),
-        maker);
+        maker, false, 0, DashTimerFrame.NONE);
   }
 
   private static final Look DROP = new Look(255, 255, 255, 255, 0, 0, 0, 1, 0, 0, 1.5f, 0, -10);
@@ -546,7 +551,9 @@ class ColourTest {
   private static EntityFrame inferno(int timerMs) {
     return new EntityFrame(
         1, EntityKind.BUILDING, 0, "Inferno", 1000, 1000, 500, 100, 100, 0, 0, false, false, EntityState.ATTACKING,
-        false, false, true, 1000, 5000, 0, 1, 0, 0, 0, List.of(), false, 1, new AttackFrame(timerMs, 0, 0, 400, 1200, 0));
+        false, false, true, 1000, 5000, 0, 1, 0, 0, 0, List.of(), false, 1, new AttackFrame(timerMs, 0, 0, 400, 1200, 0),
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   @Test
@@ -621,7 +628,7 @@ class ColourTest {
     EntityFrame told = leap(entity, 0, new DashTimerFrame(windupMs, 0, 0));
     return new TickFrame(
         tick, tick * 50, false, -1, List.of(told), false, 1, List.of(), 0, 0, 0, 0, 0, List.of(), List.of(),
-        List.of(), List.of());
+        List.of(), List.of(), List.of());
   }
 
   /** The entity as told, with a character height and dash timers (fork PR #23). */

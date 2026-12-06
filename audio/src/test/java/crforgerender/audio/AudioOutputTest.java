@@ -95,7 +95,7 @@ class AudioOutputTest {
                 return AudioOutput.judge("No Output", true, null, true);
               },
               said::add);
-      audio.battleStarted(new BattleStart(18000, 32000, 0));
+      audio.battleStarted(new BattleStart(18000, 32000, 0, List.of(), 0, false));
       for (int tick = 0; tick < 4; tick++) {
         audio.tick(frame(tick));
         audio.present();
@@ -123,7 +123,7 @@ class AudioOutputTest {
               throw new AssertionError("asked for a device");
             },
             said::add);
-    audio.battleStarted(new BattleStart(18000, 32000, 0));
+    audio.battleStarted(new BattleStart(18000, 32000, 0, List.of(), 0, false));
     audio.tick(frame(0));
     audio.present();
 
@@ -166,6 +166,7 @@ class AudioOutputTest {
 
   private static TickFrame frame(int tick) {
     return new TickFrame(
-        tick, tick * 50, false, -1, List.of(), false, 1, List.of(), 0, 180000 - tick * 50, 0, 0, 0);
+        tick, tick * 50, false, -1, List.of(), false, 1, List.of(), 0, 180000 - tick * 50, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 }

@@ -14,6 +14,7 @@ import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
 import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.TickFrame;
 import org.junit.jupiter.api.Test;
 
@@ -79,7 +80,9 @@ class Actor3dTest {
   private static EntityFrame giantling(int id, int side, EntityState state, boolean deploying, int hx, int hy) {
     return new EntityFrame(
         id, EntityKind.TROOP, side, "Giantling", 3000, 9000, 750, 50, 100, 0, 0, true, false, state,
-        deploying, false, false, 0, 0, hx, hy, 0, 0, 0, List.of(), false, 3);
+        deploying, false, false, 0, 0, hx, hy, 0, 0, 0, List.of(), false, 3, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   /** The entity as told, with a character height and dash timers (fork PR #23). */
@@ -94,7 +97,8 @@ class Actor3dTest {
 
   private static TickFrame tick(int tick, EntityFrame... entities) {
     return new TickFrame(
-        tick, tick * 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0);
+        tick, tick * 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   @Test
@@ -200,7 +204,9 @@ class Actor3dTest {
     EntityFrame tomb =
         new EntityFrame(
             8, EntityKind.BUILDING, 0, "Tomb", 0, 0, 750, 50, 100, 0, 0, false, false, EntityState.NONE,
-            false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, 3);
+            false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, 3, AttackFrame.NONE,
+            EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER,
+            List.of(), MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
     assertThat(actors.drawsNothing(tomb)).isTrue();
     assertThat(actors.draws(tomb)).isFalse();
     assertThat(actors.drawsNothing(giantling(1, 0, EntityState.MOVING, false, 0, 1))).isFalse();
@@ -280,7 +286,7 @@ class Actor3dTest {
     return new EntityFrame(
         id, EntityKind.TROOP, 0, "Giantling", 3000, 9000, 750, 50, 100, 0, 0, false, false, state, false, false,
         false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3, AttackFrame.NONE, chargeProgress, chargeProgress >= 10000,
-        forced);
+        forced, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static EntityFrame giantling(int id, EntityState state, ForcedAnimationFrame forced) {
@@ -316,7 +322,7 @@ class Actor3dTest {
         e.maxShield(), e.air(), e.king(), e.state(), e.deploying(), e.hidden(), e.hasTarget(), e.targetX(),
         e.targetY(), e.headingX(), e.headingY(), e.aimX(), e.aimY(), e.height(), e.statuses(), e.isClone(), e.level(),
         e.attack(), e.chargeProgress(), e.charging(), e.forcedAnimation(), e.carrierId(), e.animationParameters(),
-        e.maker(), warping);
+        e.maker(), warping, 0, DashTimerFrame.NONE);
   }
 
   @Test
@@ -571,12 +577,16 @@ class Actor3dTest {
     EntityFrame building =
         new EntityFrame(
             8, EntityKind.BUILDING, 0, "Giantling", 0, 0, 750, 50, 100, 0, 0, false, false, EntityState.NONE,
-            false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, 3);
+            false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, 3, AttackFrame.NONE,
+            EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER,
+            List.of(), MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
     assertThat(actors.draws(building)).isTrue();
     EntityFrame projectile =
         new EntityFrame(
             9, EntityKind.PROJECTILE, 0, "Giantling", 0, 0, 750, 50, 100, 0, 0, false, false, EntityState.NONE,
-            false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, 3);
+            false, false, false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, 3, AttackFrame.NONE,
+            EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER,
+            List.of(), MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
     assertThat(actors.draws(projectile)).isFalse();
     assertThat(Actors3d.none().draws(giantling(7, 0, EntityState.MOVING, false, 0, 1))).isFalse();
   }
@@ -839,7 +849,9 @@ class Actor3dTest {
   private static EntityFrame giantling(int id, EntityState state, int step, int timerMs) {
     return new EntityFrame(
         id, EntityKind.TROOP, 0, "Giantling", 3000, 9000, 750, 50, 100, 0, 0, true, false, state, false, false,
-        false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3, new AttackFrame(timerMs, 0, 0, 1700, 900, step));
+        false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3, new AttackFrame(timerMs, 0, 0, 1700, 900, step),
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   /** The battle's timer on a tick of an attack begun on tick 100: the load credited and a step a tick. */
@@ -1094,7 +1106,9 @@ class Actor3dTest {
   private static EntityFrame shielded(EntityState state, int shield) {
     return new EntityFrame(
         7, EntityKind.TROOP, 0, "Giantling", 3000, 9000, 750, 50, 100, shield, 200, true, false, state,
-        false, false, false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3);
+        false, false, false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   @Test
@@ -1222,7 +1236,8 @@ class Actor3dTest {
     return new EntityFrame(
         7, EntityKind.TROOP, 0, "Giantling", 3000, 9000, 750, 50, 100, 0, 0, true, false, state, false, false,
         false, 0, 0, 0, 1, 0, 0, 0, List.of(), false, 3, attack, EntityFrame.NO_CHARGE, false,
-        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(told));
+        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(told), MakerFrame.NONE, false, 0,
+        DashTimerFrame.NONE);
   }
 
   private static AnimationParameterFrame prop(int value) {

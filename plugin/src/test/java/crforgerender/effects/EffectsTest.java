@@ -10,12 +10,14 @@ import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.AreaHitPassFrame;
 import org.crforge.presentation.DashFrame;
 import org.crforge.presentation.DashMoment;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.DeathCause;
 import org.crforge.presentation.DeathFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
 import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.StatusFrame;
 import org.crforge.presentation.StrikeFrame;
 import org.crforge.presentation.TickFrame;
@@ -117,34 +119,45 @@ class EffectsTest {
 
   private static EntityFrame entity(int id, EntityKind kind, int side, String name, int x, int y, EntityState state) {
     return new EntityFrame(
-        id, kind, side, name, x, y, 500, 100, 100, 0, 0, false, false, state, false, false, false, 0, 0, 0, 1, 0, 0, 0);
+        id, kind, side, name, x, y, 500, 100, 100, 0, 0, false, false, state, false, false, false, 0, 0, 0, 1, 0, 0, 0,
+        List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+        DashTimerFrame.NONE);
   }
 
   private static EntityFrame flying(int id, int side, String name, int x, int y) {
     return new EntityFrame(
         id, EntityKind.TROOP, side, name, x, y, 500, 100, 100, 0, 0, true, false, EntityState.MOVING, false, false, false,
-        0, 0, 0, 1, 0, 0, 0);
+        0, 0, 0, 1, 0, 0, 0, List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static EntityFrame projectile(int id, String name, int x, int y) {
     return new EntityFrame(
         id, EntityKind.PROJECTILE, 0, name, x, y, 0, 0, 0, 0, 0, false, false, EntityState.NONE, false, false, false,
-        0, 0, 0, 0, 9000, 9000, 300);
+        0, 0, 0, 0, 9000, 9000, 300, List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static EntityFrame arrow(int id, int x, int y, int aimX, int aimY) {
     return new EntityFrame(
         id, EntityKind.PROJECTILE, 0, "Arrow", x, y, 0, 0, 0, 0, 0, false, false, EntityState.NONE, false, false, false,
-        0, 0, 0, 0, aimX, aimY, 300);
+        0, 0, 0, 0, aimX, aimY, 300, List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   private static TickFrame tick(int tick, EntityFrame... entities) {
-    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0);
+    return new TickFrame(tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   private static TickFrame events(int tick, List<DeathFrame> deaths, List<StrikeFrame> strikes, EntityFrame... entities) {
     return new TickFrame(
-        tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0, deaths, strikes);
+        tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0, deaths, strikes,
+        List.of(), List.of(), List.of());
   }
 
   private static EntityFrame withBuffs(EntityFrame entity, String... buffs) {
@@ -156,7 +169,10 @@ class EffectsTest {
         entity.id(), entity.kind(), entity.side(), entity.name(), entity.x(), entity.y(), entity.radius(),
         entity.hitPoints(), entity.maxHitPoints(), entity.shield(), entity.maxShield(), entity.air(), entity.king(),
         entity.state(), entity.deploying(), entity.hidden(), entity.hasTarget(), entity.targetX(), entity.targetY(),
-        entity.headingX(), entity.headingY(), entity.aimX(), entity.aimY(), entity.height(), statuses, false);
+        entity.headingX(), entity.headingY(), entity.aimX(), entity.aimY(), entity.height(), statuses, false,
+        EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+        DashTimerFrame.NONE);
   }
 
   private static EntityFrame withStatuses(EntityFrame entity, StatusFrame... statuses) {
@@ -164,7 +180,10 @@ class EffectsTest {
         entity.id(), entity.kind(), entity.side(), entity.name(), entity.x(), entity.y(), entity.radius(),
         entity.hitPoints(), entity.maxHitPoints(), entity.shield(), entity.maxShield(), entity.air(), entity.king(),
         entity.state(), entity.deploying(), entity.hidden(), entity.hasTarget(), entity.targetX(), entity.targetY(),
-        entity.headingX(), entity.headingY(), entity.aimX(), entity.aimY(), entity.height(), List.of(statuses), false);
+        entity.headingX(), entity.headingY(), entity.aimX(), entity.aimY(), entity.height(), List.of(statuses), false,
+        EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+        DashTimerFrame.NONE);
   }
 
   /** An instance of a buff of 1000 ms told after its given number of 50 ms visits. */
@@ -431,7 +450,9 @@ class EffectsTest {
   private static EntityFrame ball(int x, int height) {
     return new EntityFrame(
         7, EntityKind.PROJECTILE, 0, "Ball", x, 1000, 0, 0, 0, 0, 0, false, false, EntityState.NONE, false, false, false,
-        0, 0, 0, 0, 0, 0, height);
+        0, 0, 0, 0, 0, 0, height, List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+        EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(),
+        MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
   }
 
   @Test
@@ -697,7 +718,9 @@ class EffectsTest {
     EntityFrame log =
         new EntityFrame(
             2, EntityKind.PROJECTILE, 0, "Log", 100, 100, 0, 0, 0, 0, 0, false, false, EntityState.NONE, false, false,
-            false, 0, 0, 0, 0, 0, 0, 0);
+            false, 0, 0, 0, 0, 0, 0, 0, List.of(), false, EntityFrame.NO_LEVEL, AttackFrame.NONE,
+            EntityFrame.NO_CHARGE, false, ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER,
+            List.of(), MakerFrame.NONE, false, 0, DashTimerFrame.NONE);
     effects.tick(tick(0, log), 0);
     effects.tick(tick(1), 0);
     assertThat(clips(effects)).containsExactly("die");
@@ -764,7 +787,7 @@ class EffectsTest {
   private static TickFrame dashed(int tick, List<DashFrame> dashes, EntityFrame... entities) {
     return new TickFrame(
         tick, tick * 50, false, -1, List.of(entities), false, 1, List.of(), 0, 0, 0, 0, 0, List.of(), List.of(),
-        List.of(), dashes);
+        List.of(), dashes, List.of());
   }
 
   private static List<Part> parts(Effects effects, String clip) {
@@ -835,7 +858,8 @@ class EffectsTest {
     return new EntityFrame(
         id, EntityKind.TROOP, 0, name, x, 1000, 500, 100, 100, 0, 0, false, false, state, false, false, false, 0, 0,
         0, 1, 0, 0, 0, List.of(), false, 1, AttackFrame.NONE, progress, progress >= EntityFrame.CHARGE_COMPLETE,
-        ForcedAnimationFrame.NONE);
+        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+        DashTimerFrame.NONE);
   }
 
   @Test

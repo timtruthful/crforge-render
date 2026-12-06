@@ -16,7 +16,8 @@ class BusGainTest {
 
   private static TickFrame frame(int tick) {
     return new TickFrame(
-        tick, tick * 50, false, -1, List.of(), false, 1, List.of(), 0, 180000 - tick * 50, 0, 0, 0);
+        tick, tick * 50, false, -1, List.of(), false, 1, List.of(), 0, 180000 - tick * 50, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   private static AudioManifest manifest(String... mix) throws IOException {
@@ -38,7 +39,7 @@ class BusGainTest {
     assertThat(part.group()).isEqualTo("bus:/Music/Arena/m180");
     List<Cue> heard = new ArrayList<>();
     BattleAudio audio = new BattleAudio(manifest, heard::add);
-    audio.battleStarted(new BattleStart(18000, 32000, 0));
+    audio.battleStarted(new BattleStart(18000, 32000, 0, List.of(), 0, false));
     audio.tick(frame(0));
     // The instrument's -6 dB and the buses' -5 dB: the cue holds their sum, the pitch is untouched.
     assertThat(heard.get(0).parts().get(0).gainDb()).isEqualTo(-11.0);

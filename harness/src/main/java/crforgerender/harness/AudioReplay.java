@@ -180,7 +180,7 @@ public final class AudioReplay {
     Lockstep battles = new Lockstep(file, tables);
     BattleSession session = battles.shown().getSession();
     BattleAudio audio = new BattleAudio(manifest, cues::add);
-    audio.battleStarted(new BattleStart(0, 0, session.tick()));
+    audio.battleStarted(new BattleStart(0, 0, session.tick(), List.of(), 0, false));
     // The interface's sounds, the deploy timers' and the hand's arrivals, as the plugin hands them over.
     InterfaceSounds interfaceSounds = InterfaceSounds.baked();
     HostTicks.follow(

@@ -20,10 +20,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.crforge.presentation.AttackFrame;
 import org.crforge.presentation.BattleStart;
+import org.crforge.presentation.DashTimerFrame;
+import org.crforge.presentation.DeployArea;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
+import org.crforge.presentation.PlacementPreview;
 import org.crforge.presentation.PresentContext;
 import org.crforge.presentation.TickFrame;
 
@@ -106,7 +112,8 @@ public final class RosterSheet extends ApplicationAdapter {
     CrForgeRenderPlugin.offline(fixed, text -> scene[0] = text);
     CrForgeRenderPlugin plugin = new CrForgeRenderPlugin();
     FrameBuffer target = new FrameBuffer(Pixmap.Format.RGBA8888, SIZE, SIZE, false);
-    PresentContext context = new PresentContext(0, 0, SIZE, SIZE, 0);
+    PresentContext context = new PresentContext(0, 0, SIZE, SIZE, 0, PresentContext.NO_SELECTION,
+        PresentContext.NO_SELECTION, DeployArea.NONE, PlacementPreview.NONE);
     StringBuilder table = new StringBuilder("row\tkind\tpose\tcell\tdrew\n");
     byte[] blank = blank(plugin, target, context);
     List<String> names = new ArrayList<>();
@@ -131,7 +138,7 @@ public final class RosterSheet extends ApplicationAdapter {
           if (image != null) {
             image.dispose();
           }
-          plugin.battleStarted(new BattleStart(ARENA, ARENA, 0));
+          plugin.battleStarted(new BattleStart(ARENA, ARENA, 0, List.of(), 0, false));
           target.begin();
           plugin.present(context);
           for (int tick = 0; tick < ticks; tick++) {
@@ -161,7 +168,7 @@ public final class RosterSheet extends ApplicationAdapter {
 
   /** The image of an empty arena, against which a cell is compared. */
   private static byte[] blank(CrForgeRenderPlugin plugin, FrameBuffer target, PresentContext context) {
-    plugin.battleStarted(new BattleStart(ARENA, ARENA, 0));
+    plugin.battleStarted(new BattleStart(ARENA, ARENA, 0, List.of(), 0, false));
     target.begin();
     plugin.present(context);
     plugin.tick(tickFrame(0, List.of()));
@@ -194,11 +201,15 @@ public final class RosterSheet extends ApplicationAdapter {
         new EntityFrame(
             1, kind, pose.side, name, ARENA / 2, ARENA / 4, area ? 2000 : 500, 0, 0, 0, 0, air,
             false, pose.state, false, false, false, 0, 0, pose.headingX, pose.headingY,
-            projectile ? ARENA / 2 + 100 : 0, projectile ? ARENA / 4 + 100 : 0, 0);
+            projectile ? ARENA / 2 + 100 : 0, projectile ? ARENA / 4 + 100 : 0, 0, List.of(), false,
+            EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+            ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+            DashTimerFrame.NONE);
     return tickFrame(tick, List.of(entity));
   }
 
   private static TickFrame tickFrame(int tick, List<EntityFrame> entities) {
-    return new TickFrame(tick, tick * 50, false, -1, entities, false, 0, List.of(), 0, 0, 0, 0, 0);
+    return new TickFrame(tick, tick * 50, false, -1, entities, false, 0, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 }

@@ -6,9 +6,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.crforge.presentation.AttackFrame;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.TickFrame;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -92,11 +95,14 @@ class AttackClipsTest {
   private static EntityFrame told(String row, EntityState state, int step, AttackFrame attack) {
     return new EntityFrame(
         7, EntityKind.TROOP, 0, row, 0, 0, 500, 50, 100, 0, 0, false, false, state, false, false, false, 0,
-        0, 0, 1, 0, 0, 0, List.of(), false, 0, attack);
+        0, 0, 1, 0, 0, 0, List.of(), false, 0, attack, EntityFrame.NO_CHARGE, false,
+        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+        DashTimerFrame.NONE);
   }
 
   private static TickFrame tick(int tick, EntityFrame entity) {
-    return new TickFrame(tick, tick * 50, false, -1, List.of(entity), false, 0, List.of(), 0, 0, 0, 0, 0);
+    return new TickFrame(tick, tick * 50, false, -1, List.of(entity), false, 0, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   /** The clip a unit shows on a tick, after the units take it. */

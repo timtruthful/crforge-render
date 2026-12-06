@@ -4,9 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
 import java.util.List;
+import org.crforge.presentation.AttackFrame;
+import org.crforge.presentation.DashTimerFrame;
 import org.crforge.presentation.EntityFrame;
 import org.crforge.presentation.EntityKind;
 import org.crforge.presentation.EntityState;
+import org.crforge.presentation.ForcedAnimationFrame;
+import org.crforge.presentation.MakerFrame;
 import org.crforge.presentation.TickFrame;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -57,11 +61,15 @@ class ShadowTest {
   private static EntityFrame unit(String name, int headingX, int headingY) {
     return new EntityFrame(
         7, EntityKind.TROOP, 0, name, 1000, 2000, 500, 50, 100, 0, 0, false, false, EntityState.STANDING,
-        false, false, false, 0, 0, headingX, headingY, 0, 0, 0);
+        false, false, false, 0, 0, headingX, headingY, 0, 0, 0, List.of(), false,
+        EntityFrame.NO_LEVEL, AttackFrame.NONE, EntityFrame.NO_CHARGE, false,
+        ForcedAnimationFrame.NONE, EntityFrame.NO_CARRIER, List.of(), MakerFrame.NONE, false, 0,
+        DashTimerFrame.NONE);
   }
 
   private static TickFrame tick(EntityFrame... entities) {
-    return new TickFrame(1, 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0);
+    return new TickFrame(1, 50, false, -1, List.of(entities), false, 0, List.of(), 0, 0, 0, 0, 0,
+        List.of(), List.of(), List.of(), List.of(), List.of());
   }
 
   private static Scene scene(Scene.Units units, EntityFrame entity, int bottomSide) {

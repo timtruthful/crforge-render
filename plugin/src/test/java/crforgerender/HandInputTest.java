@@ -7,6 +7,8 @@ import java.util.List;
 import org.crforge.presentation.ArenaProjection;
 import org.crforge.presentation.CardCommand;
 import org.crforge.presentation.CardFrame;
+import org.crforge.presentation.DeployArea;
+import org.crforge.presentation.PlacementPreview;
 import org.crforge.presentation.PresentContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -281,7 +283,7 @@ class HandInputTest {
   @Test
   @DisplayName("a panel shows its side's selected slot only")
   void selectedIn() {
-    CardFrame knight = new CardFrame("Knight", 3, 11, false, true, 0, 0, false);
+    CardFrame knight = new CardFrame("Knight", 3, 11, false, true, 0, 0, false, false);
     Hud.Panel panel = new Hud.Panel(1, 0, 0, 0, List.of(knight, knight, knight, knight), knight, 0, 0);
     assertThat(HudPainter.selectedIn(panel, 1, 2)).isEqualTo(2);
     assertThat(HudPainter.selectedIn(panel, 0, 2)).isEqualTo(NONE);
@@ -327,28 +329,36 @@ class HandInputTest {
                 + "\"rarity\":\"Common\"},\"Princess\":{\"sc\":\"a\",\"export\":\"p\",\"rarity\":\"Legendary\"},"
                 + "\"Unrated\":{\"sc\":\"a\",\"export\":\"u\"}},\"labels\":{},\"fonts\":{},"
                 + "\"holdsOverlay\":[],\"dragObjectAlpha\":50,\"replayFraming\":{\"height\":1200,\"offset\":250}}");
-    CardFrame knight = new CardFrame("Knight", 3, 11, false, true, 0, 0, false);
-    CardFrame princess = new CardFrame("Princess", 3, 11, false, true, 0, 0, false);
-    CardFrame unrated = new CardFrame("Unrated", 3, 11, false, true, 0, 0, false);
+    CardFrame knight = new CardFrame("Knight", 3, 11, false, true, 0, 0, false, false);
+    CardFrame princess = new CardFrame("Princess", 3, 11, false, true, 0, 0, false, false);
+    CardFrame unrated = new CardFrame("Unrated", 3, 11, false, true, 0, 0, false, false);
     org.crforge.presentation.TickFrame frame =
         new org.crforge.presentation.TickFrame(
             5, 250, false, -1, List.of(), false, 1,
             List.of(
                 new org.crforge.presentation.SideFrame(
-                    0, 0, 0, 0, List.of(knight, princess, unrated, CardFrame.NONE), knight, List.of(), 0)),
-            0, 100_000, 0, 0, 0);
+                    0, 0, 0, 0, List.of(knight, princess, unrated, CardFrame.NONE), knight, List.of(), 0,
+                    DeployArea.NONE)),
+            0, 100_000, 0, 0, 0, List.of(), List.of(), List.of(), List.of(), List.of());
     int none = PresentContext.NO_SELECTION;
-    assertThat(CrForgeRenderPlugin.selectSounds(none, none, new PresentContext(0, 0, 720, 1280, 0, 0, 1), frame, cards))
+    assertThat(CrForgeRenderPlugin.selectSounds(none, none, new PresentContext(0, 0, 720, 1280, 0, 0, 1,
+        DeployArea.NONE, PlacementPreview.NONE), frame, cards))
         .extracting(crforgerender.audio.UiSound::name)
         .containsExactly("select_spell:Legendary", "select_spell");
-    assertThat(CrForgeRenderPlugin.selectSounds(0, 1, new PresentContext(0, 0, 720, 1280, 0, 0, 0), frame, cards))
+    assertThat(CrForgeRenderPlugin.selectSounds(0, 1, new PresentContext(0, 0, 720, 1280, 0, 0, 0,
+        DeployArea.NONE, PlacementPreview.NONE), frame, cards))
         .extracting(crforgerender.audio.UiSound::name)
         .containsExactly("select_spell:Common", "select_spell");
-    assertThat(CrForgeRenderPlugin.selectSounds(0, 1, new PresentContext(0, 0, 720, 1280, 0, 0, 2), frame, cards))
+    assertThat(CrForgeRenderPlugin.selectSounds(0, 1, new PresentContext(0, 0, 720, 1280, 0, 0, 2,
+        DeployArea.NONE, PlacementPreview.NONE), frame, cards))
         .extracting(crforgerender.audio.UiSound::name)
         .containsExactly("select_spell");
-    assertThat(CrForgeRenderPlugin.selectSounds(0, 1, new PresentContext(0, 0, 720, 1280, 0, 0, 1), frame, cards)).isEmpty();
-    assertThat(CrForgeRenderPlugin.selectSounds(0, 1, new PresentContext(0, 0, 720, 1280, 0), frame, cards)).isEmpty();
-    assertThat(CrForgeRenderPlugin.selectSounds(none, none, new PresentContext(0, 0, 720, 1280, 0, 0, 3), frame, cards)).isEmpty();
+    assertThat(CrForgeRenderPlugin.selectSounds(0, 1, new PresentContext(0, 0, 720, 1280, 0, 0, 1,
+        DeployArea.NONE, PlacementPreview.NONE), frame, cards)).isEmpty();
+    assertThat(CrForgeRenderPlugin.selectSounds(0, 1, new PresentContext(0, 0, 720, 1280, 0,
+        PresentContext.NO_SELECTION, PresentContext.NO_SELECTION, DeployArea.NONE,
+        PlacementPreview.NONE), frame, cards)).isEmpty();
+    assertThat(CrForgeRenderPlugin.selectSounds(none, none, new PresentContext(0, 0, 720, 1280, 0, 0, 3,
+        DeployArea.NONE, PlacementPreview.NONE), frame, cards)).isEmpty();
   }
 }
