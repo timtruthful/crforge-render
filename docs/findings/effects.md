@@ -150,7 +150,7 @@ All on software GL (llvmpipe), on this machine, with Gradle `--no-daemon`, one a
 |---|---|---|
 | Battle with the plugin against the battle alone | Equal on every tick of `roster-battle`, `archer-duel` and all 25 sweep replays, for both views where run | Known |
 | What the hashes changed for | With every effect sprite taken out, the scene text of `archer-duel` and `roster-battle` hashes to `main`'s values exactly: nothing but effects changed | Known |
-| Scene hashes | Set, then held in fresh JVMs: `archer-duel`, `roster-battle`, and the sweep. Last verified on `b51e06a` in fresh JVMs, with the battle with the plugin equal to the battle alone on every tick; the proof is `data/crv-effects/proof-b51e06a-fresh-jvm.log` in the operator's data (not in the repo), and replaces the earlier proof for `7ae96d3` | Known |
+| Scene hashes | Set, then held in fresh JVMs: `archer-duel`, `roster-battle`, and the sweep. Last verified in fresh JVMs, with the battle with the plugin equal to the battle alone on every tick, on a commit from before the repository's move to the timtruthful account; that commit (`b51e06a` then, and `7ae96d3` for the earlier proof it replaced) is not in the history since the move rewrote it, and the move's old-to-new commit map does not name either. The proof is `data/crv-effects/proof-b51e06a-fresh-jvm.log` in the operator's data (not in the repo) | Known |
 | Bake | A second bake gave all 91 outputs identical. A changed lock was refused with nothing written | Known |
 | Bake reach | 338 rows, 637 effects, 882 emitters, 45 `.sc` files, 265 MB, no reference unresolved | Known |
 | Effects on screen in the sweep | 429 of 637, by effect name | Known |

@@ -90,3 +90,14 @@ moves for it. Provenance: [`../provenance/version-move-17456.md`](../provenance/
   reaches it.
 
 ## The package
+
+The package is `clash-royale-cdn-17.456.261206.xapk`, assembled from the game's CDN by
+`tools/migration/cdn_package.py`, because no client package of 17.456.261206 is kept
+(`move-cdn-package`; [`../migration.md`](../migration.md), step 2): 12,631 files, a 0.93 GB
+package. Its identity is the listing's content sha, `dacb419a…`, which `pins.py check --xapk`
+holds to `contentSha` in `version.properties`. It differs from a client package in the database's
+form (above) and in what the CDN does not serve: the client-bound files and `build.tag`. No bake
+reads them, but the findings that cite the client's shaders or a client package's own listing are
+not re-checked on 17.456.261206 for that reason (`client-files-pin`). The fetch retries a dropped connection or a body cut short
+(`http.client.IncompleteRead`), at most four tries a file, and a stopped run resumes from the files
+it has checked.
