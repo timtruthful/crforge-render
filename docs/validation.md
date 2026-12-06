@@ -384,8 +384,8 @@ or `CRFORGE_FORK` that is already set wins:
 
 - **The JDK.** `JAVA_HOME` defaults to `$HOME/tools/jdk-21.0.12.1+1`.
 - **The fork.** `CRFORGE_FORK` defaults to `$CRFORGE_HOME/fork` (the `test` command spells it
-  `${XDG_DATA_HOME:-$HOME/.local/share}/crforge-render/fork`, the same place unless `CRFORGE_HOME` is set). A no-mistakes run
-  works in a worktree under `~/.no-mistakes/worktrees/`, where `settings.gradle.kts`'s own default,
+  `${XDG_DATA_HOME:-$HOME/.local/share}/crforge-render/fork`, the same place unless
+  `CRFORGE_HOME` is set). A no-mistakes run works in a worktree under `~/.no-mistakes/worktrees/`, where `settings.gradle.kts`'s own default,
   the sibling `../crforge-fork`, is not the fork, so point that path at the fork checkout once per
   machine, the way `assets-src/` is:
 
@@ -394,9 +394,8 @@ or `CRFORGE_FORK` that is already set wins:
   ln -s "<fork checkout>" ~/.local/share/crforge-render/fork
   ```
 
-`ORG_GRADLE_PROJECT_crforge.*` environment variables do not
-work, because gradlew's `sh` drops dotted names; that is why the script takes `CRFORGE_PYTHON` and
-`CRFORGE_XAPK`.
+`ORG_GRADLE_PROJECT_crforge.*` environment variables do not work, because gradlew's `sh` drops
+dotted names; that is why the script takes `CRFORGE_PYTHON` and `CRFORGE_XAPK`.
 
 ## The staging branch, retired
 
